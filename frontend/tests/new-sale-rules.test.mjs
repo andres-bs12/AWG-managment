@@ -232,3 +232,19 @@ test('the idempotency key belongs to one exact create request', () => {
   }
   assert.equal(made, 3)
 })
+
+test('the staff note is part of the create request, so editing it gives a new idempotency key', () => {
+  const custom = { ...makeCustom({ size: 'big' }), delivery: { mode: 'market', marketDayId: 'md-sun-r', pickupDate: '2026-11-29', pickupHour: 16 } }
+  const finished = makeFinished('RM01')
+  const withNote = toCreateItems([{ ...custom, staffNote: '  Darker ear  ' }, { ...finished, staffNote: 'Gift wrap' }], days, satRathaus)
+  assert.deepEqual(withNote.map(item => item.staffNote), ['Darker ear', 'Gift wrap'])
+  // A blank note is not sent, like a request from an older client.
+  const blank = toCreateItems([{ ...custom, staffNote: '   ' }], days, satRathaus)
+  assert.equal('staffNote' in JSON.parse(JSON.stringify(blank[0])), false)
+
+  let made = 0
+  const newKey = () => `new-${++made}`
+  const first = saleKeyFor({ key: 'key-1', signature: null }, { items: toCreateItems([custom], days, satRathaus) }, newKey)
+  const edited = saleKeyFor(first, { items: toCreateItems([{ ...custom, staffNote: 'Darker ear' }], days, satRathaus) }, newKey)
+  assert.notEqual(edited.key, 'key-1')
+})

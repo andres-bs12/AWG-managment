@@ -54,6 +54,8 @@ export type OrderItem = {
   size?: OrnamentSize | null
   backName: string
   note: string
+  /** Staff-only note; absent from customer-facing views. */
+  staffNote?: string
   cost: number
   productionStatus: ProductionStatus
   handedOver?: boolean
@@ -364,6 +366,8 @@ export type CreateSaleItemInput = {
   marketDayId?: string
   pickupHour?: number | null
   address?: Address | null
+  /** Optional staff-only note, at most 1000 characters. */
+  staffNote?: string
 }
 
 export type CreateSaleInput = {

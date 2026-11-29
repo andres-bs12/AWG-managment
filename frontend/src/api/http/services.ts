@@ -269,6 +269,7 @@ export const httpApi: Api = {
     createSale: (input, key) => request('/api/orders', { ...jsonInit('POST', input), headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key } }, staff),
     cancelOrder: (id, reason) => request(`/api/orders/${enc(id)}/cancel`, jsonInit('POST', { reason }), staff),
     changeItemHandoff: (orderId, itemId, input) => request(`/api/orders/${enc(orderId)}/items/${enc(itemId)}/handoff`, jsonInit('PATCH', input), staff),
+    setItemStaffNote: (orderId, itemId, note) => request(`/api/orders/${enc(orderId)}/items/${enc(itemId)}/staff-note`, jsonInit('PATCH', { note }), staff),
     setItemStatus: (orderId, itemId, status) =>
       request(
         `/api/orders/${enc(orderId)}/items/${enc(itemId)}/status`,

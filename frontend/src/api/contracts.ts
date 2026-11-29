@@ -110,6 +110,8 @@ export type OrderService = {
    * `postDate`, which moves the order's whole parcel. The paint session stays where it is.
    */
   changeItemHandoff: (orderId: string, itemId: string, input: { marketDayId?: string; pickupHour?: number; postDate?: string }) => Promise<void>
+  /** Set one ornament's staff-only note (trimmed, at most 1000 characters); blank clears it. The customer never sees it. */
+  setItemStaffNote: (orderId: string, itemId: string, note: string) => Promise<void>
   /** Move a past stall sale to the market it happened at (a stall market open on the sale's day). */
   setSaleMarket: (orderId: string, marketDayId: string) => Promise<Order>
 }

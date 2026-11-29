@@ -220,6 +220,7 @@ public class OrderService {
             item.setNameExtra(pricingService.nameExtraFor(row.kind(), withName));
             item.setProductionStatus(custom ? ProductionStatus.NOT_STARTED : ProductionStatus.FINISHED);
             item.setSoldOnDay(soldOn);
+            item.setStaffNote(staffNote(row.staffNote()));
             item.setPosition(position++);
 
             // Handoff
@@ -553,6 +554,26 @@ public class OrderService {
             item.setHandedOver(false);
             updateHandover(order);
         }
+    }
+
+    /** Sets or clears (blank) one ornament's staff-only note. The customer never sees it. */
+    @Transactional
+    public void setItemStaffNote(UUID orderId, UUID itemId, String note) {
+        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        requireActive(order);
+        OrderItem item = order.getOrderItems().stream().filter(i -> i.getId().equals(itemId)).findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Item not found"));
+        item.setStaffNote(staffNote(note));
+    }
+
+    /** Trimmed staff note, or null when blank. Longer than 1000 characters is refused. */
+    private static String staffNote(String note) {
+        if (note == null || note.isBlank()) return null;
+        String trimmed = note.trim();
+        if (trimmed.length() > 1000) {
+            throw new BadRequestException("The staff note can be at most 1000 characters.").code("VALIDATION").field("note");
+        }
+        return trimmed;
     }
 
     /**
