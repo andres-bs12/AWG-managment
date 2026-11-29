@@ -4,7 +4,9 @@
 
 Contexto en [AGENTS.md → Domingo 29 nov](../AGENTS.md).
 
-- [ ] **Dueño · Desplegar la rama `fix/sale-form-link-2026-11-29`** (cambio de puesto de pintura con «Move pickups», salida de una venta ya creada, formulario cancelado, descuento en el formulario). Con CI completo en verde para el commit exacto y `deploy/deploy.sh` desde su Mac.
+- [x] **Desplegado 29 nov 11:48:** `5688d95` (PR #23: cambio de puesto de pintura con «Move pickups», salida de una venta ya creada, formulario cancelado, descuento en el formulario). Copia previa `~/backups/pre-deploy-20261129T1147.sql.gz`.
+- [ ] **Dueño · Mezclar el PR #23 en `main`** para que `main` vuelva a ser lo que está en producción (y el PR #22, que solo registra el despliegue del 27 nov).
+- [ ] **Dueño · Hoy en Agenda:** engranaje → «Gaby paints at» → Weihnachtsmarkt Kurpark Baden → «Move pickups & switch» (mueve las 4 recogidas de hoy que faltan por pintar).
 - [ ] **Dueño · Pedido duplicado del 28 nov:** AWGXJS36D (2 bolas, depósito 40 €) y AWGKP7WWK (1 bola, formulario y foto) son la misma compra. No cancelar el de la foto sin su orden. Cobrar y entregar sobre 36D; decidir después qué se hace con 7WWK.
 - [ ] **Dueño · AWGDHBDX2** (FRANCIS, 28 nov 19:59, sin pagar ni formulario): confirmar si es una venta abandonada.
 - [ ] **Sales por método de pago:** guardar cada cobro con su método (depósito en efectivo + resto con tarjeta hoy sale todo como tarjeta; una rebaja tras cobrar no registra la devolución). Hallazgo de Codex, 29 nov.
