@@ -102,6 +102,8 @@ Payment and handover are separate server operations. If payment succeeds and han
 
 `PATCH /api/agenda/blocks/{id}` (a session placed by hand) may end exactly at the pickup hour and may put a Post ornament on its collection day. `POST /api/orders` and the automatic planners keep the 15-minute handling time and paint Post ornaments at least a day before collection.
 
+`POST /api/agenda/blocks/{id}/make-room?preview=true` answers the same `MakeRoomResult` the move would give (same 409 codes) without moving anything and without taking the schedule lock; the Agenda shows it and repeats the call without `preview` only after staff confirm. Without the parameter the endpoint moves at once, as before.
+
 Photos: the server accepts a JPEG whose decoder only warns about padding before a marker (phone cameras); any other decoder warning or error is still `PHOTO_INVALID`. The HTTP client uploads a redrawn JPEG of at most 2400 px when the browser can draw the photo.
 
 `GET`/`POST /api/forms/{token}` of a cancelled order answer 404 `FORM_CANCELLED` (an expired link keeps `FORM_EXPIRED`). `CustomerFormView.discount` carries the stall discount already taken off `total`.
