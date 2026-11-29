@@ -30,10 +30,12 @@ type Props = {
   onHandover?: () => void
   /** Opens the pickup change for this ornament (market pickups that are not handed over). */
   onChangeHandoff?: () => void
+  /** Opens the staff-only note of this ornament (not offered on a cancelled order). */
+  onEditStaffNote?: () => void
   onStatus: (status: ProductionStatus) => void
 }
 
-export function OrderItemCard({ item, block, days, selected, navigationState, busy, held = false, orderDone = false, sharedHandoff = false, onHandover, onChangeHandoff, onStatus }: Props) {
+export function OrderItemCard({ item, block, days, selected, navigationState, busy, held = false, orderDone = false, sharedHandoff = false, onHandover, onChangeHandoff, onEditStaffNote, onStatus }: Props) {
   const marketId = item.kind === 'finished' ? item.marketOrnamentId : null
   const marketParts = marketId ? marketOrnamentParts(marketId) : null
   const title = marketId
@@ -78,6 +80,11 @@ export function OrderItemCard({ item, block, days, selected, navigationState, bu
         {item.withName ? <div><dt>Name to paint</dt><dd className={styles.name}>{item.backName || 'Waiting for form'}</dd></div> : null}
       </dl> : null}
       {item.note ? <div className={styles.note}><strong>Painter’s note</strong><p>{item.note}</p></div> : null}
+      {/* Staff-only note, separate from the customer's note above; the customer never sees it. */}
+      {onEditStaffNote ? <section className={styles.staffNote} aria-label="Staff note">
+        {item.staffNote ? <div className={styles.note}><strong>Staff note</strong><p>{item.staffNote}</p></div> : null}
+        <div className={styles.actions}><Button tone="staff" variant="secondary" disabled={busy} onClick={onEditStaffNote}>{item.staffNote ? 'Edit staff note' : 'Add staff note'}</Button></div>
+      </section> : null}
       {orderDone ? (
         // Finished order: production and handover are history. Only a personalised piece keeps a link to its reference.
         photo && !marketId ? <div className={styles.actions}><ButtonLink to={paintTo} state={navigationState} tone="staff" variant="secondary">View reference</ButtonLink></div> : null

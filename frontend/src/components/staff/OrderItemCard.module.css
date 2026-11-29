@@ -22,6 +22,10 @@
 .note { padding: var(--space-3); background: var(--staff-hover); border-radius: var(--radius); margin-bottom: var(--space-4); overflow-wrap: anywhere; }
 .note strong { font-size: var(--type-staff-meta-size); }
 .note p { margin: var(--space-1) 0 0; }
+.staffNote { display: grid; gap: var(--space-3); margin: var(--space-4) 0; }
+.staffNote:last-child { margin-bottom: 0; }
+.staffNote .note { margin-bottom: 0; }
+.staffNote .note p { white-space: pre-wrap; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
 .schedule { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--staff-muted); font-size: var(--type-staff-meta-size); }
 .waiting { color: var(--staff-muted); }

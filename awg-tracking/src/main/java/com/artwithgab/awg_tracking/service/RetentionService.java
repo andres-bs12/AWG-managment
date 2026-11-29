@@ -89,6 +89,7 @@ public class RetentionService {
             item.getPhotos().clear();
             item.setPetName("");
             item.setNote("");
+            item.setStaffNote(null);
             if (item.getNameInOrnament() != null) item.setNameInOrnament("");
         }
         order.setDeliveryAddress(null);

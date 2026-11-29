@@ -1331,9 +1331,29 @@ function invalidField(message: string, field: string) {
   return Object.assign(new Error(message), { code: 'VALIDATION', status: 400, field })
 }
 
+const STAFF_NOTE_MAX = 1000
+
+/** Trimmed staff note, empty when blank (mirrors `OrderService.staffNote`). */
+function staffNoteValue(note: string | undefined | null, field: string): string {
+  const trimmed = (note ?? '').trim()
+  if (trimmed.length > STAFF_NOTE_MAX) throw invalidField(`The staff note can be at most ${STAFF_NOTE_MAX} characters.`, field)
+  return trimmed
+}
+
+/** Staff set or clear one ornament's staff-only note (mirrors `OrderService.setItemStaffNote`). */
+export function setItemStaffNote(orderId: string, itemId: string, note: string) {
+  const order = requireOrder(orderId)
+  if (order.status === 'CANCELLED') throw Object.assign(new Error('This order is cancelled.'), { status: 409 })
+  const item = state.items.find(row => row.id === itemId && row.orderId === orderId)
+  if (!item) throw Object.assign(new Error('Item not found'), { status: 404 })
+  item.staffNote = staffNoteValue(note, 'note')
+  emit()
+}
+
 function createSaleOrder(input: CreateSaleInput, orderId: string, code: string): Order {
   const rows = input.items ?? []
   if (!rows.length) throw new Error('Add at least one ornament')
+  rows.forEach((row, index) => staffNoteValue(row.staffNote, `items[${index}].staffNote`))
   const today = todayDay().date
   const stalls = marketDaysOn(today)
   const soldOn = input.soldOnMarketDayId ? stalls.find(day => day.id === input.soldOnMarketDayId) : stalls[0]
@@ -1431,6 +1451,7 @@ function createSaleOrder(input: CreateSaleInput, orderId: string, code: string):
       size: row.kind === 'custom' ? row.size : undefined,
       backName: '',
       note: '',
+      staffNote: staffNoteValue(row.staffNote, `items[${createdItems.length}].staffNote`),
       cost,
       productionStatus: row.kind === 'finished' ? 'finished' : 'not_started',
       photos: [],
@@ -1824,7 +1845,8 @@ export function getForm(token: string): CustomerFormView {
   if (order.status === 'CANCELLED') throw Object.assign(new Error('This order was cancelled.'), { code: 'FORM_CANCELLED', status: 404 })
   if (order.handedOver && order.handedOverAt && Date.now() - Date.parse(order.handedOverAt) >= 30 * 86400000) throw Object.assign(new Error('Form expired.'), { code: 'FORM_EXPIRED', status: 404 })
   const customer = state.customers.find((c) => c.id === order.customerId)
-  const items = state.items.filter((i) => i.orderId === order.id)
+  // The customer view never carries the staff note (mirrors `ViewMapper.customerItem`).
+  const items = state.items.filter((i) => i.orderId === order.id).map(({ staffNote: _staffNote, ...row }) => row)
   const item = items.find((i) => i.kind === 'custom') ?? items[0]
   if (!customer || !item) throw new Error('Form data missing')
   return {

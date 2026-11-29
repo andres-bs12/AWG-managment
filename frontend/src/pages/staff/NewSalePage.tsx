@@ -18,6 +18,7 @@ import { Button } from '../../components/ui/Button'
 import { ButtonLink } from '../../components/ui/ButtonLink'
 import { ChoiceList } from '../../components/ui/ChoiceList'
 import { Field } from '../../components/ui/Field'
+import { STAFF_NOTE_MAX } from '../../lib/staffNote'
 import { ProgressSteps } from '../../components/ui/ProgressSteps'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
 import { marketOrnamentLabel, marketOrnamentParts, type MarketOrnament } from '../../domain/marketStock'
@@ -1278,6 +1279,7 @@ export function NewSalePage() {
               onSize={setSize}
               showSizeErrors={sizeErrors}
               onDuration={setDuration}
+              onStaffNote={(item, staffNote) => patchItem(item.id, { staffNote })}
               onContinue={() => {
                 if (!draft.items.length) return
                 if (!prices || configError) { setError('Prices and stock are still loading. Wait a moment or tap Try again.'); return }
@@ -1547,6 +1549,15 @@ function CustomMinutesField({
   )
 }
 
+/** Optional staff-only note for one ornament; sent with the sale, never shown to the customer. */
+function StaffNoteField({ item, className, onChange }: { item: DraftItem; className?: string; onChange: (item: DraftItem, note: string) => void }) {
+  return (
+    <Field label="Staff note (optional)" htmlFor={`staff-note-${item.id}`} hint="Only staff see this note." className={className}>
+      <textarea id={`staff-note-${item.id}`} value={item.staffNote ?? ''} maxLength={STAFF_NOTE_MAX} rows={2} onChange={event => onChange(item, event.target.value)} />
+    </Field>
+  )
+}
+
 function SaleKindIcon({ kind }: { kind: DraftItem['kind'] }) {
   return (
     <svg className={styles.saleKindIcon} data-kind={kind} viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -1586,6 +1597,7 @@ function ItemsStep({
   onSize,
   showSizeErrors,
   onDuration,
+  onStaffNote,
   onContinue,
 }: {
   prices: Pricing | null
@@ -1610,6 +1622,7 @@ function ItemsStep({
   /** After a Continue with a missing size, each custom card without one says so. */
   showSizeErrors: boolean
   onDuration: (item: DraftItem, preset: DurationPreset, customMinutes?: number) => void
+  onStaffNote: (item: DraftItem, note: string) => void
   onContinue: () => void
 }) {
   const customSoldOut = stockReady && !firstAvailableCustom(inventory, items)
@@ -1669,6 +1682,7 @@ function ItemsStep({
                       </div>
                     </div>
                   </div>
+                  <StaffNoteField item={item} className={styles.staffNoteField} onChange={onStaffNote} />
                 </article>
               )
             }
@@ -1726,6 +1740,7 @@ function ItemsStep({
                       options={DURATION_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
                     />
                     {item.durationPreset === 'custom' ? <CustomMinutesField item={item} onDuration={onDuration} /> : null}
+                    <StaffNoteField item={item} onChange={onStaffNote} />
                   </>
                 })() : (
                   <MarketOrnamentPicker

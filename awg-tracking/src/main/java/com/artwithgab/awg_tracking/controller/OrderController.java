@@ -87,6 +87,15 @@ public class OrderController {
 
     public record ItemHandoffRequest(UUID marketDayId, Double pickupHour, java.time.LocalDate postDate) {}
 
+    /** Sets one ornament's staff-only note; a blank note clears it. */
+    @PatchMapping("/{id}/items/{itemId}/staff-note")
+    public ResponseEntity<Void> setItemStaffNote(@PathVariable UUID id, @PathVariable UUID itemId, @RequestBody StaffNoteRequest body) {
+        orderService.setItemStaffNote(id, itemId, body == null ? null : body.note());
+        return ResponseEntity.noContent().build();
+    }
+
+    public record StaffNoteRequest(String note) {}
+
     @RequestMapping(path = "/{id}/handed-over", method = {RequestMethod.PATCH, RequestMethod.PUT})
     public ResponseEntity<Void> setHandedOver(@PathVariable UUID id, @Valid @RequestBody HandedOverRequest body) {
         orderService.setHandedOver(id, body.handedOver(), body.itemIds(), body.trackingNumber(), body.collectMethod());

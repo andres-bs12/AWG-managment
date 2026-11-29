@@ -11,6 +11,7 @@ import { useHandover } from '../../components/staff/useHandover'
 import { InsetNote } from '../../components/public/PublicForm'
 import { OrderItemCard } from '../../components/staff/OrderItemCard'
 import { ChangeHandoffDialog } from '../../components/staff/ChangeHandoffDialog'
+import { StaffNoteDialog } from '../../components/staff/StaffNoteDialog'
 import { useStaffClock } from '../../lib/staffClock'
 import { ChangePriceDialog } from '../../components/staff/ChangePriceDialog'
 import { OrderPaymentPanel } from '../../components/staff/OrderPaymentPanel'
@@ -58,6 +59,7 @@ function OrderDetail({ id }: { id: string }) {
   const [trackingDraft, setTrackingDraft] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
   const [handoffItemId, setHandoffItemId] = useState<string | null>(null)
+  const [noteItemId, setNoteItemId] = useState<string | null>(null)
   const clock = useStaffClock()
 
   useEffect(() => {
@@ -120,6 +122,7 @@ function OrderDetail({ id }: { id: string }) {
   const arrivalText = postItem ? handoffArrivalLabel(postItem) : null
   const postItems = items.filter(item => item.delivery.kind === 'post')
   const handoffItem = handoffItemId ? items.find(item => item.id === handoffItemId) : undefined
+  const noteItem = noteItemId ? items.find(item => item.id === noteItemId) : undefined
   const openPostItem = postItems.find(item => !(item.handedOver ?? order.handedOver))
   const postShipped = postItems.length > 0 && postItems.every(item => item.handedOver ?? order.handedOver)
   const trackingValue = trackingDraft ?? order.trackingNumber ?? ''
@@ -263,7 +266,7 @@ function OrderDetail({ id }: { id: string }) {
           // Ready-made pieces all go together at the stall, and once the whole order is handed over the single undo
           // lives in the order panel: in both cases the cards repeat no handover button.
           const canItemHandover = items.length > 1 && !onlyReadyMade && !order.handedOver && !(allPostOrder && !(item.handedOver ?? order.handedOver))
-          return <OrderItemCard key={item.id} item={{ ...item, handedOver: item.handedOver ?? order.handedOver }} onHandover={canItemHandover ? () => { void handover.request(id, !(item.handedOver ?? order.handedOver), item.id) } : undefined} block={blocks.find(block => block.orderItemId === item.id)} days={days} selected={item.id === navigationState?.itemId} navigationState={navigationState} busy={busy || itemStatus.unconfirmed} held={paymentHeld} orderDone={order.handedOver} sharedHandoff={handoffs.length === 1} onChangeHandoff={!paymentHeld && !(item.handedOver ?? order.handedOver) && item.delivery.kind === 'market' ? () => setHandoffItemId(item.id) : undefined} onStatus={status => { void itemStatus.setStatus(item.id, status) }} />
+          return <OrderItemCard key={item.id} item={{ ...item, handedOver: item.handedOver ?? order.handedOver }} onHandover={canItemHandover ? () => { void handover.request(id, !(item.handedOver ?? order.handedOver), item.id) } : undefined} block={blocks.find(block => block.orderItemId === item.id)} days={days} selected={item.id === navigationState?.itemId} navigationState={navigationState} busy={busy || itemStatus.unconfirmed} held={paymentHeld} orderDone={order.handedOver} sharedHandoff={handoffs.length === 1} onChangeHandoff={!paymentHeld && !(item.handedOver ?? order.handedOver) && item.delivery.kind === 'market' ? () => setHandoffItemId(item.id) : undefined} onEditStaffNote={() => setNoteItemId(item.id)} onStatus={status => { void itemStatus.setStatus(item.id, status) }} />
         })}
       </section>
       <aside className={styles.support} aria-label="Order management">
@@ -348,6 +351,8 @@ function OrderDetail({ id }: { id: string }) {
     {handoffItem && <ChangeHandoffDialog item={handoffItem} days={days} markets={markets} today={clock.date} nowHour={clock.hour}
       onClose={() => setHandoffItemId(null)}
       onSaved={() => { setHandoffItemId(null); setActionError(''); setNotice(handoffItem.delivery.kind === 'post' ? 'Post day changed.' : 'Pickup changed.'); setRetry(value => value + 1) }} />}
+    {noteItem && <StaffNoteDialog item={noteItem} onClose={() => setNoteItemId(null)}
+      onSaved={() => { setNoteItemId(null); setActionError(''); setNotice('Staff note saved.'); setRetry(value => value + 1) }} />}
     {itemStatus.dialog}{handover.dialog}
   </article>
 }
