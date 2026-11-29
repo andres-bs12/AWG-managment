@@ -124,7 +124,7 @@ class ShopPickupTests extends ApiTestSupport {
     }
 
     @Test
-    void makeRoomRejectsTheOtherStallAndMovesOnlyWithinGabysHours() throws Exception {
+    void makeRoomAtTheOtherStallOnALaterDayAndMovesOnlyWithinGabysHours() throws Exception {
         String token = login();
         String friday = "2026-11-27";
         String otherStallDay = dayId(token, friday);
@@ -146,11 +146,14 @@ class ShopPickupTests extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"open\":false}"))
                 .andExpect(status().isOk());
 
+        // Friday is a later day: an ornament painted where Gaby is can be carried to the other stall,
+        // so making room there is allowed. Friday is still empty: nothing moves.
         mvc.perform(post("/api/agenda/make-room").header("Authorization", bearer(token))
                         .header("Idempotency-Key", "other-stall").contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("date", friday, "minutes", 60, "marketDayId", otherStallDay))))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PAINT_NOT_AT_THIS_MARKET"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slot.date").value(friday))
+                .andExpect(jsonPath("$.moved").isEmpty());
         assertThat(item.getPaintStart()).isEqualTo(before);
 
         mvc.perform(post("/api/agenda/blocks/{id}/make-room", item.getId()).header("Authorization", bearer(token)))

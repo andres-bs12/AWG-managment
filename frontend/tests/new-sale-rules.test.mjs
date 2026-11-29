@@ -17,7 +17,9 @@ const {
   latestLockedPaintDate,
   lockedPaintMinHourOnDate,
   PAINT_HANDLING_HOURS,
+  paintDatesForPickup,
   paintFitsHandoff,
+  paintingAwayToday,
   reconcileDraftWithClockAndAgenda,
   syncSharedDelivery,
   validMarketPickupHours,
@@ -67,7 +69,8 @@ test('Rule 1: calendar hold Sunday 15:00 requires +15 min handling, skips earlie
   assert.equal(item.delivery.pickupHour, 17)
 
   assert.equal(isMarketDayValidForItems(satRathaus, [item], '2026-11-28', 13.5, '2026-11-28', agendaDays), false)
-  assert.equal(isMarketDayValidForItems(sunSpit, [item], '2026-11-28', 13.5, '2026-11-28', agendaDays), false)
+  // Sunday is a later day: painted at Rathausplatz and carried to Spittelberg before it opens.
+  assert.equal(isMarketDayValidForItems(sunSpit, [item], '2026-11-28', 13.5, '2026-11-28', agendaDays), true)
   assert.equal(isMarketDayValidForItems(sunRathaus, [item], '2026-11-28', 13.5, '2026-11-28', agendaDays), true)
   assert.deepEqual(validMarketPickupHours(sunRathaus, [item], '2026-11-28', 13.5), [17, 18])
 
@@ -86,6 +89,41 @@ test('Rule 1: calendar hold Sunday 15:00 requires +15 min handling, skips earlie
   const lateRes = reconcileDraftWithClockAndAgenda({ items: [late], differentPickups: false, phase: 'delivery' }, ctx)
   assert.equal(lateRes.draft.items[0].delivery.pickupDate, '2026-12-04')
   assert.equal(lateRes.draft.items[0].delivery.pickupHour, null)
+})
+
+test('Gaby paints at another stall: only a same-day paint and pickup today is refused there', () => {
+  // Today (Saturday) Gaby paints at Rathausplatz.
+  assert.equal(paintingAwayToday(agendaDays, '2026-11-28', 'mkt-spittelberg', '2026-11-28')?.id, 'mkt-rathaus')
+  assert.equal(paintingAwayToday(agendaDays, '2026-11-28', 'mkt-rathaus', '2026-11-28'), undefined)
+  assert.equal(paintingAwayToday(agendaDays, '2026-11-29', 'mkt-spittelberg', '2026-11-28'), undefined)
+
+  // A pickup today at Spittelberg cannot be painted today; tomorrow's pickup there can be painted tomorrow.
+  assert.deepEqual(paintDatesForPickup('2026-11-28', 'mkt-spittelberg', '2026-11-28', agendaDays, '2026-11-28'), [])
+  assert.deepEqual(paintDatesForPickup('2026-11-28', 'mkt-rathaus', '2026-11-28', agendaDays, '2026-11-28'), ['2026-11-28'])
+  assert.deepEqual(paintDatesForPickup('2026-11-29', 'mkt-spittelberg', '2026-11-29', agendaDays, '2026-11-28'), ['2026-11-29'])
+
+  const todaySlot = makeCustomFromSlot('2026-11-28', 14, 15)
+  assert.equal(isMarketDayValidForItems(satSpit, [todaySlot], '2026-11-28', 13.5, '2026-11-28', agendaDays), false)
+  assert.equal(isMarketDayValidForItems(satRathaus, [todaySlot], '2026-11-28', 13.5, '2026-11-28', agendaDays), true)
+  // An unplaced ornament: Spittelberg today has no paint date, Spittelberg tomorrow has.
+  const unplaced = makeCustom({ delivery: { mode: 'market' } })
+  assert.equal(isMarketDayValidForItems(satSpit, [unplaced], '2026-11-28', 13.5, '2026-11-29', agendaDays), false)
+  assert.equal(isMarketDayValidForItems(sunSpit, [unplaced], '2026-11-28', 13.5, '2026-11-29', agendaDays), true)
+
+  // Moving a Sunday board slot to a Sunday pickup at Spittelberg keeps the slot; doing so today drops it.
+  const sunday = makeCustomFromSlot('2026-11-29', 14, 15)
+  const toSpit = reconcileDraftWithClockAndAgenda(
+    { items: [{ ...sunday, delivery: { mode: 'market', pickupDate: '2026-11-29', marketDayId: 'md-sun-s', marketId: 'mkt-spittelberg', pickupHour: 17, manualDay: true } }], differentPickups: false, phase: 'delivery' },
+    { ...ctx, activeMarket: spittelberg },
+  )
+  assert.equal(toSpit.draft.items[0].delivery.marketDayId, 'md-sun-s')
+  assert.equal(toSpit.draft.items[0].paintDate, '2026-11-29')
+  assert.equal(toSpit.draft.items[0].slotLocked, true)
+  const todayAtSpit = reconcileDraftWithClockAndAgenda(
+    { items: [{ ...todaySlot, delivery: { mode: 'market', pickupDate: '2026-11-28', marketDayId: 'md-sat-s', marketId: 'mkt-spittelberg', pickupHour: 17, manualDay: true } }], differentPickups: false, phase: 'delivery' },
+    { ...ctx, activeMarket: spittelberg },
+  )
+  assert.notEqual(todayAtSpit.draft.items[0].delivery.marketDayId, 'md-sat-s')
 })
 
 test('Rule 2 & 9: past paint slots and past pickups are dropped with a notice and never survive reload', () => {
