@@ -165,7 +165,7 @@ public class OrderService {
                     ? null : index.byId(intoSlot.marketDayId()).orElse(null);
             Double beforeHour = intoSlot != null && intoSlot.deliveryKind() == DeliveryKind.MARKET && deliveryDay != null
                     && deliveryDay.getDate().toString().equals(move.freedSlot().date()) && intoSlot.pickupHour() != null
-                    ? intoSlot.pickupHour() - AgendaService.PAINT_HANDLING_HOURS : null;
+                    ? intoSlot.pickupHour() : null;
             MarketDay pickup = intoSlot != null && intoSlot.deliveryKind() == DeliveryKind.MARKET ? deliveryDay : null;
             s.assertPaintingLocation(LocalDate.parse(move.freedSlot().date()), pickup);
             if (moving != null && moveDestination != null) {

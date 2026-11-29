@@ -1137,8 +1137,8 @@ export function moveBlock(blockId: string, date: string, requestedStart: number,
   if (item.delivery.kind === 'vienna' && day.date >= deliveryDay.date) {
     throw new Error('Vienna orders must be painted before the handoff day')
   }
-  // Placed by hand: a Post ornament may be painted on the day its parcel leaves, and a pickup session may
-  // run right up to the pickup hour. The automatic plan keeps a day and the handling time.
+  // Placed by hand: a Post ornament may be painted on the day its parcel leaves (the automatic plan keeps a day).
+  // A pickup session may end exactly at the pickup hour.
   if (
     item.delivery.kind === 'market' &&
     day.date === deliveryDay.date &&
@@ -1376,7 +1376,7 @@ function createSaleOrder(input: CreateSaleInput, orderId: string, code: string):
     const movedIntoSlot = rows.find((row) => row.paintDate === move.freedSlot.date && row.paintStart === move.freedSlot.startHour)
     const deliveryDay = movedIntoSlot?.marketDayId ? state.marketDays.find((day) => day.id === movedIntoSlot.marketDayId) : undefined
     const beforeHour = movedIntoSlot?.deliveryKind === 'market' && deliveryDay?.date === move.freedSlot.date && movedIntoSlot.pickupHour != null
-      ? movedIntoSlot.pickupHour - 0.25
+      ? movedIntoSlot.pickupHour
       : undefined
     const pickup = movedIntoSlot?.deliveryKind === 'market' ? deliveryDay : undefined
     assertPaintingLocation(move.freedSlot.date, pickup)
@@ -1501,7 +1501,7 @@ function createSaleOrder(input: CreateSaleInput, orderId: string, code: string):
         md.date < today || (md.isToday && row.paintStart < DEMO_NOW_HOUR) ||
         (row.deliveryKind === 'vienna' && row.paintDate === handoff?.date) ||
         !deliveryDay || (isPost ? row.paintDate >= deliveryDay.date : row.paintDate > deliveryDay.date) ||
-        (row.paintDate === deliveryDay.date && row.deliveryKind === 'market' && row.pickupHour != null && row.paintEnd + 0.25 > row.pickupHour + 0.001) ||
+        (row.paintDate === deliveryDay.date && row.deliveryKind === 'market' && row.pickupHour != null && row.paintEnd > row.pickupHour + 0.001) ||
         (move && destination?.date === md.date && hoursOverlap(row.paintStart, row.paintEnd, move.to.startHour, move.to.endHour))) {
         throw new Error('Choose a paint time before pickup, within working hours.')
       }
@@ -2004,7 +2004,7 @@ export function findMoveSuggestion(input: {
         date === targetDay.date ? block.id : undefined,
       )
       if (!alternative.ok || !alternative.slot) continue
-      if (date === handoff && (item.delivery.kind === 'vienna' || item.delivery.pickupHour == null || alternative.slot.endHour + 0.25 > item.delivery.pickupHour + 0.001)) continue
+      if (date === handoff && (item.delivery.kind === 'vienna' || item.delivery.pickupHour == null || alternative.slot.endHour > item.delivery.pickupHour + 0.001)) continue
       return {
         blockId: block.id,
         orderCode: order.code,
