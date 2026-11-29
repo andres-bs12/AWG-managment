@@ -26,17 +26,20 @@ export function PaintPage() {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const actionLock = useRef(false)
+  const loadedOrder = useRef('')
 
   const reload = useCallback(async () => {
     const bundle = await api.orders.getOrderBundle(id)
     const next = bundle.items.find((row) => row.id === itemId) ?? null
     setBundle(bundle)
+    loadedOrder.current = id
     setError(next ? '' : 'Ornament not found')
   }, [id, itemId])
 
   useEffect(() => {
-    reload().catch((err: Error) => setError(err.message))
-  }, [reload, version])
+    // A background refresh that fails (weak signal at the stall) keeps the reference photo on screen.
+    reload().catch((err: Error) => { if (loadedOrder.current !== id) setError(err.message) })
+  }, [reload, version, id])
 
   useEffect(() => {
     api.markets.listMarketDays().then(setMarketDays).catch(err => setError(err instanceof Error ? err.message : 'Could not load painting times.'))

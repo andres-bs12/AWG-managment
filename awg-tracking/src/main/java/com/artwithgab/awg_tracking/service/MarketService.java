@@ -92,7 +92,7 @@ public class MarketService {
             MarketDay day = existingDays.get(row.date());
             List<MarketDay> stalls = index.marketDaysOn(row.date());
             List<MarketDay> postSaveStalls = postSaveStalls(stalls, existing, name, day, row);
-            String conflict = paintingConflict(index, row.date(), postSaveStalls, items);
+            String conflict = paintingConflict(row.date(), postSaveStalls, items);
             if (conflict == null) conflict = pickupConflict(index, day, row, items);
             if (conflict != null) throw new BadRequestException(conflict);
             if (stalls.isEmpty() && hasViennaDeliveries(row.date(), items)) {
@@ -184,7 +184,7 @@ public class MarketService {
         }
         if (!lastStall) {
             List<MarketDay> remaining = stalls.stream().filter(d -> !d.getId().equals(day.getId())).toList();
-            String conflict = paintingConflict(index, day.getDate(), remaining, items);
+            String conflict = paintingConflict(day.getDate(), remaining, items);
             if (conflict != null) throw new BadRequestException(conflict);
         }
     }
@@ -227,7 +227,7 @@ public class MarketService {
         return out;
     }
 
-    private String paintingConflict(CalendarIndex index, LocalDate date, List<MarketDay> postChangeStalls, List<OrderItem> items) {
+    private String paintingConflict(LocalDate date, List<MarketDay> postChangeStalls, List<OrderItem> items) {
         var rule = paintingDayRepository.findById(date).orElse(null);
         double[] hours = AgendaService.effectivePaintingHours(date, rule, postChangeStalls,
                 Optional.empty(), props.shop().primaryPickupMarketId());
@@ -242,13 +242,6 @@ public class MarketService {
                 if (s < open - Hours.EPS || e > close + Hours.EPS) return label + ": a paint session sits outside " + span;
             }
         }
-        UUID override = rule == null || rule.getPaintingMarket() == null ? null : rule.getPaintingMarket().getId();
-        UUID primary = props.shop().primaryPickupMarketId();
-        UUID previous = CalendarIndex.effectivePaintingStall(index.marketDaysOn(date), override, primary)
-                .map(day -> day.getMarket().getId()).orElse(null);
-        UUID next = CalendarIndex.effectivePaintingStall(postChangeStalls, override, primary)
-                .map(day -> day.getMarket().getId()).orElse(null);
-        AgendaService.assertPaintingLocationChange(index, items, date, previous, next);
         return null;
     }
 

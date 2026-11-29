@@ -169,7 +169,7 @@ public class OrderService {
             MarketDay pickup = intoSlot != null && intoSlot.deliveryKind() == DeliveryKind.MARKET ? deliveryDay : null;
             s.assertPaintingLocation(LocalDate.parse(move.freedSlot().date()), pickup);
             if (moving != null && moveDestination != null) {
-                s.assertPaintingLocation(moveDestination.getDate(), s.marketPickup(moving).orElse(null));
+                s.assertPaintingLocation(moving, moveDestination.getDate());
             }
             MoveSuggestionDto fresh = agendaService.findMoveSuggestion(s,
                     LocalDate.parse(move.from().date()),

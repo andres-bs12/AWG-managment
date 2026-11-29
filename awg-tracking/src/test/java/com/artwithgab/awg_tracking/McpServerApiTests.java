@@ -527,14 +527,17 @@ class McpServerApiTests extends ApiTestSupport {
 
         Map<String, Object> args = new LinkedHashMap<>(Map.of("date", WED, "marketId", other[0]));
         assertThat(toolText(token, "set_painting_market", args)).startsWith("PREVIEW").contains("Spittelberg")
-                .contains("now: Rathausplatz Annex").contains(code).contains("blocks the change");
-        // Confirming without movePickups changes nothing.
+                .contains("now: Rathausplatz Annex").contains(code).contains("the pickup stays there");
+        // Confirming without movePickups switches the stall and leaves the pickup where it was agreed.
         args.put("confirm", true);
-        String refused = mcp(token, "tools/call", Map.of("name", "set_painting_market", "arguments", args));
-        assertThat((Boolean) JsonPath.read(refused, "$.result.isError")).isTrue();
+        assertThat(toolText(token, "set_painting_market", args)).startsWith("Saved.").contains("Spittelberg").doesNotContain("moved there");
         mvc.perform(get("/api/agenda/days/" + WED).header("Authorization", bearer(app)))
-                .andExpect(jsonPath("$.paintingMarketId").value(gaby[0]));
+                .andExpect(jsonPath("$.paintingMarketId").value(other[0]));
+        mvc.perform(get("/api/orders/" + orderId + "/bundle").header("Authorization", bearer(app)))
+                .andExpect(jsonPath("$.items[0].delivery.marketDayId").value(gaby[1]));
 
+        // Back at the first stall; only an explicit request moves the pickup along.
+        assertThat(toolText(token, "set_painting_market", Map.of("date", WED, "marketId", gaby[0], "confirm", true))).startsWith("Saved.");
         args.put("movePickups", true);
         args.remove("confirm");
         assertThat(toolText(token, "set_painting_market", args)).startsWith("PREVIEW").contains("the pickup moves to Spittelberg");

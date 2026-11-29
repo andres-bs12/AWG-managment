@@ -170,13 +170,13 @@ public class McpTools {
                                 "confirm", confirmSchema()), List.of()),
                         this::setPaintingHours),
                 write("set_painting_market", "Set painting market",
-                        "Sets at which market Gaby paints on one day (\"Gaby paints at\" in the Agenda). An ornament painted and picked up on the same day must be picked up where she paints. "
-                                + "Ornaments still to paint that day with a pickup at another market block the change, unless movePickups=true: then those pickups move to this market on the same day (an hour before it opens becomes its opening hour). Finished or handed-over ornaments never change. "
+                        "Sets at which market Gaby paints on one day (\"Gaby paints at\" in the Agenda). Pickups already agreed stay at their market: the ornaments are carried there. "
+                                + "Only when the owner asks to move them, movePickups=true moves the same-day pickups still to paint to this market (an hour before it opens becomes its opening hour). Finished or handed-over ornaments never change. "
                                 + "Without confirm=true it only returns a preview listing those pickups; call again with confirm=true after the owner agrees.",
                         schema(Map.of(
                                 "date", str("YYYY-MM-DD; omit for today"),
                                 "marketId", str("Market UUID from list_markets; it must be open that day"),
-                                "movePickups", Map.of("type", "boolean", "description", "true moves the same-day pickups still to paint to this market"),
+                                "movePickups", Map.of("type", "boolean", "description", "true moves the same-day pickups still to paint to this market; omit it to leave every pickup where it is"),
                                 "confirm", confirmSchema()), List.of("marketId")),
                         this::setPaintingMarket),
                 write("record_stock_sale", "Record stock sale",
@@ -442,14 +442,11 @@ public class McpTools {
             String what = "Order " + pickup.orderCode() + " is still to paint, with pickup"
                     + (pickup.pickupHour() == null ? "" : " at " + hours(pickup.pickupHour())) + " at " + pickup.marketName();
             warnings.add(what + (move ? ": the pickup moves to " + market.name() + "; tell the customer."
-                    : ": it blocks the change. Repeat with movePickups=true to move the pickup too, or change that order first."));
+                    : ": the pickup stays there, so the ornament has to be carried to that market."));
         }
         String summary = "Gaby paints at " + market.name() + " on " + CalendarRules.label(date)
                 + " (now: " + (now == null ? "automatic" : now) + ").";
         if (!isConfirmed(a)) return preview(summary, warnings);
-        if (!pickups.isEmpty() && !move) {
-            throw new ToolInputException(pickups.size() + " same-day pickup(s) are at another market. Repeat with movePickups=true, or change those orders first.");
-        }
 
         var input = new com.artwithgab.awg_tracking.dto.agenda.UpdatePaintingDayRequest();
         input.setPaintingMarketId(marketId);

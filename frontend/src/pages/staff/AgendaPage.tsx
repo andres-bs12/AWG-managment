@@ -3,7 +3,6 @@ import { sizeLabel, sizeShort } from '../../lib/ornamentSize'
 import { DayRow, LostSaves } from './PaintingDaysPage'
 import { agendaCapacitySummary, maxPaintingsFromHours } from './PaintingDaysHelpers'
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import { useStaffRefresh } from '../../lib/useStaffRefresh'
@@ -138,25 +137,18 @@ function PaintingMarketField({ day, markets, automaticMarket, onSaved }: {
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  // The server refused because same-day pickups would stay at the other stall: offer to move them along.
-  const [pickups, setPickups] = useState<{ marketId: string; message: string; error: string } | null>(null)
-  async function save(marketId: string | null, movePickups = false) {
+  async function save(marketId: string | null) {
     setBusy(true)
     setError('')
     try {
-      onSaved(await api.paintingDays.update(day.date, undefined, { paintingMarketId: marketId, ...(movePickups ? { movePickups: true } : {}) }))
-      setPickups(null)
+      onSaved(await api.paintingDays.update(day.date, undefined, { paintingMarketId: marketId }))
     } catch (err) {
-      const message = err instanceof Error && err.message ? err.message : 'Could not save the painting location.'
-      if (movePickups) setPickups(current => current && { ...current, error: message })
-      else if (marketId && (err as { code?: string } | null)?.code === 'PAINT_NOT_AT_THIS_MARKET') setPickups({ marketId, message, error: '' })
-      else setError(message)
+      setError(err instanceof Error && err.message ? err.message : 'Could not save the painting location.')
     } finally {
       setBusy(false)
     }
   }
-  const target = pickups ? markets.find(market => market.id === pickups.marketId)?.name : undefined
-  return <>
+  return (
     <Field label="Gaby paints at" htmlFor="agenda-paint-market" error={error}>
       <select id="agenda-paint-market" value={day.paintingMarketId ?? ''} disabled={busy}
         onChange={event => void save(event.target.value || null)}>
@@ -164,13 +156,7 @@ function PaintingMarketField({ day, markets, automaticMarket, onSaved }: {
         {markets.map(market => <option key={market.id} value={market.id}>{market.name}</option>)}
       </select>
     </Field>
-    {/* Its own modal, outside the settings grid: as a grid child it was pinned to the bottom edge. */}
-    {pickups && createPortal(<StaffDialog title="Move the pickups too?" busy={busy} onClose={() => setPickups(null)}>
-      <p>{pickups.message}{target ? ` Moving them makes ${target} their pickup place.` : ''}</p>
-      <Button tone="staff" disabled={busy} onClick={() => void save(pickups.marketId, true)}>{busy ? 'Saving…' : 'Move pickups & switch'}</Button>
-      {pickups.error && <p role="alert">{pickups.error}</p>}
-    </StaffDialog>, document.body)}
-  </>
+  )
 }
 
 function rememberedMarketId(): string | null {
@@ -327,10 +313,9 @@ export function AgendaPage() {
   const paintOpen = rule?.openHour ?? day?.marketDay.openHour ?? 0
   const paintClose = rule?.closeHour ?? day?.marketDay.closeHour ?? 0
   const slots = day?.slots ?? []
-  const completedThrough = day?.marketDay.isToday ? nowHour : date > currentDay ? 0 : Infinity
-  const isPaintedTrace = (slot: AgendaSlot) => !slot.held && slot.block.status === 'finished' && slot.block.endHour > completedThrough
-  const paintedTraces = slots.filter(isPaintedTrace)
-  const boardSlots = slots.filter(slot => !isPaintedTrace(slot))
+  // Paint sessions lists only what is still to paint: a painted or handed-over ornament lives on in the pickups beside it.
+  const boardSlots = slots.filter(slot => slot.held
+    || (slot.block.status !== 'finished' && !(slot.item?.handedOver ?? slot.order?.handedOver)))
   const slotLayout = layoutAgendaSlots(boardSlots)
   const { start: boardStart, end: boardEnd } = agendaBounds(boardSlots, paintOpen, paintClose)
   const hours = useMemo(() => {
@@ -751,17 +736,6 @@ export function AgendaPage() {
           ) : null}
           {(!gabyAway || awayExpanded) ? (
             <>
-              {paintedTraces.length > 0 && <ul className={styles.traces} aria-label="Painted sessions">
-                {paintedTraces.map(slot => (
-                  <li key={slot.block.id}>
-                    <button type="button" className={styles.trace} onClick={() => openOrder(slot)} disabled={Boolean(placeItem)}
-                      aria-label={`${slot.order?.code ?? 'Session'} painted, recorded at ${formatHour(slot.block.startHour)}`}>
-                      <span aria-hidden="true">✓</span> {slot.order?.code ?? 'Session'} painted
-                      <span className={styles.traceTime}>{formatHour(slot.block.startHour)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>}
               <div className={styles.board}>
                 <div className={styles.hours}>
                   {hours.map((h) => (
@@ -818,7 +792,7 @@ export function AgendaPage() {
                     const title = !slot.held && slot.item?.kind === 'custom' && slot.item.size ? `${baseTitle} · ${sizeShort(slot.item.size)}` : baseTitle
                     const range = `${formatHour(slot.block.startHour)}–${formatHour(slot.block.endHour)}`
                     const handoffShort = !slot.held && slot.item ? compactHandoff(slot.item, marketDays) : null
-                    const status = (slot.item?.handedOver ?? slot.order?.handedOver) ? 'delivered' : slot.block.status
+                    const status = slot.block.status
                     const customer = slot.held ? null : slot.customer?.name
                     const height = (slot.block.endHour - slot.block.startHour) * HOUR_H
                     const density = height >= 4.75 * REM ? 'full' : height >= 3.5 * REM ? 'compact' : 'short'

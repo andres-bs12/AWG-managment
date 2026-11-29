@@ -123,6 +123,22 @@ public class AgendaService {
             });
         }
 
+        /**
+         * The painting market when moving {@code item}'s session to {@code date} would newly promise a same-day
+         * pickup at another stall. A session that stays on its day keeps the pickup it was sold with: the
+         * ornament is carried to that stall, wherever Gaby paints.
+         */
+        Optional<Market> paintingMarketMismatch(OrderItem item, LocalDate date) {
+            if (item.getPaintStart() != null && date.equals(item.getPaintStart().toLocalDate())) return Optional.empty();
+            return paintingMarketMismatch(date, marketPickup(item).orElse(null));
+        }
+
+        void assertPaintingLocation(OrderItem item, LocalDate date) {
+            paintingMarketMismatch(item, date).ifPresent(market -> {
+                throw new ConflictException(paintingLocationMessage(market)).code(PAINT_NOT_AT_THIS_MARKET);
+            });
+        }
+
         Optional<MarketDay> marketPickup(OrderItem item) {
             return item.getDeliveryKind() == DeliveryKind.MARKET ? index.pickupDay(item) : Optional.empty();
         }
@@ -288,17 +304,6 @@ public class AgendaService {
                 .toList();
     }
 
-    static void assertPaintingLocationChange(CalendarIndex index, List<OrderItem> items, LocalDate date,
-                                             UUID previousMarketId, UUID nextMarketId) {
-        if (Objects.equals(previousMarketId, nextMarketId)) return;
-        long pickups = pickupsAwayFromPainting(index, items, date, nextMarketId).size();
-        if (pickups > 0) {
-            throw new ConflictException("Changing where Gaby paints would leave " + pickups
-                    + (pickups == 1 ? " same-day pickup" : " same-day pickups") + " at another market.")
-                    .code(PAINT_NOT_AT_THIS_MARKET);
-        }
-    }
-
     private static String paintingLocationMessage(Market market) {
         return "Gaby is painting at " + market.getName() + " that day. Pick another day.";
     }
@@ -401,9 +406,8 @@ public class AgendaService {
             if (index.isToday(targetDay) && start < index.nowHour()) continue;
             LocalDate handoff = item.getHandoffDate();
 
-            MarketDay itemPickup = s.marketPickup(item).orElse(null);
             for (LocalDate alt : CalendarRules.paintDatesToTry(handoff, todayDate)) {
-                if (s.paintingMarketMismatch(alt, itemPickup).isPresent()) continue;
+                if (s.paintingMarketMismatch(item, alt).isPresent()) continue;
                 HourSpanDto freed = new HourSpanDto(targetDay.getDate().toString(), start, start + duration);
                 boolean sameDay = alt.equals(targetDay.getDate());
                 CapacityResultDto alternative = findFreeSlot(s, alt, blockDuration, null, null,
@@ -432,7 +436,7 @@ public class AgendaService {
         if (item.getProductionStatus() != ProductionStatus.NOT_STARTED) {
             throw new ConflictException("Only not started sessions can be moved");
         }
-        s.assertPaintingLocation(date, s.marketPickup(item).orElse(null));
+        s.assertPaintingLocation(item, date);
         double duration = Hours.of(item.getPaintEnd().toLocalTime()) - Hours.of(item.getPaintStart().toLocalTime());
         CalendarIndex index = s.index();
         MarketDay day = index.dayByDate(date).orElseThrow(() -> new BadRequestException("No market day"));
@@ -513,7 +517,7 @@ public class AgendaService {
 
     private static void applyMove(Snapshot snapshot, OrderItem item, HourSpanDto slot) {
         LocalDate date = LocalDate.parse(slot.date());
-        snapshot.assertPaintingLocation(date, snapshot.marketPickup(item).orElse(null));
+        snapshot.assertPaintingLocation(item, date);
         item.setPaintStart(date.atTime(Hours.toTime(slot.startHour())));
         item.setPaintEnd(date.atTime(Hours.toTime(slot.endHour())));
     }

@@ -112,7 +112,7 @@
   border-radius: var(--space-3);
 }
 
-.awayCard + :is(.board, .traces) {
+.awayCard + .board {
   margin-top: var(--space-3);
 }
 
@@ -355,46 +355,6 @@
 
 .slot[data-density='short'] strong {
   font-size: var(--type-staff-meta-size);
-}
-
-.traces {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-2);
-  list-style: none;
-  margin: 0 0 var(--space-2);
-  padding: 0;
-}
-
-.traces li {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.trace {
-  min-height: var(--touch);
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-small);
-  background: transparent;
-  color: var(--staff-muted);
-  text-align: start;
-  font-size: var(--type-staff-meta-size);
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .trace:hover:not(:disabled) {
-    background: var(--staff-hover);
-  }
-}
-
-.trace:disabled {
-  cursor: default;
-}
-
-.traceTime {
-  margin-inline-start: var(--space-2);
 }
 
 .slot:focus-visible,

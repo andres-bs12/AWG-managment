@@ -160,7 +160,7 @@ export type Api = {
   }
   inventory: { list: () => Promise<InventoryItem[]>; update: (id: string, quantity: number, expectedQuantity?: number) => Promise<InventoryItem> }
   prices: { get: () => Promise<Prices>; update: (input: PricesUpdate) => Promise<Prices> }
-  paintingDays: { list: (from: string, to: string) => Promise<PaintingDay[]>; update: (date: string, open: boolean | undefined, settings?: { openHour?: number; closeHour?: number; paintingMarketId?: string | null; /** Also move that day's same-day pickups to the new painting stall. */ movePickups?: boolean }) => Promise<PaintingDay> }
+  paintingDays: { list: (from: string, to: string) => Promise<PaintingDay[]>; update: (date: string, open: boolean | undefined, settings?: { openHour?: number; closeHour?: number; paintingMarketId?: string | null }) => Promise<PaintingDay> }
   shipping: ShippingService
   auth: AuthService
   markets: MarketService
