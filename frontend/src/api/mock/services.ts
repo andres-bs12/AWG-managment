@@ -146,9 +146,9 @@ export const mockApi: Api = {
   agenda: {
     listDays: () => later(() => listAgendaDays()),
     getDay: (date) => later(() => getAgendaDay(date)),
-    moveBlock: (blockId, date, startHour) =>
+    moveBlock: (blockId, date, startHour, endHour) =>
       later(() => {
-        moveBlock(blockId, date, startHour)
+        moveBlock(blockId, date, startHour, endHour)
       }),
     checkCapacity: (input) => later(() => checkCapacity(input), 120),
     findMoveSuggestion: (input) => later(() => findMoveSuggestion(input), 120),

@@ -4,5 +4,6 @@ import jakarta.validation.constraints.NotNull;
 
 import java.time.LocalDate;
 
-public record MoveBlockRequest(@NotNull LocalDate date, double startHour) {
+/** {@code endHour} is optional: without it the session keeps its length (older clients). */
+public record MoveBlockRequest(@NotNull LocalDate date, double startHour, Double endHour) {
 }

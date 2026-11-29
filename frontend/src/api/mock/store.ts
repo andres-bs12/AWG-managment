@@ -1098,14 +1098,19 @@ export function listAgendaDays(): AgendaDay[] {
   return dates.map((date) => getAgendaDay(date))
 }
 
-export function moveBlock(blockId: string, date: string, startHour: number) {
+export function moveBlock(blockId: string, date: string, requestedStart: number, endHour?: number) {
   const block = state.blocks.find((b) => b.id === blockId)
   if (!block) throw new Error('Block not found')
-  if (block.status !== 'not_started') throw new Error('Only not started sessions can be moved')
   const item = block.orderItemId ? state.items.find((row) => row.id === block.orderItemId) : undefined
   if (!item) throw new Error('This session is not linked to an order')
-  if (item.productionStatus !== 'not_started') throw new Error('Only not started sessions can be moved')
-  const duration = block.endHour - block.startHour
+  // A session being painted keeps its day and start; only its end may change.
+  const keepsStart = marketDayDate(block.marketDayId) === date && Math.abs(requestedStart - block.startHour) < 0.001
+  if (item.productionStatus === 'finished' || block.status === 'finished' || (item.productionStatus !== 'not_started' && !keepsStart)) {
+    throw new Error('Only not started sessions can be moved')
+  }
+  const startHour = keepsStart ? block.startHour : requestedStart
+  const duration = endHour == null ? block.endHour - block.startHour : endHour - startHour
+  if (duration < 0.25 - 0.001) throw invalidField('A paint session lasts at least 15 minutes.', 'endHour')
   const day = dayByDate(date)
   if (!day) throw new Error('No market day')
   const pickup = item.delivery.kind === 'market' ? pickupDayForItem(item) : undefined
@@ -1115,13 +1120,13 @@ export function moveBlock(blockId: string, date: string, startHour: number) {
   const booked = hours.booked + (marketDayDate(block.marketDayId) === date ? 0 : 1)
   if (!hours.open) throw new Error('Painting is closed on this day.')
   if (booked > hours.maxPaintings) throw new Error('Daily painting limit reached.')
-  if (startHour < hours.openHour || end > hours.closeHour) {
+  if ((!keepsStart && startHour < hours.openHour) || end > hours.closeHour) {
     throw new Error('Outside painting hours')
   }
   if (hasPaintOverlap(busyPaintRanges(date), startHour, end, blockId)) {
     throw new Error('That time overlaps another block')
   }
-  if (date < todayDay().date || (day.isToday && startHour < DEMO_NOW_HOUR)) {
+  if (!keepsStart && (date < todayDay().date || (day.isToday && startHour < DEMO_NOW_HOUR))) {
     throw new Error('That time has already passed')
   }
   const handoff = pickup?.date ?? deliveryDateForItem(item)

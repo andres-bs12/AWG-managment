@@ -108,6 +108,8 @@ Staff note: `OrderItem.staffNote` (staff payloads only; absent from the customer
 
 Same-day rule: `PAINT_NOT_AT_THIS_MARKET` now applies only when the paint date is today. A later day may be painted and picked up that same day at the stall where Gaby does not paint.
 
+`PATCH /api/agenda/blocks/{id}` accepts an optional `endHour`: the session then runs from `startHour` to `endHour` (at least 15 minutes, 400 `VALIDATION` field `endHour` otherwise); without it the length is kept. A session in progress keeps its day and start (only the end may change, also when that start is in the past); a finished session answers 409.
+
 Photos: the server accepts a JPEG whose decoder only warns about padding before a marker (phone cameras); any other decoder warning or error is still `PHOTO_INVALID`. The HTTP client uploads a redrawn JPEG of at most 2400 px when the browser can draw the photo.
 
 `GET`/`POST /api/forms/{token}` of a cancelled order answer 404 `FORM_CANCELLED` (an expired link keeps `FORM_EXPIRED`). `CustomerFormView.discount` carries the stall discount already taken off `total`.
