@@ -169,6 +169,16 @@ public class McpTools {
                                 "open", Map.of("type", "boolean", "description", "false closes the day for painting, true opens it"),
                                 "confirm", confirmSchema()), List.of()),
                         this::setPaintingHours),
+                write("set_painting_market", "Set painting market",
+                        "Sets at which market Gaby paints on one day (\"Gaby paints at\" in the Agenda). An ornament painted and picked up on the same day must be picked up where she paints. "
+                                + "Ornaments still to paint that day with a pickup at another market block the change, unless movePickups=true: then those pickups move to this market on the same day (an hour before it opens becomes its opening hour). Finished or handed-over ornaments never change. "
+                                + "Without confirm=true it only returns a preview listing those pickups; call again with confirm=true after the owner agrees.",
+                        schema(Map.of(
+                                "date", str("YYYY-MM-DD; omit for today"),
+                                "marketId", str("Market UUID from list_markets; it must be open that day"),
+                                "movePickups", Map.of("type", "boolean", "description", "true moves the same-day pickups still to paint to this market"),
+                                "confirm", confirmSchema()), List.of("marketId")),
+                        this::setPaintingMarket),
                 write("record_stock_sale", "Record stock sale",
                         "Records that a numbered ready-made ornament (e.g. WM03) was sold today at a market stall that is open today, paid in full by cash or card and taken away now — the same as New sale → finished → Paid → handed over. "
                                 + "Without confirm=true it only returns a preview with the price; call again with confirm=true after the owner agrees.",
@@ -410,6 +420,45 @@ public class McpTools {
         log.info("MCP set_painting_hours by staff user {}: {}", user.getId(), date);
         return done("Saved. Painting on " + CalendarRules.label(date) + ": "
                 + (saved.open() ? hours(saved.openHour()) + "–" + hours(saved.closeHour()) + ", max " + saved.maxPaintings() : "closed") + ".", saved);
+    }
+
+    private McpSchema.CallToolResult setPaintingMarket(Map<String, Object> a, StaffUser user) {
+        LocalDate date = optionalDate(a, "date");
+        UUID marketId = uuid(requiredString(a, "marketId"), "marketId");
+        Object rawMove = a.get("movePickups");
+        if (rawMove != null && !(rawMove instanceof Boolean)) throw new ToolInputException("movePickups must be true or false.");
+        boolean move = Boolean.TRUE.equals(rawMove);
+        if (date.isBefore(LocalDate.now(clock.withZone(zone)))) throw new ToolInputException("That day is in the past.");
+        MarketDto market = marketService.listMarkets().stream().filter(m -> m.id().equals(marketId.toString())).findFirst()
+                .orElseThrow(() -> new ToolInputException("Market not found. Use list_markets for the id."));
+        if (marketService.listMarketDays(marketId).stream().noneMatch(d -> LocalDate.parse(d.date()).equals(date))) {
+            throw new ToolInputException(market.name() + " is not open on " + CalendarRules.label(date) + ".");
+        }
+
+        String now = agendaService.getDay(date).paintingMarketName();
+        var pickups = paintingDayService.pickupsAway(date, marketId);
+        List<String> warnings = new ArrayList<>();
+        for (var pickup : pickups) {
+            String what = "Order " + pickup.orderCode() + " is still to paint, with pickup"
+                    + (pickup.pickupHour() == null ? "" : " at " + hours(pickup.pickupHour())) + " at " + pickup.marketName();
+            warnings.add(what + (move ? ": the pickup moves to " + market.name() + "; tell the customer."
+                    : ": it blocks the change. Repeat with movePickups=true to move the pickup too, or change that order first."));
+        }
+        String summary = "Gaby paints at " + market.name() + " on " + CalendarRules.label(date)
+                + " (now: " + (now == null ? "automatic" : now) + ").";
+        if (!isConfirmed(a)) return preview(summary, warnings);
+        if (!pickups.isEmpty() && !move) {
+            throw new ToolInputException(pickups.size() + " same-day pickup(s) are at another market. Repeat with movePickups=true, or change those orders first.");
+        }
+
+        var input = new com.artwithgab.awg_tracking.dto.agenda.UpdatePaintingDayRequest();
+        input.setPaintingMarketId(marketId);
+        if (move) input.setMovePickups(true);
+        var saved = paintingDayService.update(date, input);
+        log.info("MCP set_painting_market by staff user {}: {} moved pickups {}", user.getId(), date, move ? pickups.size() : 0);
+        return done("Saved. Gaby paints at " + market.name() + " on " + CalendarRules.label(date) + ", "
+                + hours(saved.openHour()) + "–" + hours(saved.closeHour())
+                + (move && !pickups.isEmpty() ? "; " + pickups.size() + " pickup(s) moved there" : "") + ".", saved);
     }
 
     private static boolean quarterHour(double hour) {

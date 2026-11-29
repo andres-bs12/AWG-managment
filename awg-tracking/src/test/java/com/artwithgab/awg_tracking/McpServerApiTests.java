@@ -87,7 +87,7 @@ class McpServerApiTests extends ApiTestSupport {
 
         List<String> names = JsonPath.read(mcp(accessToken, "tools/list", Map.of()), "$.result.tools[*].name");
         assertThat(names).contains("search_orders", "get_order", "get_agenda_day", "list_market_stock", "list_inventory",
-                "list_markets", "list_needs_attention", "create_market", "add_market_day", "get_customer_contact", "delete_market_day", "list_recent_orders", "set_painting_hours", "record_stock_sale");
+                "list_markets", "list_needs_attention", "create_market", "add_market_day", "get_customer_contact", "delete_market_day", "list_recent_orders", "set_painting_hours", "set_painting_market", "record_stock_sale");
         // The only deletion is an empty market day; no payments, cancellations or other deletes.
         assertThat(names).noneMatch(n -> n.contains("cancel") || n.contains("refund") || n.contains("payment")
                 || (n.contains("delete") && !n.equals("delete_market_day")));
@@ -512,6 +512,50 @@ class McpServerApiTests extends ApiTestSupport {
             String res = mcp(token, "tools/call", Map.of("name", "set_painting_hours", "arguments", wrong));
             assertThat((Boolean) JsonPath.read(res, "$.result.isError")).as(wrong.toString()).isTrue();
         }
+    }
+
+    @Test
+    void paintingMarketIsPreviewedAndOpenPickupsFollowOnlyWhenAsked() throws Exception {
+        String app = login();
+        String token = mcpToken();
+        String[] gaby = stall(app, "Rathausplatz Annex", 12, 19);
+        String[] other = stall(app, "Spittelberg", 13, 20);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/painting-days/" + WED).header("Authorization", bearer(app)).contentType(MediaType.APPLICATION_JSON)
+                .content(json(Map.of("paintingMarketId", gaby[0])))).andExpect(status().isOk());
+        String orderId = saleOk(app, customItem(false, WED, 13.0, 14.0, "market", gaby[1], 16.0));
+        String code = read(mvc.perform(get("/api/orders/" + orderId).header("Authorization", bearer(app))).andReturn(), "$.code");
+
+        Map<String, Object> args = new LinkedHashMap<>(Map.of("date", WED, "marketId", other[0]));
+        assertThat(toolText(token, "set_painting_market", args)).startsWith("PREVIEW").contains("Spittelberg")
+                .contains("now: Rathausplatz Annex").contains(code).contains("blocks the change");
+        // Confirming without movePickups changes nothing.
+        args.put("confirm", true);
+        String refused = mcp(token, "tools/call", Map.of("name", "set_painting_market", "arguments", args));
+        assertThat((Boolean) JsonPath.read(refused, "$.result.isError")).isTrue();
+        mvc.perform(get("/api/agenda/days/" + WED).header("Authorization", bearer(app)))
+                .andExpect(jsonPath("$.paintingMarketId").value(gaby[0]));
+
+        args.put("movePickups", true);
+        args.remove("confirm");
+        assertThat(toolText(token, "set_painting_market", args)).startsWith("PREVIEW").contains("the pickup moves to Spittelberg");
+        args.put("confirm", true);
+        assertThat(toolText(token, "set_painting_market", args)).startsWith("Saved.").contains("Spittelberg").contains("1 pickup(s) moved there");
+        mvc.perform(get("/api/agenda/days/" + WED).header("Authorization", bearer(app)))
+                .andExpect(jsonPath("$.paintingMarketId").value(other[0]));
+        mvc.perform(get("/api/orders/" + orderId + "/bundle").header("Authorization", bearer(app)))
+                .andExpect(jsonPath("$.items[0].delivery.marketDayId").value(other[1]))
+                .andExpect(jsonPath("$.items[0].delivery.pickupHour").value(16.0));
+
+        String closed = mcp(token, "tools/call", Map.of("name", "set_painting_market", "arguments", Map.of("date", TUE, "marketId", other[0])));
+        assertThat((Boolean) JsonPath.read(closed, "$.result.isError")).isTrue();
+    }
+
+    /** A second stall open on Wednesday: market id and day id. */
+    private String[] stall(String app, String name, int open, int close) throws Exception {
+        var result = mvc.perform(post("/api/markets").header("Authorization", bearer(app))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(MarketApiTests.marketBody(name, WED, open, close))))
+                .andExpect(status().isOk()).andReturn();
+        return new String[]{read(result, "$.market.id"), read(result, "$.days[0].id")};
     }
 
     private String paintingHours(String app, String date) throws Exception {
