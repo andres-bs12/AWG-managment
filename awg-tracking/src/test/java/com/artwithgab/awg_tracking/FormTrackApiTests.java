@@ -103,6 +103,39 @@ class FormTrackApiTests extends ApiTestSupport {
     }
 
     @Test
+    void cancelledOrderFormSaysCancelledOnReadAndSubmit() throws Exception {
+        String staff = login();
+        Created c = customOrder(staff, "market", SAT, 14.0);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/orders/" + c.orderId() + "/cancel").header("Authorization", bearer(staff)))
+                .andExpect(status().isNoContent());
+        // The customer still holds the first QR after the sale was made again: tell them, and save nothing.
+        mvc.perform(withIp(get("/api/forms/" + c.formToken())))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FORM_CANCELLED"));
+        var res = submit(c, new MockMultipartFile("photo-p1", "bella.jpg", "image/jpeg", JPEG));
+        assertEquals(404, res.getResponse().getStatus());
+        assertEquals("FORM_CANCELLED", this.<String>read(res, "$.code"));
+        mvc.perform(get("/api/orders/" + c.orderId() + "/bundle").header("Authorization", bearer(staff)))
+                .andExpect(jsonPath("$.customer.name").value("Walk-in"))
+                .andExpect(jsonPath("$.items[0].formComplete").value(false));
+    }
+
+    @Test
+    void formShowsTheStallDiscountSoTheLinesAddUpToTheTotal() throws Exception {
+        String staff = login();
+        MvcResult sale = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/orders")
+                        .header("Authorization", bearer(staff)).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("chargedTotal", 40,
+                                "items", List.of(customItem(false, TUE, 10.0, 11.0, "market", dayId(staff, SAT), 14.0))))))
+                .andExpect(status().isCreated()).andReturn();
+        // Negotiated at the stall before the QR is shown: the customer's first screen already says 40, with the discount.
+        mvc.perform(withIp(get("/api/forms/" + this.<String>read(sale, "$.formToken"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].cost").value(50.0))
+                .andExpect(jsonPath("$.discount").value(10.0))
+                .andExpect(jsonPath("$.total").value(40.0));
+    }
+
+    @Test
     void getFormByToken() throws Exception {
         Created c = customOrder(login(), "market", SAT, 14.0);
         mvc.perform(withIp(get("/api/forms/" + c.formToken())))

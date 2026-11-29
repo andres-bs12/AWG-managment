@@ -318,6 +318,8 @@ export type CustomerFormView = {
   editable: boolean
   handoffs?: TrackWhen[]
   total?: number
+  /** Stall discount already taken off `total`; item costs are list prices. */
+  discount?: number
   paymentState?: PaymentState
   items?: OrderItem[]
   token: string

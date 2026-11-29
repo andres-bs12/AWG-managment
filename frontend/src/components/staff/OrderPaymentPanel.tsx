@@ -35,6 +35,8 @@ export function OrderPaymentPanel({ order, busy, onSetState }: Props) {
   function update(next: PaymentState, correcting = false) {
     setError('')
     if (next === 'deposit' && (!deposit.trim() || !Number.isFinite(amount) || amount <= 0 || amount >= order.total)) { setError('Enter an amount greater than zero and less than the total.'); return }
+    // Money without cash/card would land under "No method" in Sales.
+    if (next !== 'unpaid' && !method) { setError('Choose cash or card.'); return }
     if (correcting) { setConfirming(next); return }
     void onSetState(next, method, next === 'deposit' ? amount : undefined).then(ok => { if (ok) { setDeposit(null); setMethod(undefined) } })
   }
@@ -64,7 +66,7 @@ export function OrderPaymentPanel({ order, busy, onSetState }: Props) {
         <p>Use after checking the payment record. Corrections replace the recorded amount.</p>
         <SegmentedControl legend="Corrected payment state" name="correction-state" value={correction} onChange={setCorrection} options={[{ value: 'unpaid', label: 'Unpaid' }, { value: 'deposit', label: 'Deposit' }, { value: 'paid', label: 'Paid' }]} />
         {remaining === 0 && methodField}{correction === 'deposit' && depositField('correction-deposit')}
-        <Button tone="staff" variant="secondary" disabled={busy || unchanged} onClick={() => update(correction, true)}>Correct to {correction}{correction === 'deposit' && Number.isFinite(amount) ? ` · ${formatEur(amount, 'en')}` : ''}</Button>
+        <Button tone="staff" variant="secondary" disabled={busy || unchanged || (correction !== 'unpaid' && !method)} onClick={() => update(correction, true)}>Correct to {correction}{correction === 'deposit' && Number.isFinite(amount) ? ` · ${formatEur(amount, 'en')}` : ''}</Button>
       </div>}
     </>}
     {error && <p role="alert">{error}</p>}

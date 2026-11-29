@@ -48,6 +48,10 @@ test('mock Ready releases the original booking and undo keeps its recorded inter
       marketDayId: 'md-04', pickupHour: 14, paintDate: '2026-11-30', paintStart: 10, paintEnd: 11 }],
   })
   assert.ok(sale.code)
+  // The customer's QR form carries the stall discount, so its list prices add up to the charged total.
+  store.setOrderPrice(sale.id, 40)
+  const form = store.getForm(sale.formToken)
+  assert.deepEqual([form.total, form.discount], [40, 10])
   assert.throws(() => store.setItemStatus('ord-103', 'orn-103', 'not_started'), /Another session has booked/)
 })
 
@@ -111,4 +115,10 @@ test('mock web Post checkout reserves planned paint blocks so a second purchase 
     }),
     err => err && err.code === 'SHIPPING_UNAVAILABLE',
   )
+
+  // Cancelling gives the base back to the row of its own size, like the backend (Big and Medium are counted apart).
+  const quantity = id => store.listInventory().find(row => row.id === id).quantity
+  const before = { medium: quantity('custom-red-shiny-medium'), big: quantity('custom-red-shiny') }
+  store.cancelOrder(order1.id)
+  assert.deepEqual({ medium: quantity('custom-red-shiny-medium'), big: quantity('custom-red-shiny') }, { medium: before.medium + 1, big: before.big })
 })

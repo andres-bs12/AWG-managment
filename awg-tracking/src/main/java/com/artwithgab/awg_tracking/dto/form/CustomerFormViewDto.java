@@ -22,6 +22,8 @@ public record CustomerFormViewDto(
         OrderItemDto item,
         boolean needsAddress,
         com.artwithgab.awg_tracking.dto.common.AddressDto address,
-        boolean editable
+        boolean editable,
+        /** Stall discount already taken off {@code total}; item costs are list prices. */
+        BigDecimal discount
 ) {
 }

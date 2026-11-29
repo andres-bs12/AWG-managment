@@ -60,7 +60,19 @@ export type SaleDraft = {
   chargedForList?: number
   order?: CreatedSaleRef
   idempotencyKey?: string
+  /** The exact create request `idempotencyKey` was sent with; see `saleKeyFor`. */
+  idempotencySignature?: string
   placingItemId?: string
+}
+
+/**
+ * An idempotency key belongs to one exact create request. Retrying the same sale after a lost response
+ * reuses it; a sale edited since that attempt gets a new key, or the server would replay the first
+ * order (old ornaments, old total, old QR code).
+ */
+export function saleKeyFor(previous: { key: string; signature?: string | null }, input: unknown, newKey: () => string): { key: string; signature: string } {
+  const signature = JSON.stringify(input)
+  return { key: previous.signature == null || previous.signature === signature ? previous.key : newKey(), signature }
 }
 
 export function newDraftId(): string {
@@ -321,11 +333,6 @@ export function saleErrorMessage(err: unknown, fallback = 'Could not create sale
 }
 
 export function buildDraftFromParams(params: URLSearchParams): SaleDraft {
-  if (params.get('fresh')) {
-    clearStoredDraft()
-    return emptyDraft()
-  }
-
   const date = params.get('date')
   const startRaw = params.get('start')
   const endRaw = params.get('end')
@@ -365,6 +372,15 @@ export function buildDraftFromParams(params: URLSearchParams): SaleDraft {
         items: validItems,
       }
     : null
+
+  // An order that already exists is never dropped or re-planned by a URL command (nav "New sale", a
+  // calendar slot): it stays active with a live QR form, so staff decides in "Leave this sale?".
+  if (normalizedStored?.order && normalizedStored.phase !== 'done') return { ...normalizedStored, placingItemId: undefined }
+
+  if (params.get('fresh')) {
+    clearStoredDraft()
+    return emptyDraft()
+  }
 
   if (date && startRaw != null && endRaw != null && startRaw !== '' && endRaw !== '') {
     const start = Number(startRaw)

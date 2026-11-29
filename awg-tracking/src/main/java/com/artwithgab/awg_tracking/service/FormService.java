@@ -36,7 +36,11 @@ public class FormService {
     private Order find(String token) {
         if (token == null || token.length() < 20 || token.length() > 100) throw new ResourceNotFoundException("This form link is not valid.");
         Order order = orderRepository.findByFormToken(token).orElseThrow(() -> new ResourceNotFoundException("This form link is not valid."));
-        if (order.isCancelled() || formLinks.isExpired(order)) {
+        // A sale made again at the stall leaves the first QR in the customer's hand: say so instead of "expired".
+        if (order.isCancelled()) {
+            throw new ResourceNotFoundException("This order was cancelled.").code("FORM_CANCELLED");
+        }
+        if (formLinks.isExpired(order)) {
             throw new ResourceNotFoundException("This form link has expired.").code("FORM_EXPIRED");
         }
         return order;
@@ -63,7 +67,8 @@ public class FormService {
                 mapper.item(main, index),
                 needsAddress(order),
                 mapper.address(order.getDeliveryAddress()),
-                isEditable(order));
+                isEditable(order),
+                order.getDiscount() == null ? java.math.BigDecimal.ZERO : order.getDiscount());
     }
 
     private com.artwithgab.awg_tracking.dto.common.CustomerDto publicCustomer(Customer c) {
