@@ -16,7 +16,6 @@ const {
   isSlotInPast,
   latestLockedPaintDate,
   lockedPaintMinHourOnDate,
-  PAINT_HANDLING_HOURS,
   paintDatesForPickup,
   paintFitsHandoff,
   paintingAwayToday,
@@ -59,20 +58,22 @@ const ctx = {
   seasonEnd: '2026-12-24',
 }
 
-test('Rule 1: calendar hold Sunday 15:00 requires +15 min handling, skips earlier days, and picks painting market', () => {
-  assert.equal(PAINT_HANDLING_HOURS, 0.25)
-  assert.equal(earliestPickupHourAfterPaint(16), 17)
+test('Rule 1: calendar hold Sunday 15:00 allows pickup at paint end, skips earlier days, and picks painting market', () => {
+  // No handling gap: pickup may be at the hour painting ends; pickup hours stay whole hours.
+  assert.equal(earliestPickupHourAfterPaint(17), 17)
+  assert.equal(earliestPickupHourAfterPaint(16.75), 17)
+  assert.equal(earliestPickupHourAfterPaint(16), 16)
   assert.equal(earliestPickupHourAfterPaint(15.75), 16)
 
   const item = makeCustomFromSlot('2026-11-29', 15, 16)
   assert.equal(item.delivery.pickupDate, '2026-11-29')
-  assert.equal(item.delivery.pickupHour, 17)
+  assert.equal(item.delivery.pickupHour, 16)
 
   assert.equal(isMarketDayValidForItems(satRathaus, [item], '2026-11-28', 13.5, '2026-11-28', agendaDays), false)
   // Sunday is a later day: painted at Rathausplatz and carried to Spittelberg before it opens.
   assert.equal(isMarketDayValidForItems(sunSpit, [item], '2026-11-28', 13.5, '2026-11-28', agendaDays), true)
   assert.equal(isMarketDayValidForItems(sunRathaus, [item], '2026-11-28', 13.5, '2026-11-28', agendaDays), true)
-  assert.deepEqual(validMarketPickupHours(sunRathaus, [item], '2026-11-28', 13.5), [17, 18])
+  assert.deepEqual(validMarketPickupHours(sunRathaus, [item], '2026-11-28', 13.5), [16, 17, 18])
 
   // Even if active stall is Spittelberg, reconciling a Sunday 15:00 slot chooses Rathausplatz (where Gaby paints).
   const res = reconcileDraftWithClockAndAgenda(
@@ -81,14 +82,21 @@ test('Rule 1: calendar hold Sunday 15:00 requires +15 min handling, skips earlie
   )
   assert.equal(res.draft.items[0].delivery.marketId, 'mkt-rathaus')
   assert.equal(res.draft.items[0].delivery.marketDayId, 'md-sun-r')
-  assert.equal(res.draft.items[0].delivery.pickupHour, 17)
+  assert.equal(res.draft.items[0].delivery.pickupHour, 16)
 
-  // A late Sunday slot (18:00-19:00) leaves no Sunday pickup hour >= 19:15, so pickup advances to Fri 4 Dec.
+  // A late Sunday slot (18:00-19:00) ends when Rathausplatz closes; Spittelberg is still open at 19:00, so pickup moves there.
   const late = makeCustomFromSlot('2026-11-29', 18, 19)
   assert.equal(isMarketDayValidForItems(sunRathaus, [late], '2026-11-28', 13.5, '2026-11-28', agendaDays), false)
+  assert.equal(isMarketDayValidForItems(sunSpit, [late], '2026-11-28', 13.5, '2026-11-28', agendaDays), true)
   const lateRes = reconcileDraftWithClockAndAgenda({ items: [late], differentPickups: false, phase: 'delivery' }, ctx)
-  assert.equal(lateRes.draft.items[0].delivery.pickupDate, '2026-12-04')
-  assert.equal(lateRes.draft.items[0].delivery.pickupHour, null)
+  assert.equal(lateRes.draft.items[0].delivery.marketDayId, 'md-sun-s')
+  assert.equal(lateRes.draft.items[0].delivery.pickupHour, 19)
+
+  // 19:00-20:00 ends when both stalls have closed, so pickup advances to Fri 4 Dec.
+  const later = makeCustomFromSlot('2026-11-29', 19, 20)
+  const laterRes = reconcileDraftWithClockAndAgenda({ items: [later], differentPickups: false, phase: 'delivery' }, ctx)
+  assert.equal(laterRes.draft.items[0].delivery.pickupDate, '2026-12-04')
+  assert.equal(laterRes.draft.items[0].delivery.pickupHour, null)
 })
 
 test('Gaby paints at another stall: only a same-day paint and pickup today is refused there', () => {
@@ -145,13 +153,14 @@ test('Rule 2 & 9: past paint slots and past pickups are dropped with a notice an
   assert.equal(res.draft.items[0].delivery.pickupDate, '2026-11-28')
 })
 
-test('Rule 3 & 5: same-day paint requires >= 15 min before pickup and legacy Vienna drafts migrate to Post', () => {
+test('Rule 3 & 5: same-day paint may end exactly at pickup and legacy Vienna drafts migrate to Post', () => {
   const item = makeCustom({ paintDate: '2026-11-29', paintStart: 13, paintEnd: 14, slotLocked: true })
-  assert.equal(paintFitsHandoff(item, { mode: 'market', pickupDate: '2026-11-29', pickupHour: 14 }), false)
-  assert.equal(paintFitsHandoff(item, { mode: 'market', pickupDate: '2026-11-29', pickupHour: 15 }), true)
+  assert.equal(paintFitsHandoff(item, { mode: 'market', pickupDate: '2026-11-29', pickupHour: 14 }), true)
+  assert.equal(paintFitsHandoff(item, { mode: 'market', pickupDate: '2026-11-29', pickupHour: 13 }), false)
 
-  const qtrItem = makeCustom({ paintDate: '2026-11-29', paintStart: 12.75, paintEnd: 13.75, slotLocked: true })
-  assert.equal(paintFitsHandoff(qtrItem, { mode: 'market', pickupDate: '2026-11-29', pickupHour: 14 }), true)
+  const lateItem = makeCustom({ paintDate: '2026-11-29', paintStart: 13.25, paintEnd: 14.25, slotLocked: true })
+  assert.equal(paintFitsHandoff(lateItem, { mode: 'market', pickupDate: '2026-11-29', pickupHour: 14 }), false)
+  assert.equal(paintFitsHandoff(lateItem, { mode: 'market', pickupDate: '2026-11-29', pickupHour: 15 }), true)
   assert.equal(paintFitsHandoff(item, { mode: 'post' }), true)
 
   const postApplied = applySlot(makeCustom({ delivery: { mode: 'post' } }), '2026-12-02', 10, 11)
@@ -189,14 +198,16 @@ test('Rule 4: multi-item shared pickup uses latest locked paint end and syncing 
   const first = makeCustomFromSlot('2026-11-28', 13, 14)
   const second = makeCustomFromSlot('2026-11-29', 15, 16)
   assert.equal(latestLockedPaintDate([first, second]), '2026-11-29')
-  assert.equal(lockedPaintMinHourOnDate([first, second], '2026-11-29'), 16.25)
-  assert.deepEqual(validMarketPickupHours(sunRathaus, [first, second], '2026-11-28', 13.5), [17, 18])
+  assert.equal(lockedPaintMinHourOnDate([first, second], '2026-11-29'), 16)
+  assert.deepEqual(validMarketPickupHours(sunRathaus, [first, second], '2026-11-28', 13.5), [16, 17, 18])
+  const quarterPast = makeCustomFromSlot('2026-11-29', 15.75, 16.75)
+  assert.deepEqual(validMarketPickupHours(sunRathaus, [quarterPast], '2026-11-28', 13.5), [17, 18])
 
   const synced = syncSharedDelivery([first, second], ctx)
   assert.equal(synced[0].delivery.pickupDate, '2026-11-29')
-  assert.equal(synced[0].delivery.pickupHour, 17)
+  assert.equal(synced[0].delivery.pickupHour, 16)
   assert.equal(synced[1].delivery.pickupDate, '2026-11-29')
-  assert.equal(synced[1].delivery.pickupHour, 17)
+  assert.equal(synced[1].delivery.pickupHour, 16)
 })
 
 test('Rule 6 & 7 & 10: finished defaults to now and Europe/Vienna midnight rolls over date', () => {

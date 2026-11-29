@@ -151,7 +151,7 @@ test('custom calendar sale reaches QR, and fresh starts a second custom order wi
   await expect.poll(() => fixture.saleRequests.length).toBe(1)
   const first = fixture.saleRequests[0]
   expect(first.input.soldOnMarketDayId).toBe(marketDay.id)
-  expect(first.input.items).toEqual([expect.objectContaining({ kind: 'custom', paintDate: today, paintStart: 13, paintEnd: 14, deliveryKind: 'market', pickupHour: 15 })])
+  expect(first.input.items).toEqual([expect.objectContaining({ kind: 'custom', paintDate: today, paintStart: 13, paintEnd: 14, deliveryKind: 'market', pickupHour: 14 })])
   await expect(page.getByRole('complementary').filter({ has: page.getByRole('heading', { name: 'Order summary', exact: true }) })).toContainText(fixture.records.get(first.id)!.code)
   await axe(page)
 
@@ -1013,10 +1013,10 @@ test('after the QR, Change date asks first, cancels the order and offers only pi
   await expect.poll(() => fixture.saleRequests.length).toBe(1)
   const firstId = fixture.saleRequests[0].id
 
-  // Only hours from 17:00 leave time to paint (15 min handling before pickup).
+  // Only hours from 17:00 leave time to paint (the session must end by the pickup hour).
   await page.route('**/api/agenda/capacity', async route => {
     const body = route.request().postDataJSON() as { beforeHour?: number }
-    return route.fulfill({ json: body.beforeHour != null && body.beforeHour < 16.75
+    return route.fulfill({ json: body.beforeHour != null && body.beforeHour < 17
       ? { ok: false, slot: null, remainingHours: 0, message: 'No free paint slot before this handoff.' }
       : { ok: true, slot: { date: today, startHour: 13, endHour: 14 }, remainingHours: 3, message: 'Available' } })
   })
@@ -1039,7 +1039,7 @@ test('after the QR, Change date asks first, cancels the order and offers only pi
   await expect(late).toBeEnabled()
   const hours = page.locator('[class*="hours"] button')
   // The hour chosen before stays pressable and explains why it no longer works; other early hours are disabled.
-  await expect(page.getByText('Pickup 15:00 · no painting time left before it.')).toBeVisible()
+  await expect(page.getByText('Pickup 14:00 · no painting time left before it.')).toBeVisible()
   for (const button of await hours.all()) {
     const label = (await button.textContent())!.trim()
     if (Number(label.slice(0, 2)) < 17 && await button.getAttribute('aria-pressed') !== 'true') await expect(button).toBeDisabled()

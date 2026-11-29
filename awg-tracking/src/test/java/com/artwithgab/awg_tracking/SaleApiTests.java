@@ -167,17 +167,20 @@ class SaleApiTests extends ApiTestSupport {
     }
 
     @Test
-    void sameDayPickupRequiresFifteenMinutesAfterPaintEnd() throws Exception {
+    void sameDayPaintingMayEndExactlyAtThePickupHourButNotAfterIt() throws Exception {
         String token = login();
         String sat = dayId(token, SAT);
-        // 13:00-14:00 with pickup at 14:00 leaves 0 min handling -> rejected.
-        MvcResult tooSoon = sale(token, customItem(false, SAT, 13.0, 14.0, "market", sat, 14.0));
-        assertEquals(400, tooSoon.getResponse().getStatus());
-        assertEquals("Choose a paint time before pickup, within working hours.", this.<String>read(tooSoon, "$.message"));
+        // No handling gap: a session that ends at the pickup hour is accepted.
+        MvcResult atPickup = sale(token, customItem(false, SAT, 13.0, 14.0, "market", sat, 14.0));
+        assertEquals(201, atPickup.getResponse().getStatus(), atPickup.getResponse().getContentAsString());
+        // A half-hour session right before a 17:00 pickup.
+        MvcResult halfHour = sale(token, customItem(false, SAT, 16.5, 17.0, "market", sat, 17.0));
+        assertEquals(201, halfHour.getResponse().getStatus(), halfHour.getResponse().getContentAsString());
 
-        // 13:00-14:00 with pickup at 15:00 (or 12:45-13:45 with pickup at 14:00) -> accepted.
-        MvcResult okQuarter = sale(token, customItem(false, SAT, 12.75, 13.75, "market", sat, 14.0));
-        assertEquals(201, okQuarter.getResponse().getStatus(), okQuarter.getResponse().getContentAsString());
+        // Ending 15 minutes after the pickup hour is refused.
+        MvcResult late = sale(token, customItem(false, SAT, 14.25, 15.25, "market", sat, 15.0));
+        assertEquals(400, late.getResponse().getStatus());
+        assertEquals("Choose a paint time before pickup, within working hours.", this.<String>read(late, "$.message"));
     }
 
     @Test

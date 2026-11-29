@@ -3,13 +3,11 @@ import { isMarketPickupWeekday, paintDatesToTry } from './calendar'
 import { pickupHourOptions } from './time'
 import type { DraftDelivery, DraftItem, SaleDraft } from '../pages/staff/saleDraft'
 
-/** Handling buffer between painting end and a same-day market pickup (15 minutes). */
-export const PAINT_HANDLING_HOURS = 0.25
-
 const EPS = 0.001
 
+/** First whole pickup hour at or after the end of painting: a session may end exactly at the pickup hour. */
 export function earliestPickupHourAfterPaint(paintEnd: number): number {
-  return Math.ceil(paintEnd + PAINT_HANDLING_HOURS - 1e-6)
+  return Math.ceil(paintEnd - 1e-6)
 }
 
 export function paintingMarketOn(days: AgendaDay[], date: string | undefined): Market | undefined {
@@ -41,7 +39,7 @@ export function paintFitsHandoff(
   if (!delivery.pickupDate) return false
   if (delivery.mode !== 'market' || item.paintDate > delivery.pickupDate) return false
   if (item.paintDate < delivery.pickupDate) return true
-  return delivery.pickupHour == null || item.paintEnd + PAINT_HANDLING_HOURS <= delivery.pickupHour + EPS
+  return delivery.pickupHour == null || item.paintEnd <= delivery.pickupHour + EPS
 }
 
 export function latestLockedPaintDate(items: readonly DraftItem[]): string | undefined {
@@ -53,12 +51,12 @@ export function latestLockedPaintDate(items: readonly DraftItem[]): string | und
   return latest
 }
 
+/** Earliest pickup time on `date` for the placed sessions: the latest paint end that day. */
 export function lockedPaintMinHourOnDate(items: readonly DraftItem[], date: string): number | undefined {
   let minHour: number | undefined
   for (const item of items) {
     if (item.kind !== 'custom' || !item.slotLocked || item.paintDate !== date || item.paintEnd == null) continue
-    const candidate = item.paintEnd + PAINT_HANDLING_HOURS
-    if (minHour == null || candidate > minHour) minHour = candidate
+    if (minHour == null || item.paintEnd > minHour) minHour = item.paintEnd
   }
   return minHour
 }
@@ -70,7 +68,8 @@ export function validMarketPickupHours(
   nowHour: number,
 ): number[] {
   const minNow = day.date === currentDate ? nowHour : undefined
-  const minPaint = lockedPaintMinHourOnDate(paintItems, day.date)
+  const latestEnd = lockedPaintMinHourOnDate(paintItems, day.date)
+  const minPaint = latestEnd == null ? undefined : latestEnd - EPS
   const notBefore = minNow != null && minPaint != null
     ? Math.max(minNow, minPaint)
     : (minNow ?? minPaint)

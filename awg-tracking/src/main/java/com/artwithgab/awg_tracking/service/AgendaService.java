@@ -43,8 +43,6 @@ public class AgendaService {
     private final ObjectMapper objectMapper;
 
     static final String PAINT_NOT_AT_THIS_MARKET = "PAINT_NOT_AT_THIS_MARKET";
-    /** Handling buffer required between paint end and a same-day market pickup (15 minutes). */
-    static final double PAINT_HANDLING_HOURS = 0.25;
 
     /** A busy painting range on one date. */
     record Busy(String id, double start, double end) {
@@ -419,7 +417,7 @@ public class AgendaService {
                         sameDay ? item.getId().toString() : null, null);
                 if (!alternative.ok() || alternative.slot() == null) continue;
                 if (alt.equals(handoff) && (item.getDeliveryKind() != DeliveryKind.MARKET || item.getPickUpTime() == null
-                        || alternative.slot().endHour() + PAINT_HANDLING_HOURS > Hours.of(item.getPickUpTime()) + Hours.EPS)) continue;
+                        || alternative.slot().endHour() > Hours.of(item.getPickUpTime()) + Hours.EPS)) continue;
                 String title = item.getPetName() == null || item.getPetName().isBlank() ? "Walk-in order" : item.getPetName();
                 return new MoveSuggestionDto(item.getId().toString(), item.getOrder().getCode(), title,
                         new HourSpanDto(targetDay.getDate().toString(), start, end), alternative.slot(), freed);
@@ -551,7 +549,10 @@ public class AgendaService {
         item.setPaintEnd(date.atTime(Hours.toTime(slot.endHour())));
     }
 
-    /** Painting for Post and legacy Vienna orders must finish before the handoff day. */
+    /**
+     * Painting for Post and legacy Vienna orders must finish before the handoff day; a same-day market
+     * pickup only needs painting to end by the pickup hour.
+     */
     static void assertBeforeHandoff(DeliveryKind kind, LocalDate handoff, Double pickupHour, LocalDate paintDate, double paintEnd, boolean moving) {
         if (paintDate.isAfter(handoff)) {
             throw new BadRequestException(moving ? "Painting must stay before pickup" : "Choose a paint time before pickup, within working hours.");
@@ -562,10 +563,9 @@ public class AgendaService {
                     ? "Post orders must be painted before collection day"
                     : "Vienna orders must be painted before the handoff day");
         }
-        // A session placed by hand may run right up to the pickup hour; the automatic plan keeps the handling buffer.
-        double handling = moving ? 0 : PAINT_HANDLING_HOURS;
+        // A session may end exactly at the pickup hour (owner, 2026-11-29: no handling gap).
         if (kind == DeliveryKind.MARKET && paintDate.equals(handoff) && pickupHour != null
-                && paintEnd + handling > pickupHour + Hours.EPS) {
+                && paintEnd > pickupHour + Hours.EPS) {
             throw new BadRequestException(moving
                     ? "This session must finish by pickup at " + Hours.format(pickupHour)
                     : "Choose a paint time before pickup, within working hours.");

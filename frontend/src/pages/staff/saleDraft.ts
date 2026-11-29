@@ -1,7 +1,7 @@
 import type { Address, CapacityResult, CustomFinish, CreateSaleItemInput, ItemKind, Market, MarketDay, OrnamentColor, OrnamentSize, ShippingQuote } from '../../domain/types'
 import { marketOrnamentLabel, marketOrnamentParts } from '../../domain/marketStock'
 import { isMarketPickupWeekday } from '../../lib/calendar'
-import { earliestPickupHourAfterPaint, PAINT_HANDLING_HOURS } from '../../lib/newSaleRules'
+import { earliestPickupHourAfterPaint } from '../../lib/newSaleRules'
 import { formatStaffShortDate } from '../../lib/postShipping'
 import { formatDateLabel, formatHour, formatMinutes, hoursOverlap } from '../../lib/time'
 import { itemCost, type Pricing } from '../../lib/money'
@@ -188,7 +188,7 @@ export function applySlot(item: DraftItem, date: string, start: number, end: num
   const keepExistingDate = Boolean(existingDate && existingDate >= date && isMarketPickupWeekday(existingDate))
   const pickupDate = keepExistingDate ? existingDate : (isMarketPickupWeekday(date) ? date : undefined)
   const dateChanged = pickupDate !== existingDate
-  const minSameDayHour = end + PAINT_HANDLING_HOURS - 0.001
+  const minSameDayHour = end - 0.001
   const keepHour = pickupDate === date
     ? (item.delivery.pickupHour != null && item.delivery.pickupHour >= minSameDayHour
       ? item.delivery.pickupHour
