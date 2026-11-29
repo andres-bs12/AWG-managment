@@ -35,6 +35,11 @@ test('staff sells three ready pieces for a discounted total', async ({ page }) =
   await expect(page.getByText(/discount/).first()).toBeVisible()
   await expect(page.locator('[data-staff-actions]')).toContainText('Total · discounted')
   await expect(page.locator('[data-staff-actions]')).toContainText('90')
+  // The order summary adds up to the same charged total: list price, discount, total (never the list total alone).
+  const summary = page.getByRole('complementary').filter({ hasText: 'Order summary' })
+  await expect(summary).toContainText('List price')
+  await expect(summary).toContainText(/Discount\s*−€/)
+  if (page.viewportSize()!.width >= 1024) await expect(summary.getByText('€90.00', { exact: true })).toBeVisible()
   if (process.env.PW_DISCOUNT_SHOTS) await page.screenshot({ path: `${process.env.PW_DISCOUNT_SHOTS}/discount-${test.info().project.name}.png`, animations: 'disabled' })
   await axe(page)
 

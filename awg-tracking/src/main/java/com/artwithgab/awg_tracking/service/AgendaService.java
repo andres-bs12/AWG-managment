@@ -273,16 +273,25 @@ public class AgendaService {
 
     // ─── Capacity ───────────────────────────────────────────────────────────
 
+    /**
+     * Ornaments still to be painted on {@code date} and picked up that same day at a stall other than
+     * {@code nextMarketId}. A finished or handed-over ornament no longer depends on where Gaby paints.
+     */
+    static List<OrderItem> pickupsAwayFromPainting(CalendarIndex index, List<OrderItem> items, LocalDate date, UUID nextMarketId) {
+        return items.stream()
+                .filter(item -> item.getItemKind() == ItemKind.CUSTOM && item.getDeliveryKind() == DeliveryKind.MARKET
+                        && date.equals(item.getHandoffDate()) && item.getPaintStart() != null
+                        && date.equals(item.getPaintStart().toLocalDate())
+                        && !item.isHandedOver() && item.getProductionStatus() != ProductionStatus.FINISHED)
+                .filter(item -> index.pickupDay(item)
+                        .map(pickup -> !pickup.getMarket().getId().equals(nextMarketId)).orElse(false))
+                .toList();
+    }
+
     static void assertPaintingLocationChange(CalendarIndex index, List<OrderItem> items, LocalDate date,
                                              UUID previousMarketId, UUID nextMarketId) {
         if (Objects.equals(previousMarketId, nextMarketId)) return;
-        long pickups = items.stream()
-                .filter(item -> item.getItemKind() == ItemKind.CUSTOM && item.getDeliveryKind() == DeliveryKind.MARKET
-                        && date.equals(item.getHandoffDate()) && item.getPaintStart() != null
-                        && date.equals(item.getPaintStart().toLocalDate()))
-                .flatMap(item -> index.pickupDay(item).stream())
-                .filter(pickup -> !pickup.getMarket().getId().equals(nextMarketId))
-                .count();
+        long pickups = pickupsAwayFromPainting(index, items, date, nextMarketId).size();
         if (pickups > 0) {
             throw new ConflictException("Changing where Gaby paints would leave " + pickups
                     + (pickups == 1 ? " same-day pickup" : " same-day pickups") + " at another market.")

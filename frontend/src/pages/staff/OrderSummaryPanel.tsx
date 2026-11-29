@@ -17,12 +17,17 @@ type Props = {
   orderCode?: string
   /** False while items are still being chosen: no place or date is shown before a handoff is picked. */
   showHandoff?: boolean
+  /** Discounted total agreed at the stall; unset charges the list price. */
+  chargedTotal?: number
 }
 
-export function OrderSummaryPanel({ items, markets, days, orderCode, prices, marketPieces, postQuote, showHandoff = true }: Props) {
+export function OrderSummaryPanel({ items, markets, days, orderCode, prices, marketPieces, postQuote, showHandoff = true, chargedTotal }: Props) {
   if (!items.length) return null
   const sizeMissing = items.some(item => item.kind === 'custom' && !item.size)
-  const total = prices ? draftTotal(items, prices) : null
+  const listTotal = prices ? draftTotal(items, prices) : null
+  // Same lines as the order's Payment panel: list price, discount, then what is actually charged.
+  const discount = listTotal !== null && !sizeMissing && chargedTotal != null && chargedTotal < listTotal ? Math.round((listTotal - chargedTotal) * 100) / 100 : 0
+  const total = discount > 0 ? chargedTotal! : listTotal
   const hasPost = items.some(item => item.delivery.mode === 'post')
   const hasNowFinished = items.some(item => item.kind === 'finished' && item.delivery.mode === 'now')
   const hasWaiting = items.some(item => item.kind === 'custom' || item.delivery.mode !== 'now')
@@ -87,6 +92,16 @@ export function OrderSummaryPanel({ items, markets, days, orderCode, prices, mar
           <span>{formatEur(prices.shippingFee ?? 0, 'en')}</span>
         </div>
       ) : null}
+      {discount > 0 && listTotal !== null ? <>
+        <div className={styles.feeRow}>
+          <span>List price</span>
+          <span>{formatEur(listTotal, 'en')}</span>
+        </div>
+        <div className={styles.feeRow}>
+          <span>Discount</span>
+          <span>−{formatEur(discount, 'en')}</span>
+        </div>
+      </> : null}
       <div className={styles.total}>
         <span>Total</span>
         <strong>{total === null ? 'Price unavailable' : sizeMissing ? 'Choose size' : formatEur(total, 'en')}</strong>

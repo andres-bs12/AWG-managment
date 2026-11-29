@@ -38,6 +38,8 @@ export function FormReview({ view, draft, handoffs, edit }: { view: CustomerForm
     ]} />
     <ReviewCard title={t('reviewOrder')} rows={[
       ...(handoffs.length ? [{ label: t('pickupWhen'), value: <>{handoffs.map(line => <p key={line}>{line}</p>)}</> }] : []),
+      // Ornament cards show list prices: a stall discount gets its own row so they add up to the total.
+      ...(view.discount && view.discount > 0.005 ? [{ label: t('receiptDiscount'), value: <span className={styles.price}>−{formatEur(view.discount, locale)}</span> }] : []),
       ...(view.total != null ? [{ label: t('orderTotal'), value: <span className={styles.price}>{formatEur(view.total, locale)}</span> }] : []),
       ...(view.paymentState ? [{ label: t('formPaymentState'), value: t(`payment_${view.paymentState}`) }] : []),
     ]} />

@@ -253,16 +253,35 @@ function assertPaintingLocation(date: string, pickup: MarketDay | undefined) {
   if (message) throw paintingLocationConflict(message)
 }
 
-function assertPaintingLocationChange(date: string, previousMarketId?: string, nextMarketId?: string) {
-  if (previousMarketId === nextMarketId) return
-  const pickups = blocksForDate(date).filter(block => {
+/** Ornaments still to paint on this date whose same-day pickup is at a stall other than the next painting stall. */
+function pickupsLeftBehind(date: string, nextMarketId?: string): OrderItem[] {
+  return blocksForDate(date).flatMap(block => {
     const item = state.items.find(row => row.id === block.orderItemId)
-    if (item?.kind !== 'custom' || item.delivery.kind !== 'market' || requireOrder(item.orderId).status === 'CANCELLED') return false
+    if (item?.kind !== 'custom' || item.delivery.kind !== 'market') return []
+    const order = requireOrder(item.orderId)
+    // A painted or handed-over ornament no longer depends on where Gaby paints.
+    if (order.status === 'CANCELLED' || order.handedOver || item.handedOver || item.productionStatus === 'finished') return []
     const pickup = pickupDayForItem(item)
-    return pickup?.date === date && pickup.marketId !== nextMarketId
-  }).length
-  if (pickups) {
-    throw paintingLocationConflict(`Changing where Gaby paints would leave ${pickups} same-day pickup${pickups === 1 ? '' : 's'} at another market.`)
+    return pickup?.date === date && pickup.marketId !== nextMarketId ? [item] : []
+  })
+}
+
+function assertPaintingLocationChange(date: string, previousMarketId?: string, nextMarketId?: string, movePickups = false) {
+  if (previousMarketId === nextMarketId) return
+  const left = pickupsLeftBehind(date, nextMarketId)
+  if (!left.length) return
+  const target = movePickups ? marketDaysOn(date).find(day => day.marketId === nextMarketId) : undefined
+  if (!target) {
+    throw paintingLocationConflict(`Changing where Gaby paints would leave ${left.length} same-day pickup${left.length === 1 ? '' : 's'} at another market.`)
+  }
+  const late = left.find(item => item.delivery.pickupHour != null && item.delivery.pickupHour > target.closeHour)
+  if (late) {
+    const name = state.markets.find(market => market.id === target.marketId)?.name ?? 'the market'
+    throw Object.assign(new Error(`A pickup at ${formatHour(late.delivery.pickupHour!)} is after ${name} closes. Change it first.`), { status: 409, code: 'CONFLICT' })
+  }
+  for (const item of left) {
+    const hour = item.delivery.pickupHour
+    item.delivery = { ...item.delivery, marketId: target.marketId, marketDayId: target.id, pickupHour: hour == null ? hour : Math.max(hour, target.openHour) }
   }
 }
 
@@ -453,8 +472,8 @@ export function paintingDay(date: string): PaintingDay {
   return { date, open: settings.open, maxPaintings: derivedMaxPaintings(openHour, closeHour), booked, openHour, closeHour,
     paintingMarketId: market?.id ?? null, paintingMarketName: market?.name ?? null }
 }
-export function updatePaintingDay(date: string, open: boolean | undefined, settings?: { openHour?: number; closeHour?: number; paintingMarketId?: string | null }): PaintingDay {
-  const { openHour, closeHour, paintingMarketId } = settings ?? {}
+export function updatePaintingDay(date: string, open: boolean | undefined, settings?: { openHour?: number; closeHour?: number; paintingMarketId?: string | null; movePickups?: boolean }): PaintingDay {
+  const { openHour, closeHour, paintingMarketId, movePickups } = settings ?? {}
   if ((openHour != null || closeHour != null) && (openHour == null || closeHour == null || openHour < 0 || closeHour >= 24
     || openHour >= closeHour || !Number.isInteger(openHour * 4) || !Number.isInteger(closeHour * 4))) {
     throw new Error('Choose painting hours from 00:00 to 23:45 in 15-minute steps, with end after start.')
@@ -466,10 +485,11 @@ export function updatePaintingDay(date: string, open: boolean | undefined, setti
   if (paintingMarketId !== undefined) {
     const stalls = marketDaysOn(date)
     assertPaintingLocationChange(date, effectivePaintingStall(stalls, previous?.paintingMarketId)?.marketId,
-      effectivePaintingStall(stalls, paintingMarketId)?.marketId)
+      effectivePaintingStall(stalls, paintingMarketId)?.marketId, movePickups)
   }
   state.paintingDays ??= {}
-  state.paintingDays[date] = { ...previous, ...settings, open: open ?? previous?.open ?? true }
+  // movePickups is a one-off command, never a stored setting.
+  state.paintingDays[date] = { ...previous, ...(openHour !== undefined ? { openHour } : {}), ...(closeHour !== undefined ? { closeHour } : {}), ...(paintingMarketId !== undefined ? { paintingMarketId } : {}), open: open ?? previous?.open ?? true }
   emit()
   return paintingDay(date)
 }
@@ -579,7 +599,8 @@ function applyCancelOrder(id: string, reason?: string): boolean {
   const cancelled = state.items.filter(item => item.orderId === id)
   for (const item of cancelled) {
     if (item.kind !== 'custom' || item.productionStatus !== 'not_started') continue
-    const stock = listInventory().find(row => row.kind === 'custom' && row.color === item.color && row.finish === (item.finish ?? 'shiny'))
+    // The base goes back to the row it came from: same colour, finish and size (like the backend).
+    const stock = listInventory().find(row => row.id === stockId(item.color ?? '', item.finish ?? 'shiny', item.size))
     if (stock) stock.quantity++
   }
   const itemIds = new Set(cancelled.map(item => item.id))
@@ -1780,7 +1801,8 @@ export function getTrackByCode(code: string): TrackView {
 
 export function getForm(token: string): CustomerFormView {
   const order = state.orders.find((o) => o.formToken === token)
-  if (!order || order.status === 'CANCELLED') throw new Error('This form link is not valid.')
+  if (!order) throw new Error('This form link is not valid.')
+  if (order.status === 'CANCELLED') throw Object.assign(new Error('This order was cancelled.'), { code: 'FORM_CANCELLED', status: 404 })
   if (order.handedOver && order.handedOverAt && Date.now() - Date.parse(order.handedOverAt) >= 30 * 86400000) throw Object.assign(new Error('Form expired.'), { code: 'FORM_EXPIRED', status: 404 })
   const customer = state.customers.find((c) => c.id === order.customerId)
   const items = state.items.filter((i) => i.orderId === order.id)
@@ -1790,6 +1812,7 @@ export function getForm(token: string): CustomerFormView {
     token,
     orderCode: order.code,
     total: order.total,
+    discount: order.discount ?? 0,
     paymentState: order.paymentState,
     items,
     handoffs: items.map((row) => {
@@ -1836,7 +1859,8 @@ function requireBackName(raw: string | undefined, saved: string | null, field: s
 
 export function submitForm(token: string, payload: CustomerFormPayload): { orderCode: string } {
   const order = state.orders.find((o) => o.formToken === token)
-  if (!order || order.status === 'CANCELLED') throw new Error('This form link is not valid.')
+  if (!order) throw new Error('This form link is not valid.')
+  if (order.status === 'CANCELLED') throw Object.assign(new Error('This order was cancelled.'), { code: 'FORM_CANCELLED', status: 404 })
   if (order.handedOver && order.handedOverAt && Date.now() - Date.parse(order.handedOverAt) >= 30 * 86400000) throw Object.assign(new Error('Form expired.'), { code: 'FORM_EXPIRED', status: 404 })
   const customer = state.customers.find((c) => c.id === order.customerId)
   const items = state.items.filter((i) => i.orderId === order.id)

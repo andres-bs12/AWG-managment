@@ -52,6 +52,7 @@ import {
   makeFinished,
   marketPieceShortSpec,
   saleErrorMessage,
+  saleKeyFor,
   SLOT_TAKEN_COPY,
   slotLabel,
   toCreateItems,
@@ -205,6 +206,10 @@ export function NewSalePage() {
   const [busy, setBusy] = useState(false)
   const submitLock = useRef(false)
   const saleKey = useRef(draft.idempotencyKey ?? uid())
+  // The create request the key was last sent with: an edited sale must not replay the first order.
+  const saleSignature = useRef<string | null>(draft.idempotencySignature ?? null)
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [error, setError] = useState('')
   const [staleNotice, setStaleNotice] = useState('')
   const [copied, setCopied] = useState(false)
@@ -221,7 +226,8 @@ export function NewSalePage() {
   const [discardOpen, setDiscardOpen] = useState(false)
   const [leaveOpen, setLeaveOpen] = useState(false)
   // null = closed. The order is re-read first: a paid order must not be deleted, and a sent form means a cancellation e-mail.
-  const [changeDate, setChangeDate] = useState<{ state: 'checking' | 'ready' | 'unknown' | 'paid'; formSent: boolean } | null>(null)
+  // `target` is where staff lands after the cancellation: the date (delivery step) or the whole sale (items step).
+  const [changeDate, setChangeDate] = useState<{ state: 'checking' | 'ready' | 'unknown' | 'paid'; formSent: boolean; target: 'delivery' | 'items' } | null>(null)
   const [planRetry, setPlanRetry] = useState(0)
   const initialClockDate = useRef(clock.date)
   const stockKey = `${version}:${stockRetry}`
@@ -241,10 +247,25 @@ export function NewSalePage() {
   useEffect(() => {
     if (consumedParams.current === paramKey) return
     const next = buildDraftFromParams(params)
+    const command = params.has('fresh') || params.has('start') || params.has('placeItem')
+    // A command that met an order already created changed nothing: staff decides what happens to that order.
+    const keptOrder = command ? next.order : undefined
     saleKey.current = next.idempotencyKey ?? uid()
+    saleSignature.current = next.idempotencySignature ?? null
     next.idempotencyKey = saleKey.current
     setDraft(next)
-    if (params.has('fresh') || params.has('start') || params.has('placeItem')) {
+    if (keptOrder) {
+      const cleaned = new URLSearchParams(params)
+      for (const name of ['fresh', 'date', 'start', 'end', 'kind', 'placeItem']) cleaned.delete(name)
+      consumedParams.current = cleaned.toString()
+      navigate(`/staff/sales/new${cleaned.size ? `?${cleaned}` : ''}`, { replace: true })
+      // Paid, handed over or cancelled from its own page meanwhile: nothing is left to decide, start the new sale.
+      void api.orders.getOrderBundle(keptOrder.id).then(({ order: saved }) => {
+        if (!mounted.current) return
+        if (saved.status === 'CANCELLED' || saved.handedOver || saved.paymentState !== 'unpaid' || (saved.amountPaid ?? 0) > 0) startOver()
+        else setLeaveOpen(true)
+      }).catch(() => { if (mounted.current) setLeaveOpen(true) })
+    } else if (command) {
       setPayMethod(null); setPayState('paid'); setDepositAmount(''); setPaidNote(''); setPaidAmount(null); setMixedHandedNote(''); setDoneQrOpen(false); setCopied(false); setError(''); setStaleNotice(''); setSuggestions({}); setPostAddressTouched(false); setMakeRoomError(''); setMakeRoomResult(null); makeRoomKey.current = null; setFinishedHandoff(false); setDiscardOpen(false); setLeaveOpen(false); setChangeDate(null)
       const cleaned = new URLSearchParams(params)
       for (const command of ['fresh', 'date', 'start', 'end', 'kind', 'placeItem']) cleaned.delete(command)
@@ -353,7 +374,7 @@ export function NewSalePage() {
       clearStoredDraft()
       return
     }
-    writeStoredDraft({ ...draft, idempotencyKey: saleKey.current })
+    writeStoredDraft({ ...draft, idempotencyKey: saleKey.current, idempotencySignature: saleSignature.current ?? undefined })
   }, [draft])
   const marketDays = days.filter(
     (d) => markets.find((m) => m.id === d.marketId)?.kind === 'market' && isMarketPickupWeekday(d.date),
@@ -738,7 +759,7 @@ export function NewSalePage() {
   }
 
   function placeOnBoard(item: DraftItem) {
-    writeStoredDraft({ ...draft, idempotencyKey: saleKey.current, placingItemId: item.id, phase: 'delivery' })
+    writeStoredDraft({ ...draft, idempotencyKey: saleKey.current, idempotencySignature: saleSignature.current ?? undefined, placingItemId: item.id, phase: 'delivery' })
     const handoff = item.delivery.pickupDate
     const date = item.paintDate || (handoff && item.delivery.mode === 'market'
       ? paintDatesForPickup(handoff, item.delivery.marketId, firstPaintDate, agendaDays)[0]
@@ -886,6 +907,7 @@ export function NewSalePage() {
   function startOver() {
     clearStoredDraft()
     saleKey.current = uid()
+    saleSignature.current = null
     setPayMethod(null)
     setPayState('paid')
     setPaidNote('')
@@ -922,14 +944,18 @@ export function NewSalePage() {
       setPhase('items')
       throw new Error(`${marketOrnamentLabel(duplicatePiece)} is already in this sale. Remove the duplicate or choose another piece.`)
     }
-    writeStoredDraft({ ...draft, idempotencyKey: saleKey.current })
     // Only an open market stall can be the place of sale; a home painting day ("Casa") never is.
     const soldOnMarketDayId = activeMarketDay?.id ?? (stalls.length <= 1 ? marketTodayDays[0]?.id : undefined)
-    const created = await api.orders.createSale({
+    const input = {
       soldOnMarketDayId,
       items: toCreateItems(draft.items, days, today, draft.postAddress),
       ...(discounted ? { chargedTotal: draft.chargedTotal } : {}),
-    }, saleKey.current)
+    }
+    const attempt = saleKeyFor({ key: saleKey.current, signature: saleSignature.current }, input, uid)
+    saleKey.current = attempt.key
+    saleSignature.current = attempt.signature
+    writeStoredDraft({ ...draft, idempotencyKey: attempt.key, idempotencySignature: attempt.signature })
+    const created = await api.orders.createSale(input, attempt.key)
     const ref = { id: created.id, code: created.code, formToken: created.formToken, total: created.total }
     setDraft((current) => ({ ...current, order: ref }))
     return ref
@@ -1045,21 +1071,25 @@ export function NewSalePage() {
     void navigator.clipboard.writeText(formUrl).then(() => setCopied(true)).catch(() => setError('Could not copy the link. Please select and copy it.'))
   }
 
-  function openChangeDate() {
+  function openChangeDate(target: 'delivery' | 'items' = 'delivery') {
     if (!order) return
     setError('')
-    setChangeDate({ state: 'checking', formSent: false })
+    setChangeDate({ state: 'checking', formSent: false, target })
     api.orders.getOrderBundle(order.id)
       .then((bundle) => {
         const paid = bundle.order.paymentState !== 'unpaid' || (bundle.order.amountPaid ?? 0) > 0
-        setChangeDate((current) => current && { state: paid ? 'paid' : 'ready', formSent: Boolean(bundle.customer?.email?.trim()) })
+        setChangeDate((current) => current && { ...current, state: paid ? 'paid' : 'ready', formSent: Boolean(bundle.customer?.email?.trim()) })
       })
-      .catch(() => setChangeDate((current) => current && { state: 'unknown', formSent: false }))
+      .catch(() => setChangeDate((current) => current && { ...current, state: 'unknown', formSent: false }))
   }
 
-  /** The order was created for one date; cancel it (paint time and stock come back) and plan again. */
+  /**
+   * The order was created for one date or one set of ornaments; cancel it (paint time and stock come back,
+   * its QR form stops working) and plan again from the date or from the items.
+   */
   async function cancelAndChangeDate() {
     if (!order || submitLock.current) return
+    const target = changeDate?.target ?? 'delivery'
     submitLock.current = true
     setBusy(true)
     setError('')
@@ -1072,13 +1102,19 @@ export function NewSalePage() {
         if (stillThere !== null && stillThere?.status !== 'CANCELLED') throw err
       }
       saleKey.current = uid()
+      saleSignature.current = null
       setSuggestions({})
       setCopied(false)
       setChangeDate(null)
+      if (target === 'items') {
+        // The cancelled order gave its base and its numbered piece back: reload both before staff edits the sale.
+        setStockRetry(value => value + 1)
+        setConfigRetry(value => value + 1)
+      }
       setDraft((current) => ({
         ...current,
         order: undefined,
-        phase: 'delivery',
+        phase: target,
         items: current.items.map((row) => row.kind === 'custom'
           ? { ...row, paintDate: undefined, paintStart: undefined, paintEnd: undefined, slotLocked: false, fromCalendar: false, plannedMove: undefined }
           : row),
@@ -1177,13 +1213,16 @@ export function NewSalePage() {
         }}>Discard</Button>
       </StaffDialog>}
       {leaveOpen && order && <StaffDialog title="Leave this sale?" onClose={() => setLeaveOpen(false)}>
-        <p>{order.code} stays saved and unpaid, with its paint time reserved. Open it later from Search to show the QR or take payment.</p>
-        <Button tone="staff" variant="secondary" onClick={() => { clearStoredDraft(); navigate(`/staff/orders/${order.id}`, { state: { from: '/staff/sales/new' } }) }}>Open order</Button>
-        <Button tone="staff" onClick={() => { setLeaveOpen(false); startOver() }}>Start new sale</Button>
+        <p>{order.code} stays saved and unpaid, with its paint time reserved and its QR code active. To change the ornaments or the date, choose Change this sale.</p>
+        <Button tone="staff" onClick={() => { setLeaveOpen(false); openChangeDate('items') }}>Change this sale</Button>
+        <Button tone="staff" variant="secondary" onClick={() => { setLeaveOpen(false); startOver() }}>Keep order &amp; start new sale</Button>
+        <Button tone="staff" variant="ghost" onClick={() => { clearStoredDraft(); navigate(`/staff/orders/${order.id}`, { state: { from: '/staff/sales/new' } }) }}>Open order</Button>
       </StaffDialog>}
-      {changeDate && order && <StaffDialog title="Change the date?" busy={busy} onClose={() => setChangeDate(null)}>
+      {changeDate && order && <StaffDialog title={changeDate.target === 'items' ? 'Change this sale?' : 'Change the date?'} busy={busy} onClose={() => setChangeDate(null)}>
         {changeDate.state === 'paid' ? (
           <p><strong>{order.code} already has a payment recorded.</strong> It cannot be cancelled here: open the order to sort out the payment first.</p>
+        ) : changeDate.target === 'items' ? (
+          <p>Order {order.code} will be cancelled: its paint time and stock are released and its QR code stops working. You then change the sale, and a new order with a new QR code is created.</p>
         ) : (
           <p>Order {order.code} will be cancelled: its paint time and stock are released. You then choose a new date, and a new order with a new QR code is created.</p>
         )}
@@ -1193,7 +1232,7 @@ export function NewSalePage() {
         {appliedMove && changeDate.state !== 'paid' ? <p>The change already made to {appliedMove.orderCode} stays: its painting remains on {formatDateLabel(appliedMove.to.date)} · {formatHour(appliedMove.to.startHour)}–{formatHour(appliedMove.to.endHour)}.</p> : null}
         {changeDate.state === 'paid'
           ? <Button tone="staff" onClick={() => { clearStoredDraft(); navigate(`/staff/orders/${order.id}`, { state: { from: '/staff/sales/new' } }) }}>Open order</Button>
-          : <Button tone="staff" disabled={busy || changeDate.state === 'checking'} onClick={() => void cancelAndChangeDate()}>{busy ? 'Cancelling…' : 'Cancel order & choose new date'}</Button>}
+          : <Button tone="staff" disabled={busy || changeDate.state === 'checking'} onClick={() => void cancelAndChangeDate()}>{busy ? 'Cancelling…' : changeDate.target === 'items' ? 'Cancel order & change the sale' : 'Cancel order & choose new date'}</Button>}
         {error && <p role="alert">{error}</p>}
       </StaffDialog>}
       {finishedHandoff && <StaffDialog title="Balance due" busy={busy} onClose={() => setFinishedHandoff(false)}>
@@ -1403,7 +1442,7 @@ export function NewSalePage() {
                       </Button>
                       <CustomerHandoff token={order.formToken} label="Fill on this device instead" />
                       <Button tone="staff" variant="ghost" onClick={() => copyFormLink()}>{copied ? 'Link copied' : 'Copy link to send'}</Button>
-                      <Button tone="staff" variant="ghost" onClick={openChangeDate}>Change date</Button>
+                      <Button tone="staff" variant="ghost" onClick={() => openChangeDate()}>Change date</Button>
                     </StaffActions>
                   </div>
                 </div>
@@ -1418,7 +1457,7 @@ export function NewSalePage() {
                       {busy ? 'Saving…' : payState === 'unpaid' ? 'Leave unpaid' : payState === 'deposit' ? (validDeposit(depositAmount, order.total) ? `Mark deposit · ${formatEur(depositValue(depositAmount, order.total), 'en')}` : 'Mark deposit') : `Mark paid · ${formatEur(order.total, 'en')}`}
                     </Button>
                     {order.formToken ? <Button tone="staff" variant="secondary" disabled={busy} onClick={() => setPhase('qr')}>Show QR again</Button> : null}
-                    {order.formToken ? <Button tone="staff" variant="ghost" disabled={busy} onClick={openChangeDate}>Change date</Button> : null}
+                    {order.formToken ? <Button tone="staff" variant="ghost" disabled={busy} onClick={() => openChangeDate()}>Change date</Button> : null}
                   </StaffActions>
                 </div>
               ) : null}
@@ -1456,7 +1495,7 @@ export function NewSalePage() {
             </div>
           ) : null}
         </div>
-        {draft.items.length > 0 && <OrderSummaryPanel prices={prices} items={draft.items} markets={markets} days={days} marketPieces={stock?.rows ?? undefined} postQuote={postQuote} orderCode={order?.code} showHandoff={phase !== 'items'} />}
+        {draft.items.length > 0 && <OrderSummaryPanel prices={prices} items={draft.items} markets={markets} days={days} marketPieces={stock?.rows ?? undefined} postQuote={postQuote} orderCode={order?.code} showHandoff={phase !== 'items'} chargedTotal={discounted ? draft.chargedTotal : undefined} />}
       </div>
     </section>
   )

@@ -25,7 +25,8 @@ import { FormReview } from './form/FormReview'
 import styles from './FormPage.module.css'
 
 type Step = 'details' | 'review'
-type Terminal = 'expired' | 'invalid' | 'locked' | null
+type Terminal = 'expired' | 'cancelled' | 'invalid' | 'locked' | null
+const terminalTitle = { expired: 'formExpiredTitle', cancelled: 'formCancelledTitle', invalid: 'formInvalidTitle', locked: 'formLockedTitle' } as const
 const empty: FormDraft = { customerName: '', phone: '', email: '', address: { line1: '', line2: '', postalCode: '', city: '' }, items: [] }
 function targets(view: CustomerFormView): OrderItem[] {
   const custom = (view.items ?? [view.item]).filter(item => item.kind === 'custom')
@@ -40,6 +41,8 @@ function fromView(view: CustomerFormView): FormDraft {
 function terminalFor(error: unknown): Terminal {
   const problem = error as { code?: string; status?: number; message?: string } | null
   if (problem?.code === 'FORM_EXPIRED') return 'expired'
+  // Staff cancelled this order (often to change the sale): the customer needs the new QR code, not this link.
+  if (problem?.code === 'FORM_CANCELLED') return 'cancelled'
   if (problem?.code === 'FORM_LOCKED') return 'locked'
   if (problem?.status === 404 || problem?.code === 'NOT_FOUND' || problem?.message === 'This form link is not valid.') return 'invalid'
   return null
@@ -110,7 +113,7 @@ function CustomerForm({ token }: { token: string }) {
   }, [loading, terminal, step, errors, serverField, view])
 
   useEffect(() => {
-    const title = loading ? t('formTitle') : terminal ? t(`form${terminal === 'expired' ? 'Expired' : terminal === 'invalid' ? 'Invalid' : 'Locked'}Title`) : step === 'review' ? t('formReviewStep') : t((view?.items ?? (view ? [view.item] : [])).length > 1 ? 'formTitleMany' : 'formTitle')
+    const title = loading ? t('formTitle') : terminal ? t(terminalTitle[terminal]) : step === 'review' ? t('formReviewStep') : t((view?.items ?? (view ? [view.item] : [])).length > 1 ? 'formTitleMany' : 'formTitle')
     document.title = `${title} · ${t('brand')}`
   }, [loading, terminal, step, view, t])
 
@@ -215,7 +218,7 @@ function CustomerForm({ token }: { token: string }) {
   }
 
   if (loading) return <PublicPage><OrnamentLoader /></PublicPage>
-  if (terminal || !view) return <PublicState title={t(terminal === 'expired' ? 'formExpiredTitle' : terminal === 'invalid' ? 'formInvalidTitle' : terminal === 'locked' ? 'formLockedTitle' : 'formLoadTitle')} error={terminal !== 'locked'}>
+  if (terminal || !view) return <PublicState title={t(terminal ? terminalTitle[terminal] : 'formLoadTitle')} error={terminal !== 'locked'}>
     <p>{terminal ? t(`formState_${terminal}`) : apiError(issue, locale, t('formLoadError')).text}</p>
     {!terminal && <Button onClick={() => { setLoading(true); setIssue(null); setTerminal(null); focusRequest.current = 'form-heading'; setRetry(value => value + 1) }}>{t('shopRetry')}</Button>}
     {view && terminal === 'locked' ? <ButtonLink to={`/track/${encodeURIComponent(view.orderCode)}`}>{t('goTrack')}</ButtonLink> : <ButtonLink to="/">{t('backHome')}</ButtonLink>}

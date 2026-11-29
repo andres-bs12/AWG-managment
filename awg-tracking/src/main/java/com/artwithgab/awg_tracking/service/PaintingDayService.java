@@ -5,7 +5,10 @@ import com.artwithgab.awg_tracking.dto.agenda.UpdatePaintingDayRequest;
 import com.artwithgab.awg_tracking.model.Market;
 import com.artwithgab.awg_tracking.model.MarketDay;
 import com.artwithgab.awg_tracking.exception.BadRequestException;
+import com.artwithgab.awg_tracking.exception.ConflictException;
+import com.artwithgab.awg_tracking.model.OrderItem;
 import com.artwithgab.awg_tracking.model.PaintingDay;
+import com.artwithgab.awg_tracking.support.Hours;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,7 +57,11 @@ public class PaintingDayService {
             var previous = current.paintingMarketDay(date).map(d -> d.getMarket().getId()).orElse(null);
             var next = current.index().paintingDayOn(date, marketId, current.primaryPickupMarketId())
                     .map(d -> d.getMarket().getId()).orElse(null);
-            AgendaService.assertPaintingLocationChange(current.index(), current.items(), date, previous, next);
+            if (Boolean.TRUE.equals(input.getMovePickups()) && next != null && !next.equals(previous)) {
+                movePickups(current, date, next);
+            } else {
+                AgendaService.assertPaintingLocationChange(current.index(), current.items(), date, previous, next);
+            }
             day.setPaintingMarket(market);
         }
         // Switch-only requests retain the owner's previously chosen hours.
@@ -67,6 +74,44 @@ public class PaintingDayService {
         day.setMaxPaintings(AgendaService.maxPaintingsFromHours(effectiveHours[0], effectiveHours[1]));
         repository.saveAndFlush(day);
         return view(agendaService.snapshot(), date);
+    }
+
+    /** A same-day pickup that is still to paint and promised at another stall than the one Gaby would paint at. */
+    public record PickupAway(String orderCode, Double pickupHour, String marketName) {}
+
+    @Transactional(readOnly = true)
+    public List<PickupAway> pickupsAway(LocalDate date, java.util.UUID marketId) {
+        AgendaService.Snapshot current = agendaService.snapshot();
+        return AgendaService.pickupsAwayFromPainting(current.index(), current.items(), date, marketId).stream()
+                .map(item -> new PickupAway(item.getOrder().getCode(),
+                        item.getPickUpTime() == null ? null : Hours.of(item.getPickUpTime()),
+                        current.index().pickupDay(item).map(d -> d.getMarket().getName()).orElse("another market")))
+                .toList();
+    }
+
+    /**
+     * Gaby moves to another stall for the day: ornaments she still paints and hands over that day go with her.
+     * The pickup hour is kept; one before the new stall opens becomes its opening hour.
+     */
+    private static void movePickups(AgendaService.Snapshot current, LocalDate date, java.util.UUID nextMarketId) {
+        MarketDay stall = current.index().marketDaysOn(date).stream()
+                .filter(d -> d.getMarket().getId().equals(nextMarketId)).findFirst()
+                .orElseThrow(() -> new BadRequestException("Choose a market open on this date.")
+                        .code("VALIDATION").field("paintingMarketId"));
+        List<OrderItem> pickups = AgendaService.pickupsAwayFromPainting(current.index(), current.items(), date, nextMarketId);
+        // Check every pickup before moving the first one, so a refusal leaves all of them untouched.
+        for (OrderItem item : pickups) {
+            java.time.LocalTime pickup = item.getPickUpTime();
+            if (pickup != null && pickup.isAfter(stall.getCloseTime())) {
+                throw new ConflictException("A pickup at " + Hours.format(Hours.of(pickup)) + " is after "
+                        + stall.getMarket().getName() + " closes. Change it first.");
+            }
+        }
+        for (OrderItem item : pickups) {
+            java.time.LocalTime pickup = item.getPickUpTime();
+            if (pickup != null && pickup.isBefore(stall.getOpenTime())) item.setPickUpTime(stall.getOpenTime());
+            item.setHandoffDay(stall);
+        }
     }
 
     private static PaintingDayDto view(AgendaService.Snapshot s, LocalDate d) {

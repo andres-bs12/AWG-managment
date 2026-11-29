@@ -178,6 +178,63 @@ class NotificationServiceTests {
                 .filter(m -> "customer@example.com".equals(recipient(m))).toList();
     }
 
+    /**
+     * The stall story of 28 Nov 2026: a sale is made, the customer asks for two ornaments, the sale is made
+     * again with a negotiated price and only then the customer fills the QR form.
+     */
+    @Test void remadeStallSaleMailsOnlyTheNewOrderAtTheNegotiatedPrice() throws Exception {
+        var address = new com.artwithgab.awg_tracking.dto.common.AddressDto("Hauptplatz 1", null, "Linz", "4020");
+        LocalDate paintDate = LocalDate.of(2026, 11, 27);
+        java.util.function.BiFunction<Double, CustomFinish, CreateSaleItemRequest> ball = (start, finish) ->
+                new CreateSaleItemRequest(ItemKind.CUSTOM, false, CustomColor.RED, finish, com.artwithgab.awg_tracking.enums.OrnamentSize.MEDIUM,
+                        paintDate, start, start + 1, DeliveryKind.POST, null, null, null, address, null);
+
+        // First sale: one ornament, no contact data yet. Cancelling it mails nobody and switches its QR form off.
+        var first = orders.createSale(new CreateSaleRequest(null, null, null, null, List.of(ball.apply(10.0, CustomFinish.MATTE)), null, null));
+        orders.cancelOrder(UUID.fromString(first.id()));
+        var gone = assertThrows(com.artwithgab.awg_tracking.exception.ResourceNotFoundException.class,
+                () -> submitForm(first, "customer@example.com"));
+        assertEquals("FORM_CANCELLED", gone.getCode());
+
+        // Second sale: two ornaments, 45 + 45 + 5 shipping = 95 list, agreed at 85 in front of the customer.
+        var second = orders.createSale(new CreateSaleRequest(null, null, null, null,
+                List.of(ball.apply(10.0, CustomFinish.MATTE), ball.apply(11.0, CustomFinish.SHINY)), null, new BigDecimal("85")));
+        assertEquals(0, new BigDecimal("85.00").compareTo(second.total()));
+        verify(mail, after(300).never()).send(org.mockito.ArgumentMatchers.<jakarta.mail.internet.MimeMessage>argThat(m -> "customer@example.com".equals(recipient(m))));
+
+        // The customer's first e-mail arrives when the form is saved and already carries the negotiated price.
+        submitForm(second, "customer@example.com");
+        var afterForm = customerMails(1);
+        assertEquals(List.of("Deine Bestellung " + second.code() + " ist bestätigt"), afterForm.stream().map(NotificationServiceTests::subjectOf).toList());
+        String confirmation = textPart(afterForm.getFirst(), "text/plain");
+        assertTrue(confirmation.contains("Rabatt: −10,00 €") && confirmation.contains("85,00 €"), confirmation);
+        assertFalse(confirmation.contains(first.code()), "the cancelled first order never reaches the customer");
+
+        // A further price change while nothing is paid sends no e-mail; the next one (payment) shows it.
+        UUID id = UUID.fromString(second.id());
+        orders.updateChargedTotal(id, new BigDecimal("80"));
+        assertEquals(1, customerMails(1).size(), "no e-mail for a price change on an unpaid order");
+        orders.updatePaymentState(id, PaymentState.DEPOSIT, PaymentMethod.CARD, new BigDecimal("40"));
+        var paid = customerMails(2).stream().filter(m -> ("Zahlung erhalten · " + second.code()).equals(subjectOf(m))).toList();
+        assertEquals(1, paid.size());
+        String payment = textPart(paid.getFirst(), "text/plain");
+        assertTrue(payment.contains("Gesamt: 80,00 €") && payment.contains("Bezahlt: 40,00 €") && payment.contains("Offen: 40,00 €"), payment);
+    }
+
+    @Autowired com.artwithgab.awg_tracking.service.FormService forms;
+
+    private void submitForm(OrderDto order, String email) {
+        var photos = new java.util.HashMap<String, org.springframework.web.multipart.MultipartFile>();
+        var items = new java.util.ArrayList<com.artwithgab.awg_tracking.dto.form.ItemFormRequest>();
+        for (String itemId : order.itemIds()) {
+            String photo = "p" + items.size();
+            photos.put("photo-" + photo, new org.springframework.mock.web.MockMultipartFile("photo-" + photo, "pet.jpg", "image/jpeg", TestImages.jpeg()));
+            items.add(new com.artwithgab.awg_tracking.dto.form.ItemFormRequest(UUID.fromString(itemId), "Luna", null, "",
+                    List.of(new com.artwithgab.awg_tracking.dto.form.FormPhotoRef(photo, "pet.jpg"))));
+        }
+        forms.submit(order.formToken(), new com.artwithgab.awg_tracking.dto.form.CustomerFormRequest("Eva Kundin", "+43 660 1234567", email, items, null, "de"), photos);
+    }
+
     @Test void collectingTheRestAtHandoverSendsOnlyTheThankYou() {
         var piece = readyMarketPiece();
         var item = new CreateSaleItemRequest(ItemKind.GENERIC, false, null, null, null, null, null, null, DeliveryKind.MARKET, null, null, null, null, piece);

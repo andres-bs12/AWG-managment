@@ -67,6 +67,57 @@ test('staff remembers a stall, changes it from More and sees its own pickups', a
   await expect(page.getByRole('button', { name: 'Change market, currently at Rathausplatz' })).toBeVisible()
 })
 
+test('changing where Gaby paints offers to move same-day pickups; painted ornaments never block it', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T14:10:00Z'))
+  await page.addInitScript(() => localStorage.setItem('awg-active-market-id', 'mkt-rathaus'))
+  await page.goto('/staff/agenda')
+  await page.getByLabel('Email', { exact: true }).fill('gaby@artwithgab.com')
+  await page.getByLabel('Password', { exact: true }).fill('gaby')
+  await page.getByRole('button', { name: /Enter|Sign in/ }).click()
+  await page.getByRole('button', { name: /Painting hours for/ }).click()
+  const painting = page.getByRole('dialog', { name: /Painting hours/ })
+  const paintMarket = painting.getByLabel('Gaby paints at')
+  await expect(paintMarket.locator('option:checked')).toHaveText('Automatic · Rathausplatz')
+
+  // Six sessions are painted today with pickup at Rathausplatz; three are already painted and do not count.
+  await paintMarket.selectOption('mkt-spittelberg')
+  const move = page.getByRole('dialog', { name: 'Move the pickups too?', exact: true })
+  await expect(move).toContainText('Changing where Gaby paints would leave 3 same-day pickups at another market.')
+  await expect(move).toContainText('Christkindlmarkt Spittelberg')
+  await move.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(move).toHaveCount(0)
+  await expect(paintMarket.locator('option:checked')).toHaveText('Automatic · Rathausplatz')
+
+  const pickupDays = () => page.evaluate(async () => {
+    const entry = '/src/api/client.ts'
+    const { api } = await import(entry)
+    const bundles = await Promise.all(['ord-100', 'ord-101', 'ord-106', 'ord-107'].map(id => api.orders.getOrderBundle(id)))
+    return Object.fromEntries(bundles.flatMap(bundle => bundle.items.map((item: { id: string; delivery: { marketDayId?: string } }) => [item.id, item.delivery.marketDayId])))
+  })
+  expect(await pickupDays()).toMatchObject({ 'orn-100': 'md-28', 'orn-106': 'md-28', 'orn-107a': 'md-28' })
+
+  await paintMarket.selectOption('mkt-spittelberg')
+  await move.getByRole('button', { name: 'Move pickups & switch', exact: true }).click()
+  await expect(move).toHaveCount(0)
+  await expect(paintMarket).toHaveValue('mkt-spittelberg')
+  // Only the ornaments still to paint follow Gaby; painted ones stay where they are.
+  expect(await pickupDays()).toMatchObject({
+    'orn-100': 'md-spittelberg-28', 'orn-106': 'md-spittelberg-28', 'orn-107a': 'md-spittelberg-28',
+    'orn-101': 'md-28', 'orn-107b': 'md-28',
+  })
+
+  // Once they are painted, nothing holds Gaby at Spittelberg: the switch back needs no question.
+  await page.evaluate(async () => {
+    const entry = '/src/api/client.ts'
+    const { api } = await import(entry)
+    for (const [orderId, itemId] of [['ord-100', 'orn-100'], ['ord-106', 'orn-106'], ['ord-107', 'orn-107a']]) await api.orders.setItemStatus(orderId, itemId, 'finished')
+  })
+  await paintMarket.selectOption('mkt-rathaus')
+  await expect(paintMarket).toHaveValue('mkt-rathaus')
+  await expect(move).toHaveCount(0)
+  await expect(painting.getByRole('alert')).toHaveCount(0)
+})
+
 async function setupOverlapHttp(page: Page) {
   await page.clock.setFixedTime(new Date('2026-11-28T10:00:00Z'))
   await page.addInitScript(value => {
@@ -201,6 +252,8 @@ test('New sale at the other stall skips today and defaults to the next eligible 
   await page.getByRole('button', { name: 'Change market, currently at Christkindlmarkt Spittelberg' }).click()
   await picker.getByRole('button', { name: 'Rathausplatz' }).click()
   await page.goto('/staff/sales/new?fresh=1')
+  // The order created above is still unpaid: New sale asks before leaving it.
+  await page.getByRole('dialog', { name: 'Leave this sale?', exact: true }).getByRole('button', { name: 'Keep order & start new sale', exact: true }).click()
   await page.getByRole('button', { name: /Add custom ornament/ }).click()
   await chooseSizes(page)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()

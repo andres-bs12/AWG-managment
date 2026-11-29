@@ -159,6 +159,8 @@ test('custom calendar sale reaches QR, and fresh starts a second custom order wi
   // path that used to send the first order's idempotency key again.
   await page.locator('a[href="/staff/sales/new?fresh=1"]:visible').first().click()
   await expect(page).toHaveURL(/\/staff\/sales\/new$/)
+  // The first order is never dropped silently: staff keeps it on purpose and starts the next sale.
+  await page.getByRole('dialog', { name: 'Leave this sale?', exact: true }).getByRole('button', { name: 'Keep order & start new sale', exact: true }).click()
   await page.getByRole('button', { name: /Add custom ornament/ }).click()
   await chooseSizes(page)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
@@ -839,7 +841,9 @@ test('leaving a created sale is explicit, the QR stays reachable from payment, a
   const code = fixture.records.get(fixture.saleRequests[0].id)!.code
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   const leave = page.getByRole('dialog', { name: 'Leave this sale?', exact: true })
-  await expect(leave).toContainText(`${code} stays saved and unpaid`)
+  await expect(leave).toContainText(`${code} stays saved and unpaid, with its paint time reserved and its QR code active.`)
+  // Changing the sale comes first: "Start new sale" used to leave the first order alive without saying so.
+  await expect(leave.getByRole('button', { name: /sale|order/i })).toHaveText(['Change this sale', 'Keep order & start new sale', 'Open order'])
   await axe(page)
   await leave.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(leave).toHaveCount(0)
@@ -850,6 +854,124 @@ test('leaving a created sale is explicit, the QR stays reachable from payment, a
   await expect(page.getByRole('button', { name: 'Enlarge customer QR code', exact: true })).toBeVisible()
   expect(fixture.saleRequests).toHaveLength(1)
   expect(fixture.mutations.filter(entry => entry.path.endsWith('/payment-state'))).toHaveLength(0)
+})
+
+test('after the QR, Back offers Change this sale: the order is cancelled, the items reopen and the old QR form says so', async ({ page }) => {
+  const fixture = await httpFixture(page)
+  // Each ornament of the new sale gets its own hour.
+  await page.route('**/api/agenda/capacity', async route => {
+    const body = route.request().postDataJSON() as { date: string; extraBusy?: unknown[] }
+    const start = 13 + (body.extraBusy?.length ?? 0)
+    return route.fulfill({ json: { ok: true, slot: { date: body.date, startHour: start, endHour: start + 1 }, remainingHours: 3, message: 'Available' } })
+  })
+  await signedIn(page, `/staff/sales/new?date=${today}&start=13&end=14`)
+  await chooseSizes(page)
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
+  const qr = page.getByRole('button', { name: 'Enlarge customer QR code', exact: true })
+  await expect(qr).toBeVisible()
+  await expect.poll(() => fixture.saleRequests.length).toBe(1)
+  const first = fixture.records.get(fixture.saleRequests[0].id)!
+
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  const leave = page.getByRole('dialog', { name: 'Leave this sale?', exact: true })
+  await leave.getByRole('button', { name: 'Change this sale', exact: true }).click()
+  await expect(leave).toHaveCount(0)
+  const change = page.getByRole('dialog', { name: 'Change this sale?', exact: true })
+  await expect(change).toContainText(`Order ${first.code} will be cancelled: its paint time and stock are released and its QR code stops working.`)
+  await expect(change).toContainText('The customer already sent the form')
+  await axe(page)
+  // Nothing is cancelled until staff confirms.
+  expect(fixture.mutations.filter(entry => entry.path.endsWith('/cancel'))).toHaveLength(0)
+  await change.getByRole('button', { name: 'Cancel order & change the sale', exact: true }).click()
+
+  // The items step is back with the ornament kept; the cancelled order and its QR are gone from the screen.
+  await expect(page.getByRole('heading', { name: /^Custom 1 · €/ })).toBeVisible()
+  await expect(qr).toHaveCount(0)
+  await expect(change).toHaveCount(0)
+  expect(fixture.mutations.map(entry => entry.path)).toContain(`/api/orders/${first.id}/cancel`)
+  expect(fixture.records.get(first.id)!.status).toBe('CANCELLED')
+  await expect(page.getByRole('navigation', { name: 'Sale progress' }).locator('[aria-current="step"]')).toContainText('Items')
+
+  await page.getByRole('button', { name: '+ Add custom', exact: true }).click()
+  await expect(page.getByRole('heading', { name: /^Custom 2 · / })).toBeVisible()
+  await chooseSizes(page)
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  // Today has room for one painting only: two ornaments go to the next market day.
+  await page.getByText(/^Unused market · Fri,? 4 Dec$/).click()
+  await page.getByRole('button', { name: '17:00', exact: true }).click()
+  const create = page.getByRole('button', { name: 'Create order & show QR', exact: true })
+  await expect(create).toBeEnabled()
+  await create.click()
+  await expect(qr).toBeVisible()
+  await expect.poll(() => fixture.saleRequests.length).toBe(2)
+  const second = fixture.records.get(fixture.saleRequests[1].id)!
+  expect(second.code).not.toBe(first.code)
+  expect(second.formToken).not.toBe(first.formToken)
+  expect(fixture.saleRequests[1].key).not.toBe(fixture.saleRequests[0].key)
+  expect(fixture.saleRequests[1].input.items).toHaveLength(2)
+
+  // The customer who still has the first form open is told to scan the new code.
+  await page.route('**/api/forms/*', route => route.fulfill({ status: 404, json: { code: 'FORM_CANCELLED', message: 'This order was cancelled.' } }))
+  await page.goto(`/form/${first.formToken}`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Bestellung storniert', exact: true })).toBeVisible()
+  await expect(page.getByText('Diese Bestellung wurde storniert. Wenn du gerade am Stand bist, scanne bitte den neuen QR-Code.', { exact: true })).toBeVisible()
+  await axe(page)
+})
+
+test('nav New sale never drops a created order silently: it asks, and starts fresh once the order is settled', async ({ page }) => {
+  const fixture = await httpFixture(page)
+  await signedIn(page, `/staff/sales/new?date=${today}&start=13&end=14`)
+  await chooseSizes(page)
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
+  const qr = page.getByRole('button', { name: 'Enlarge customer QR code', exact: true })
+  await expect(qr).toBeVisible()
+  await expect.poll(() => fixture.saleRequests.length).toBe(1)
+  const first = fixture.records.get(fixture.saleRequests[0].id)!
+  const nav = page.getByRole('navigation', { name: /^Staff(?: tabs)?$/ })
+  const newSale = nav.getByRole('link', { name: 'New sale', exact: true })
+  const leave = page.getByRole('dialog', { name: 'Leave this sale?', exact: true })
+
+  // On the sale screen itself: the order and its QR stay, and staff is asked what to do with it.
+  await newSale.click()
+  await expect(leave).toContainText(`${first.code} stays saved and unpaid`)
+  await expect(page).toHaveURL(/\/staff\/sales\/new$/)
+  await leave.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(qr).toBeVisible()
+
+  // Coming back from another page: the same order returns with the same question.
+  await navigation(page, '/staff/agenda')
+  await expect(page.getByRole('heading', { name: 'Agenda', exact: true })).toBeVisible()
+  await newSale.click()
+  await expect(leave).toContainText(`${first.code} stays saved and unpaid`)
+  await leave.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(qr).toBeVisible()
+  expect(fixture.saleRequests).toHaveLength(1)
+  expect(fixture.mutations.filter(entry => entry.path.endsWith('/cancel'))).toHaveLength(0)
+
+  // Paid from its own page meanwhile: nothing is left to decide, New sale starts empty.
+  Object.assign(first, { paymentState: 'paid', paymentMethod: 'cash', amountPaid: first.total })
+  await newSale.click()
+  await expect(page.getByRole('button', { name: /Add custom ornament/ })).toBeVisible()
+  await expect(qr).toHaveCount(0)
+  await expect(leave).toHaveCount(0)
+  expect(fixture.mutations.filter(entry => entry.path.endsWith('/cancel'))).toHaveLength(0)
+})
+
+test('mock: the form link of a cancelled sale tells the customer to scan the new QR code', async ({ page }) => {
+  await page.goto('/')
+  const formToken = await page.evaluate(async () => {
+    const entry = '/src/api/client.ts'
+    const { api } = await import(entry)
+    const order = await api.orders.getOrderByCode('AWG0106')
+    await api.orders.cancelOrder(order.id)
+    return order.formToken as string
+  })
+  await page.goto(`/form/${formToken}`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Bestellung storniert', exact: true })).toBeVisible()
+  await expect(page.getByText('Diese Bestellung wurde storniert. Wenn du gerade am Stand bist, scanne bitte den neuen QR-Code.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
 })
 
 test('after the QR, Change date asks first, cancels the order and offers only pickup hours with paint time', async ({ page }) => {

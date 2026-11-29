@@ -3,6 +3,7 @@ import { sizeLabel, sizeShort } from '../../lib/ornamentSize'
 import { DayRow, LostSaves } from './PaintingDaysPage'
 import { agendaCapacitySummary, maxPaintingsFromHours } from './PaintingDaysHelpers'
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import { useStaffRefresh } from '../../lib/useStaffRefresh'
@@ -137,24 +138,39 @@ function PaintingMarketField({ day, markets, automaticMarket, onSaved }: {
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  async function save(marketId: string | null) {
+  // The server refused because same-day pickups would stay at the other stall: offer to move them along.
+  const [pickups, setPickups] = useState<{ marketId: string; message: string; error: string } | null>(null)
+  async function save(marketId: string | null, movePickups = false) {
     setBusy(true)
     setError('')
     try {
-      onSaved(await api.paintingDays.update(day.date, undefined, { paintingMarketId: marketId }))
+      onSaved(await api.paintingDays.update(day.date, undefined, { paintingMarketId: marketId, ...(movePickups ? { movePickups: true } : {}) }))
+      setPickups(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the painting location.')
+      const message = err instanceof Error && err.message ? err.message : 'Could not save the painting location.'
+      if (movePickups) setPickups(current => current && { ...current, error: message })
+      else if (marketId && (err as { code?: string } | null)?.code === 'PAINT_NOT_AT_THIS_MARKET') setPickups({ marketId, message, error: '' })
+      else setError(message)
     } finally {
       setBusy(false)
     }
   }
-  return <Field label="Gaby paints at" htmlFor="agenda-paint-market" error={error}>
-    <select id="agenda-paint-market" value={day.paintingMarketId ?? ''} disabled={busy}
-      onChange={event => void save(event.target.value || null)}>
-      <option value="">{automaticMarket ? `Automatic · ${automaticMarket}` : 'Automatic'}</option>
-      {markets.map(market => <option key={market.id} value={market.id}>{market.name}</option>)}
-    </select>
-  </Field>
+  const target = pickups ? markets.find(market => market.id === pickups.marketId)?.name : undefined
+  return <>
+    <Field label="Gaby paints at" htmlFor="agenda-paint-market" error={error}>
+      <select id="agenda-paint-market" value={day.paintingMarketId ?? ''} disabled={busy}
+        onChange={event => void save(event.target.value || null)}>
+        <option value="">{automaticMarket ? `Automatic · ${automaticMarket}` : 'Automatic'}</option>
+        {markets.map(market => <option key={market.id} value={market.id}>{market.name}</option>)}
+      </select>
+    </Field>
+    {/* Its own modal, outside the settings grid: as a grid child it was pinned to the bottom edge. */}
+    {pickups && createPortal(<StaffDialog title="Move the pickups too?" busy={busy} onClose={() => setPickups(null)}>
+      <p>{pickups.message}{target ? ` Moving them makes ${target} their pickup place.` : ''}</p>
+      <Button tone="staff" disabled={busy} onClick={() => void save(pickups.marketId, true)}>{busy ? 'Saving…' : 'Move pickups & switch'}</Button>
+      {pickups.error && <p role="alert">{pickups.error}</p>}
+    </StaffDialog>, document.body)}
+  </>
 }
 
 function rememberedMarketId(): string | null {

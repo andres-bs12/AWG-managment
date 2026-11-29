@@ -22,7 +22,7 @@ const {
   syncSharedDelivery,
   validMarketPickupHours,
 } = await server.ssrLoadModule('/src/lib/newSaleRules.ts')
-const { applySlot, buildDraftFromParams, makeCustom, makeCustomFromSlot, makeFinished, SALE_DRAFT_KEY, toCreateItems } = await server.ssrLoadModule('/src/pages/staff/saleDraft.ts')
+const { applySlot, buildDraftFromParams, makeCustom, makeCustomFromSlot, makeFinished, SALE_DRAFT_KEY, saleKeyFor, toCreateItems } = await server.ssrLoadModule('/src/pages/staff/saleDraft.ts')
 const { viennaClock } = await server.ssrLoadModule('/src/lib/viennaClock.ts')
 
 const rathaus = { id: 'mkt-rathaus', name: 'Rathausplatz', kind: 'market', totalCost: 2400, startDate: '2026-11-25', finishDate: '2026-12-06', stall: 12 }
@@ -177,4 +177,58 @@ test('Rule 6 & 7 & 10: finished defaults to now and Europe/Vienna midnight rolls
   )
   assert.equal(rolled.draft.items[0].delivery.pickupDate, '2026-11-29')
   assert.equal(rolled.draft.items[0].delivery.pickupHour, null)
+})
+
+test('a sale whose order already exists is never dropped or re-planned by a URL command', () => {
+  const store = new Map()
+  globalThis.sessionStorage = {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, val) => store.set(key, val),
+    removeItem: key => store.delete(key),
+  }
+  const item = makeCustom({ size: 'big', paintDate: '2026-11-28', paintStart: 13, paintEnd: 14, slotLocked: true })
+  const order = { id: 'ord-1', code: 'AWGFIRST1', formToken: 'frm-first', total: 50 }
+  const saved = { items: [item], differentPickups: false, phase: 'qr', order, idempotencyKey: 'key-1', idempotencySignature: 'sig-1' }
+  const commands = ['fresh=1', 'date=2026-11-29&start=15&end=16', `date=2026-11-29&start=15&end=16&placeItem=${item.id}`]
+  for (const command of commands) {
+    store.set(SALE_DRAFT_KEY, JSON.stringify(saved))
+    const draft = buildDraftFromParams(new URLSearchParams(command))
+    // Nav "New sale" and a calendar slot both leave the created order, its QR and its paint slot as they are.
+    assert.deepEqual(draft.order, order, command)
+    assert.equal(draft.phase, 'qr', command)
+    assert.deepEqual([draft.items.length, draft.items[0].paintDate, draft.items[0].paintStart, draft.items[0].paintEnd], [1, '2026-11-28', 13, 14], command)
+    assert.equal(draft.idempotencyKey, 'key-1', command)
+    assert.ok(store.has(SALE_DRAFT_KEY), command)
+  }
+
+  // Without an order the commands keep working: fresh empties the draft, a slot starts a new one, placeItem moves the ornament.
+  const unsaved = { ...saved, order: undefined, phase: 'delivery' }
+  store.set(SALE_DRAFT_KEY, JSON.stringify(unsaved))
+  const placed = buildDraftFromParams(new URLSearchParams(commands[2]))
+  assert.deepEqual([placed.items[0].paintDate, placed.items[0].paintStart, placed.items[0].paintEnd], ['2026-11-29', 15, 16])
+  store.set(SALE_DRAFT_KEY, JSON.stringify(unsaved))
+  assert.deepEqual(buildDraftFromParams(new URLSearchParams('fresh=1')), { items: [], differentPickups: false, phase: 'items' })
+  assert.equal(store.has(SALE_DRAFT_KEY), false)
+})
+
+test('the idempotency key belongs to one exact create request', () => {
+  let made = 0
+  const newKey = () => `new-${++made}`
+  const input = { soldOnMarketDayId: 'md-28', items: [{ kind: 'custom', size: 'big', color: 'red' }] }
+  // First attempt: the key the draft already carries is used and remembered with its request.
+  const first = saleKeyFor({ key: 'key-1', signature: null }, input, newKey)
+  assert.deepEqual([first.key, made], ['key-1', 0])
+  // Lost response, same sale: the retry replays safely with the same key.
+  assert.equal(saleKeyFor(first, structuredClone(input), newKey).key, 'key-1')
+  // Edited since (a second ornament, a discount, another stall): a replay would return the first order, so the key changes.
+  for (const edited of [
+    { ...input, items: [...input.items, { kind: 'custom', size: 'medium', color: 'red' }] },
+    { ...input, chargedTotal: 40 },
+    { ...input, soldOnMarketDayId: 'md-spittelberg-28' },
+  ]) {
+    const next = saleKeyFor(first, edited, newKey)
+    assert.notEqual(next.key, 'key-1')
+    assert.notEqual(next.signature, first.signature)
+  }
+  assert.equal(made, 3)
 })

@@ -1,5 +1,19 @@
 # Tareas AWG
 
+## Domingo 29 nov (lo primero)
+
+Contexto en [AGENTS.md → Domingo 29 nov](../AGENTS.md).
+
+- [x] **Desplegado 29 nov 11:48:** `5688d95` (PR #23: cambio de puesto de pintura con «Move pickups», salida de una venta ya creada, formulario cancelado, descuento en el formulario). Copia previa `~/backups/pre-deploy-20261129T1147.sql.gz`.
+- [ ] **Dueño · Mezclar el PR #23 en `main`** para que `main` vuelva a ser lo que está en producción (y el PR #22, que solo registra el despliegue del 27 nov).
+- [ ] **Dueño · Hoy en Agenda:** engranaje → «Gaby paints at» → Weihnachtsmarkt Kurpark Baden → «Move pickups & switch» (mueve las 4 recogidas de hoy que faltan por pintar).
+- [ ] **Dueño · Pedido duplicado del 28 nov:** AWGXJS36D (2 bolas, depósito 40 €) y AWGKP7WWK (1 bola, formulario y foto) son la misma compra. No cancelar el de la foto sin su orden. Cobrar y entregar sobre 36D; decidir después qué se hace con 7WWK.
+- [ ] **Dueño · AWGDHBDX2** (FRANCIS, 28 nov 19:59, sin pagar ni formulario): confirmar si es una venta abandonada.
+- [ ] **Sales por método de pago:** guardar cada cobro con su método (depósito en efectivo + resto con tarjeta hoy sale todo como tarjeta; una rebaja tras cobrar no registra la devolución). Hallazgo de Codex, 29 nov.
+- [ ] **Correo al bajar el precio de un pedido sin pagar:** hoy no sale ninguno; decidir con el dueño si quiere una confirmación actualizada.
+- [ ] **Factura tras dos cambios de precio**, **«Sold at» mueve recogidas pendientes de piezas terminadas** y **sesiones fuera del nuevo horario al cambiar de puesto**: hallazgos de Codex, 29 nov, sin arreglar.
+- [ ] **Cambiar la recogida de un pedido ya creado** (puesto, día y hora) desde su ficha: no existe; hoy solo se puede cancelando y rehaciendo, o moviendo todas las del día con «Move pickups».
+
 ## Traspaso 2026-11-27 (lo primero)
 
 Contexto y porqué en [AGENTS.md → Estado y siguientes tareas](../AGENTS.md#estado-y-siguientes-tareas).

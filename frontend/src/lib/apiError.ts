@@ -7,6 +7,7 @@ const messages: Record<string, [string, string]> = {
   NOT_FOUND: ['This item could not be found.', 'Dieser Eintrag wurde nicht gefunden.'],
   ORDER_NOT_FOUND: ['There is no order with this code. Check the letters and numbers.', 'Zu diesem Code gibt es keine Bestellung. Prüfe Buchstaben und Zahlen.'],
   FORM_EXPIRED: ['This link has expired. Write to us if you need anything.', 'Dieser Link ist abgelaufen. Schreib uns, wenn du etwas brauchst.'],
+  FORM_CANCELLED: ['This order was cancelled. If you are at the stall right now, please scan the new QR code.', 'Diese Bestellung wurde storniert. Wenn du gerade am Stand bist, scanne bitte den neuen QR-Code.'],
   FORM_LOCKED: ['Painting has started or the order was handed over. Changes are no longer possible.', 'Die Bemalung hat begonnen oder die Bestellung wurde übergeben. Änderungen sind nicht mehr möglich.'],
   POSTAL_INVALID: ['Enter a four-digit Austrian postcode.', 'Gib eine vierstellige österreichische Postleitzahl ein.'],
   POSTAL_OUTSIDE_VIENNA: ['Please enter a Vienna postal code (1010–1230).', 'Bitte gib eine Wiener Postleitzahl (1010–1230) ein.'],

@@ -4,14 +4,12 @@ import styles from './QrCode.module.css'
 
 export function QrCode({ value, size: requestedSize }: { value: string; size?: number }) {
   const [size] = useState(() => requestedSize ?? Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-staff-qr')))
-  const [src, setSrc] = useState('')
+  // The drawn code remembers its value: while a new value is being drawn, the previous order's code is never shown.
+  const [code, setCode] = useState<{ value: string; url: string } | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
-    if (!value) {
-      setSrc('')
-      return
-    }
+    if (!value) return
     let cancelled = false
     void QRCode.toDataURL(value, {
       width: Math.max(size, Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-staff-qr-render'))),
@@ -19,16 +17,17 @@ export function QrCode({ value, size: requestedSize }: { value: string; size?: n
       color: { dark: getComputedStyle(document.documentElement).getPropertyValue('--color-text').trim(), light: getComputedStyle(document.documentElement).getPropertyValue('--color-surface-raised').trim() },
     })
       .then((url) => {
-        if (!cancelled) setSrc(url)
+        if (!cancelled) setCode({ value, url })
       })
       .catch(() => {
-        if (!cancelled) setSrc('')
+        if (!cancelled) setCode(null)
       })
     return () => {
       cancelled = true
     }
   }, [value, size])
 
+  const src = value && code?.value === value ? code.url : ''
   if (!src) {
     return <div className={styles.placeholder} style={{ width: size, height: size }} aria-hidden />
   }

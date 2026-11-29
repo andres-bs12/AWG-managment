@@ -92,6 +92,12 @@ Payment and handover are separate server operations. If payment succeeds and han
 - `/staff/sales` provides Today / 7 days / All, payment/source/market filters, a Card | Cash totals strip for the range and filters, and a link to each order. The staff header handles interactive search. Sales still accepts `q` in the URL, and filter and page parameters survive the return from order detail. These fields use existing records and require no migration.
 
 
+### Painting market switch (2026-11-29)
+
+`PATCH /api/painting-days/{date}` with `paintingMarketId` answers 409 `PAINT_NOT_AT_THIS_MARKET` ("Changing where Gaby paints would leave N same-day pickup(s) at another market.") only for custom ornaments **still to paint** that day with a market pickup that same day at another stall; finished and handed-over ornaments never block. With `movePickups: true` those pickups are re-pointed to the new stall's market day: the pickup hour is kept, an hour before the stall opens becomes its opening hour, and an hour after it closes is refused with a plain 409 ("A pickup at HH:MM is after <market> closes. Change it first.") without changing anything. The mock mirrors this.
+
+`GET`/`POST /api/forms/{token}` of a cancelled order answer 404 `FORM_CANCELLED` (an expired link keeps `FORM_EXPIRED`). `CustomerFormView.discount` carries the stall discount already taken off `total`.
+
 ### Per-day painting hours (v1.1)
 
 `GET /api/painting-days?from=&to=` returns effective numeric `openHour` / `closeHour` with the existing date/open/maxPaintings/booked fields. Staff PATCH accepts both optional hour values together, in quarter-hour steps from 00:00 through 23:45, end after start. Omitting both preserves any override. V11 stores nullable overrides; unset dates inherit the preferred market/home painting window. These values never modify market pickup times. Existing bookings remain when the owner narrows a window or capacity. Automatic suggestions, manual sales and moves use the painting hours; manual bookings retain the existing ability to exceed the daily count/closed suggestion limit. Agenda derives its board extent from the effective window plus all existing slots.

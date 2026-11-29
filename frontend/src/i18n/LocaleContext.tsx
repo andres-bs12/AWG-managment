@@ -51,9 +51,11 @@ const messages: Record<Locale, Dictionary> = {
     formLoadTitle: "Could not load your form",
     formLoadError: "Please try opening your form again.",
     formExpiredTitle: "This link has expired",
+    formCancelledTitle: "Order cancelled",
     formInvalidTitle: "This link is not valid",
     formLockedTitle: "Details can no longer be changed",
     formState_expired: "This link has expired. Write to us if you need anything.",
+    formState_cancelled: "This order was cancelled. If you are at the stall right now, please scan the new QR code.",
     formState_invalid: "Check the full link from your order or scan the QR code again.",
     formState_locked: "I have started painting, or your order has already been handed over. You can follow it in Track.",
 
@@ -299,9 +301,11 @@ const messages: Record<Locale, Dictionary> = {
     formLoadTitle: "Formular konnte nicht geladen werden",
     formLoadError: "Bitte versuche erneut, dein Formular zu öffnen.",
     formExpiredTitle: "Dieser Link ist abgelaufen",
+    formCancelledTitle: "Bestellung storniert",
     formInvalidTitle: "Dieser Link ist nicht gültig",
     formLockedTitle: "Angaben können nicht mehr geändert werden",
     formState_expired: "Dieser Link ist abgelaufen. Schreib uns, wenn du etwas brauchst.",
+    formState_cancelled: "Diese Bestellung wurde storniert. Wenn du gerade am Stand bist, scanne bitte den neuen QR-Code.",
     formState_invalid: "Prüfe den vollständigen Link deiner Bestellung oder scanne den QR-Code erneut.",
     formState_locked: "Ich bin schon beim Malen oder deine Bestellung wurde übergeben. Du kannst alles in Track verfolgen.",
 
