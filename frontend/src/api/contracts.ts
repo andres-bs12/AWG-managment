@@ -105,6 +105,11 @@ export type OrderService = {
   /** `trackingNumber`: Post parcel number stored on the order when present (blank clears it). */
   /** `collectMethod`: record the rest as paid in the same step, so the customer gets one e-mail. */
   setHandedOver: (orderId: string, handedOver: boolean, itemIds?: string[], trackingNumber?: string | null, collectMethod?: PaymentMethod) => Promise<void>
+  /**
+   * Change one ornament's handoff. A market pickup takes `marketDayId` and `pickupHour`; a Post ornament takes
+   * `postDate`, which moves the order's whole parcel. The paint session stays where it is.
+   */
+  changeItemHandoff: (orderId: string, itemId: string, input: { marketDayId?: string; pickupHour?: number; postDate?: string }) => Promise<void>
   /** Move a past stall sale to the market it happened at (a stall market open on the sale's day). */
   setSaleMarket: (orderId: string, marketDayId: string) => Promise<Order>
 }

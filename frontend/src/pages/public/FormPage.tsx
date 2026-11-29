@@ -110,7 +110,7 @@ function CustomerForm({ token }: { token: string }) {
       if (details) details.open = true
       field?.focus(); focusRequest.current = null
     }
-  }, [loading, terminal, step, errors, serverField, view])
+  }, [loading, terminal, step, errors, serverField, view, issue])
 
   useEffect(() => {
     const title = loading ? t('formTitle') : terminal ? t(terminalTitle[terminal]) : step === 'review' ? t('formReviewStep') : t((view?.items ?? (view ? [view.item] : [])).length > 1 ? 'formTitleMany' : 'formTitle')
@@ -213,7 +213,9 @@ function CustomerForm({ token }: { token: string }) {
       const itemIds: Record<string, string> = { petName: 'back', backName: 'back', note: 'note', photos: 'photos' }
       const contactIds: Record<string, string> = { customerName: 'form-name', phone: 'form-phone', email: 'form-email', address: 'form-line1', 'address.line1': 'form-line1', 'address.line2': 'form-line2', 'address.postalCode': 'form-postal', 'address.city': 'form-city' }
       const id = item && itemIds[name] ? `${itemIds[name]}-${item.orderItemId}` : contactIds[field]
-      if (id) { focusRequest.current = id; setErrors({}); setServerField({ id, issue: error }); setStep('details') } else setIssue(error)
+      if (id) { focusRequest.current = id; setErrors({}); setServerField({ id, issue: error }); setStep('details') }
+      // A failed send must be seen: the message takes the focus, which also scrolls it into view on a phone.
+      else { focusRequest.current = 'form-issue'; setIssue(error) }
     } finally { sendingRef.current = false; setSending(false) }
   }
 
@@ -230,7 +232,7 @@ function CustomerForm({ token }: { token: string }) {
     <PageHeader title={t(ornamentCount > 1 ? 'formTitleMany' : 'formTitle')}><p>{t('formLead')}</p></PageHeader>
     <ProgressSteps labels={stepLabels} current={step === 'details' ? 0 : 1} label={t('progress', { n: step === 'details' ? 1 : 2, total: 2 })} compact />
     {storageError && <p className={styles.muted} role="status">{t('shopStorageError')}</p>}
-    {issue != null && <p className={styles.error} role="alert">{apiError(issue, locale, t('formSaveError')).text}</p>}
+    {issue != null && <p id="form-issue" tabIndex={-1} className={styles.error} role="alert">{apiError(issue, locale, t('formSaveError')).text}</p>}
     <section className={styles.step} aria-labelledby="form-heading">
       <header className={styles.stepHeader}>
         <h2 ref={heading} id="form-heading" tabIndex={-1}>{step === 'details' ? stepLabels[0] : stepLabels[1]}</h2>

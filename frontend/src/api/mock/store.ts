@@ -31,6 +31,7 @@ import type {
 import { itemCost } from '../../lib/money'
 import { DEFAULT_BACK_NAME_MAX, paintedNameValid } from '../../lib/paintedName'
 import {
+  arrivalFor,
   AUSTRIAN_POSTAL_REGEX,
   isCollectionOn,
   isWorkingDay,
@@ -1127,16 +1128,15 @@ export function moveBlock(blockId: string, date: string, startHour: number) {
   if (item.delivery.kind === 'vienna' && day.date >= deliveryDay.date) {
     throw new Error('Vienna orders must be painted before the handoff day')
   }
-  if (item.delivery.kind === 'post' && day.date >= deliveryDay.date) {
-    throw new Error('Post orders must be painted before the collection day')
-  }
+  // Placed by hand: a Post ornament may be painted on the day its parcel leaves, and a pickup session may
+  // run right up to the pickup hour. The automatic plan keeps a day and the handling time.
   if (
     item.delivery.kind === 'market' &&
     day.date === deliveryDay.date &&
     item.delivery.pickupHour != null &&
-    end + 0.25 > item.delivery.pickupHour + 0.001
+    end > item.delivery.pickupHour + 0.001
   ) {
-    throw new Error(`This session must finish before pickup at ${formatHour(item.delivery.pickupHour)}`)
+    throw new Error(`This session must finish by pickup at ${formatHour(item.delivery.pickupHour)}`)
   }
   if (!state.marketDays.some(row => row.id === day.id)) state.marketDays.push(day)
   block.marketDayId = day.id
@@ -1585,6 +1585,60 @@ export function setOrderPrice(orderId: string, chargedTotal: number) {
   }
   emit()
   return order
+}
+
+/** Staff change one ornament's handoff (mirrors `OrderService.changeItemHandoff`). The paint session is not touched. */
+export function changeItemHandoff(orderId: string, itemId: string, input: { marketDayId?: string; pickupHour?: number; postDate?: string }) {
+  const order = requireOrder(orderId)
+  if (order.status === 'CANCELLED') throw new Error('This order is cancelled.')
+  if (order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || order.paymentReview) {
+    throw Object.assign(new Error('This web order is waiting for its online payment.'), { status: 409, code: 'PAYMENT_PENDING' })
+  }
+  const item = state.items.find(row => row.id === itemId && row.orderId === orderId)
+  if (!item) throw Object.assign(new Error('Item not found'), { status: 404 })
+  if (item.handedOver || order.handedOver) throw Object.assign(new Error('This ornament is already handed over.'), { status: 409, code: 'ALREADY_HANDED_OVER' })
+  const today = todayDay().date
+  const paintedLater = (subject: string, block: TimeBlock, date: string, handoff: string) => Object.assign(
+    new Error(`${subject} painted on ${formatDateLabel(date)} until ${formatHour(block.endHour)}. Move its paint session first, or choose a later ${handoff}.`),
+    { status: 409, code: 'PAINT_AFTER_HANDOFF' })
+  const openBlock = (row: OrderItem) => row.kind === 'custom' && row.productionStatus !== 'finished'
+    ? state.blocks.find(block => block.orderItemId === row.id) : undefined
+  if (item.delivery.kind === 'market') {
+    const day = state.marketDays.find(row => row.id === input.marketDayId)
+    const market = day ? state.markets.find(row => row.id === day.marketId) : undefined
+    if (!day || market?.kind !== 'market') throw invalidField(input.marketDayId ? 'Choose a market day for the pickup.' : 'Choose a pickup day.', 'marketDayId')
+    if (day.date < today) throw invalidField('That pickup day has already passed.', 'marketDayId')
+    const hour = input.pickupHour
+    if (item.kind === 'custom' && hour == null) throw invalidField('Choose a pickup hour.', 'pickupHour')
+    if (hour != null) {
+      if (hour < day.openHour || hour >= day.closeHour) throw invalidField('Pickup hour is outside market hours.', 'pickupHour')
+      if (day.date === today && hour < DEMO_NOW_HOUR) throw invalidField('That pickup hour has already passed.', 'pickupHour')
+    }
+    const block = openBlock(item)
+    const paintDate = block ? marketDayDate(block.marketDayId) : null
+    if (block && paintDate) {
+      if (paintDate > day.date || (paintDate === day.date && hour != null && block.endHour > hour + 0.001)) throw paintedLater('This ornament is', block, paintDate, 'pickup')
+      // A new same-day promise still needs Gaby at that stall; changing only the hour of an agreed pickup does not.
+      if (pickupDayForItem(item)?.id !== day.id) assertPaintingLocation(paintDate, day)
+    }
+    item.delivery = { ...item.delivery, marketId: day.marketId, marketDayId: day.id, pickupHour: hour ?? null, deliveryDate: day.date }
+  } else if (item.delivery.kind === 'post') {
+    const date = input.postDate
+    if (!date) throw invalidField('Choose a Post day.', 'postDate')
+    if (date < today) throw invalidField('That day has already passed.', 'postDate')
+    if (!isCollectionOn(date, postConfig())) throw invalidField('The Post does not collect on that day.', 'postDate')
+    const parcel = state.items.filter(row => row.orderId === orderId && row.delivery.kind === 'post' && !row.handedOver)
+    for (const row of parcel) {
+      const block = openBlock(row)
+      const paintDate = block ? marketDayDate(block.marketDayId) : null
+      if (block && paintDate && paintDate > date) throw paintedLater('An ornament of this parcel is', block, paintDate, 'Post day')
+    }
+    const window = arrivalFor(date, postConfig())
+    for (const row of parcel) row.delivery = { ...row.delivery, deliveryDate: date, arrivalFrom: window.arrivalFrom, arrivalTo: window.arrivalTo }
+  } else {
+    throw Object.assign(new Error('Vienna deliveries cannot be changed here.'), { status: 409, code: 'HANDOFF_FIXED' })
+  }
+  emit()
 }
 
 export function setSaleMarket(orderId: string, marketDayId: string) {

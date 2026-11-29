@@ -36,6 +36,8 @@ type DragPreview = { start: number; end: number; problem: string | null }
 
 type MoveProposal = {
   slot: AgendaSlot
+  /** Day the session moves to; the day on screen unless staff pick another one. */
+  date: string
   startHour: number
   endHour: number
 }
@@ -360,8 +362,9 @@ export function AgendaPage() {
     if (!item) return null
     const { delivery } = item
     const handoffDate = marketDays.find(row => row.id === delivery.marketDayId)?.date ?? delivery.deliveryDate
+    // Placed by hand, a Post ornament may be painted on the day its parcel leaves and a pickup session may end at the pickup hour.
     if (!handoffDate || date > handoffDate ||
-      ((delivery.kind === 'vienna' || delivery.kind === 'post') && date === handoffDate) ||
+      (delivery.kind === 'vienna' && date === handoffDate) ||
       (date === handoffDate && delivery.pickupHour != null && end > delivery.pickupHour)) {
       return `This session must stay before ${handoffLabel(item, marketDays)}.`
     }
@@ -423,7 +426,7 @@ export function AgendaPage() {
   function openMoveDialog(slot: AgendaSlot) {
     if (gabyAway || placeItem || !canMove(slot)) return
     setMoveError('')
-    setMoveProposal({ slot, startHour: slot.block.startHour, endHour: slot.block.endHour })
+    setMoveProposal({ slot, date, startHour: slot.block.startHour, endHour: slot.block.endHour })
   }
 
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
@@ -478,7 +481,7 @@ export function AgendaPage() {
       setNewProposal({ start, end })
     } else {
       const slot = boardSlots.find(row => row.block.id === active.blockId)
-      if (slot) setMoveProposal({ slot, startHour: start, endHour: end })
+      if (slot) setMoveProposal({ slot, date, startHour: start, endHour: end })
     }
   }
 
@@ -564,11 +567,13 @@ export function AgendaPage() {
 
   async function confirmMove() {
     if (!moveProposal) return
-    if (moveProposal.startHour === moveProposal.slot.block.startHour) {
+    const otherDay = moveProposal.date !== day.marketDay.date
+    if (!otherDay && moveProposal.startHour === moveProposal.slot.block.startHour) {
       setMoveError('Choose a different start time.')
       return
     }
-    const problem = timeProblem(moveProposal.startHour, moveProposal.endHour, moveProposal.slot)
+    // Another day's hours and sessions are not on screen: the server checks them and its answer shows here.
+    const problem = otherDay ? null : timeProblem(moveProposal.startHour, moveProposal.endHour, moveProposal.slot)
     if (problem || !Number.isInteger(moveProposal.startHour * 4)) {
       setMoveError(problem ?? 'Choose times in 15-minute steps.')
       return
@@ -576,8 +581,10 @@ export function AgendaPage() {
     setMoving(true)
     setMoveError('')
     try {
-      await api.agenda.moveBlock(moveProposal.slot.block.id, day.marketDay.date, moveProposal.startHour)
-      setSelectedBlockId(moveProposal.slot.block.id)
+      await api.agenda.moveBlock(moveProposal.slot.block.id, moveProposal.date, moveProposal.startHour)
+      const movedId = moveProposal.slot.block.id
+      if (otherDay) setAgendaDate(moveProposal.date)
+      setSelectedBlockId(movedId)
       setMoveProposal(null)
       setRetry(value => value + 1)
     } catch (err) {
@@ -591,6 +598,11 @@ export function AgendaPage() {
   if (!day) return <p role="status">{date ? 'No days scheduled.' : 'Loading agenda…'}</p>
 
   const height = (boardEnd - boardStart) * HOUR_H
+  // Days a session may move to: from today up to its handoff day.
+  const moveItem = moveProposal?.slot.item
+  const moveHandoff = moveItem ? marketDays.find(row => row.id === moveItem.delivery.marketDayId)?.date ?? moveItem.delivery.deliveryDate : undefined
+  const moveDays = moveProposal ? days.map(row => row.marketDay.date).filter(option => option === moveProposal.date
+    || (option >= currentDay && (!moveHandoff || (moveItem?.delivery.kind === 'vienna' ? option < moveHandoff : option <= moveHandoff)))) : []
   const shownPreview = preview ?? (newProposal ? { ...newProposal, problem: null } : null)
   const proposalMinutes = newProposal ? Math.round((newProposal.end - newProposal.start) * 60) : 0
   const deliveries = (day.deliveries ?? []).filter(row => !isHandedOverAtSale(row))
@@ -683,6 +695,11 @@ export function AgendaPage() {
             </p>
             {moveProposal.slot.item && <small><StaffText>{handoffLabel(moveProposal.slot.item, marketDays)}</StaffText></small>}
           </div>
+          {moveDays.length > 1 && <Field label="Day" htmlFor="move-day">
+            <select id="move-day" value={moveProposal.date} onChange={event => { setMoveError(''); setMoveProposal({ ...moveProposal, date: event.target.value }) }}>
+              {moveDays.map(option => <option key={option} value={option}>{formatDateLabel(option)}</option>)}
+            </select>
+          </Field>}
           <Field label="New start time" htmlFor="move-start">
             <input
               id="move-start"

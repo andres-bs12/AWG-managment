@@ -75,6 +75,18 @@ public class OrderController {
         return ResponseEntity.noContent().build();
     }
 
+    /**
+     * Change one ornament's handoff: a market pickup takes {@code marketDayId} and {@code pickupHour}; a Post
+     * ornament takes {@code postDate}, which moves the whole parcel of the order.
+     */
+    @PatchMapping("/{id}/items/{itemId}/handoff")
+    public ResponseEntity<Void> setItemHandoff(@PathVariable UUID id, @PathVariable UUID itemId, @RequestBody ItemHandoffRequest body) {
+        orderService.changeItemHandoff(id, itemId, body.marketDayId(), body.pickupHour(), body.postDate());
+        return ResponseEntity.noContent().build();
+    }
+
+    public record ItemHandoffRequest(UUID marketDayId, Double pickupHour, java.time.LocalDate postDate) {}
+
     @RequestMapping(path = "/{id}/handed-over", method = {RequestMethod.PATCH, RequestMethod.PUT})
     public ResponseEntity<Void> setHandedOver(@PathVariable UUID id, @Valid @RequestBody HandedOverRequest body) {
         orderService.setHandedOver(id, body.handedOver(), body.itemIds(), body.trackingNumber(), body.collectMethod());

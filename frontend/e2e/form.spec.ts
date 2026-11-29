@@ -354,6 +354,45 @@ test('server field rejection returns to the exact control; expiry during submit 
   await axe(page); await noOverflow(page)
 })
 
+test('a send that fails says so in view: the message takes the focus and the answers stay', async ({ page }) => {
+  await openForm(page); await fillForm(page); await next(page).click()
+  await expect(page.locator('#form-heading')).toHaveText('Prüfen & absenden')
+  await page.route('**/api/forms/*', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Unexpected error' }) }))
+  await page.evaluate(async () => {
+    const clientPath = '/src/api/client.ts', httpPath = '/src/api/http/services.ts'
+    const { api } = await import(clientPath); const { httpApi } = await import(httpPath)
+    api.forms.submitForm = httpApi.forms.submitForm
+  })
+  await next(page).click()
+  const problem = page.locator('#form-issue')
+  await expect(problem).toHaveText('Deine Angaben konnten nicht gespeichert werden. Bitte versuche es erneut.')
+  await expect(problem).toBeFocused()
+  await expect(problem).toBeInViewport({ ratio: 1 })
+  // Still on the review with everything the customer entered, ready to send again.
+  await expect(page.locator('#form-heading')).toHaveText('Prüfen & absenden')
+  await expect(next(page)).toBeEnabled()
+  await axe(page); await noOverflow(page)
+})
+
+test('a camera-sized photo is sent as a small plain JPEG', async ({ page }) => {
+  await openForm(page)
+  const sent = await page.evaluate(async () => {
+    const httpPath = '/src/api/http/services.ts'
+    const { httpApi } = await import(httpPath)
+    const canvas = document.createElement('canvas')
+    canvas.width = 4000; canvas.height = 3000
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#a33'; context.fillRect(0, 0, 4000, 3000)
+    context.fillStyle = '#3a3'; context.fillRect(500, 500, 3000, 2000)
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(file => resolve(file!), 'image/png'))
+    const photo = await httpApi.uploads.toPhoto(new File([blob], 'IMG_0042.png', { type: 'image/png' }))
+    const image = new Image()
+    await new Promise(resolve => { image.onload = resolve; image.src = photo.dataUrl })
+    return { name: photo.name, type: photo.dataUrl.slice(0, 23), width: image.naturalWidth, height: image.naturalHeight }
+  })
+  expect(sent).toEqual({ name: 'IMG_0042.jpg', type: 'data:image/jpeg;base64,', width: 2400, height: 1800 })
+})
+
 test('review cards are compact: one Ändern per card, colour and finish on one line', async ({ page }) => {
   await openForm(page); await fillForm(page)
   await next(page).click()

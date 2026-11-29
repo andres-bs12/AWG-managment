@@ -96,6 +96,14 @@ Payment and handover are separate server operations. If payment succeeds and han
 
 `PATCH /api/painting-days/{date}` with `paintingMarketId` never depends on pickups already agreed (owner, 2026-11-29): it always switches and leaves every pickup at its market, because the ornament is carried there. Moving a session within its own day (`PATCH /api/agenda/blocks/{id}`, Make room, a planned move in a sale) is not checked against the painting market either; landing a session on the pickup day at another stall still answers 409 `PAINT_NOT_AT_THIS_MARKET`. Only on request, `movePickups: true` re-points the same-day pickups **still to paint** to the new stall's market day: the pickup hour is kept, an hour before the stall opens becomes its opening hour, and an hour after it closes is refused with a plain 409 ("A pickup at HH:MM is after <market> closes. Change it first.") without changing anything. The staff UI does not send it (the MCP tool `set_painting_market` can); the mock always leaves pickups in place.
 
+### Handoff change and hand-placed sessions (2026-11-29)
+
+`PATCH /api/orders/{id}/items/{itemId}/handoff` (staff) changes one ornament's handoff and answers 204. A market pickup takes `{ marketDayId, pickupHour }` (a stall market day from today on; the hour inside its opening hours and not passed; `pickupHour` is required for a custom ornament). A Post ornament takes `{ postDate }`: it must be an open Post collection day from today on, and every Post ornament of the order that is not handed over moves with it, with the arrival window recalculated. The paint session is never moved: when a session of an ornament still to paint would end after the new handoff the answer is 409 `PAINT_AFTER_HANDOFF`; a new same-day pickup at a stall where Gaby does not paint is 409 `PAINT_NOT_AT_THIS_MARKET` (changing only the hour of an agreed pickup is not). Handed over: 409 `ALREADY_HANDED_OVER`; unconfirmed web checkout: 409 `PAYMENT_PENDING`; legacy Vienna delivery: 409 `HANDOFF_FIXED`. No e-mail is sent. The mock mirrors this.
+
+`PATCH /api/agenda/blocks/{id}` (a session placed by hand) may end exactly at the pickup hour and may put a Post ornament on its collection day. `POST /api/orders` and the automatic planners keep the 15-minute handling time and paint Post ornaments at least a day before collection.
+
+Photos: the server accepts a JPEG whose decoder only warns about padding before a marker (phone cameras); any other decoder warning or error is still `PHOTO_INVALID`. The HTTP client uploads a redrawn JPEG of at most 2400 px when the browser can draw the photo.
+
 `GET`/`POST /api/forms/{token}` of a cancelled order answer 404 `FORM_CANCELLED` (an expired link keeps `FORM_EXPIRED`). `CustomerFormView.discount` carries the stall discount already taken off `total`.
 
 ### Per-day painting hours (v1.1)

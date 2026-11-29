@@ -527,15 +527,18 @@ public class AgendaService {
         if (paintDate.isAfter(handoff)) {
             throw new BadRequestException(moving ? "Painting must stay before pickup" : "Choose a paint time before pickup, within working hours.");
         }
-        if (kind != DeliveryKind.MARKET && paintDate.equals(handoff)) {
+        // Gaby may paint a Post ornament on the day the parcel leaves; the automatic plan still finishes a day earlier.
+        if (kind != DeliveryKind.MARKET && paintDate.equals(handoff) && !(moving && kind == DeliveryKind.POST)) {
             throw new BadRequestException(kind == DeliveryKind.POST
                     ? "Post orders must be painted before collection day"
                     : "Vienna orders must be painted before the handoff day");
         }
+        // A session placed by hand may run right up to the pickup hour; the automatic plan keeps the handling buffer.
+        double handling = moving ? 0 : PAINT_HANDLING_HOURS;
         if (kind == DeliveryKind.MARKET && paintDate.equals(handoff) && pickupHour != null
-                && paintEnd + PAINT_HANDLING_HOURS > pickupHour + Hours.EPS) {
+                && paintEnd + handling > pickupHour + Hours.EPS) {
             throw new BadRequestException(moving
-                    ? "This session must finish before pickup at " + Hours.format(pickupHour)
+                    ? "This session must finish by pickup at " + Hours.format(pickupHour)
                     : "Choose a paint time before pickup, within working hours.");
         }
     }

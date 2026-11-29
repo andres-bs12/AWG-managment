@@ -34,6 +34,7 @@ import {
   mockMe,
   moveBlock,
   setItemStatus,
+  changeItemHandoff,
   setHandedOver,
   setPaymentState,
   setOrderPrice,
@@ -177,6 +178,7 @@ export const mockApi: Api = {
         setItemStatus(orderId, itemId, status)
       }),
     setSaleMarket: (orderId, marketDayId) => later(() => setSaleMarket(orderId, marketDayId)),
+    changeItemHandoff: (orderId, itemId, input) => later(() => { changeItemHandoff(orderId, itemId, input) }),
     setHandedOver: (orderId, handedOver, itemIds, trackingNumber, collectMethod) =>
       later(() => {
         // Hand-over validates first, so a refused hand-over leaves the payment untouched.

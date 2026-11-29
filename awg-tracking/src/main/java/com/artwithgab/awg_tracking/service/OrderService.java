@@ -555,6 +555,91 @@ public class OrderService {
         }
     }
 
+    /**
+     * Staff re-arrange one ornament's handoff: another market day and hour for a pickup, or another Post day for
+     * the order's parcel (its Post ornaments travel together). The paint session is not touched, so it must
+     * already fit the new handoff. No e-mail is sent: Track shows the new day.
+     */
+    @Transactional
+    public void changeItemHandoff(UUID orderId, UUID itemId, UUID marketDayId, Double pickupHour, LocalDate postDate) {
+        calendarService.lockSchedule();
+        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        requireActive(order);
+        if (order.isUnconfirmedWeb()) {
+            throw new ConflictException("This web order is waiting for its online payment.").code("PAYMENT_PENDING");
+        }
+        OrderItem item = order.getOrderItems().stream().filter(i -> i.getId().equals(itemId)).findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Item not found"));
+        if (item.isHandedOver()) throw new ConflictException("This ornament is already handed over.").code("ALREADY_HANDED_OVER");
+        AgendaService.Snapshot s = agendaService.snapshot();
+        CalendarIndex index = s.index();
+        switch (item.getDeliveryKind()) {
+            case MARKET -> {
+                if (marketDayId == null) throw new BadRequestException("Choose a pickup day.").code("VALIDATION").field("marketDayId");
+                MarketDay day = index.byId(marketDayId).filter(d -> d.getMarket().getKind() == MarketKind.MARKET)
+                        .orElseThrow(() -> new BadRequestException("Choose a market day for the pickup.").code("VALIDATION").field("marketDayId"));
+                if (day.getDate().isBefore(index.today())) {
+                    throw new BadRequestException("That pickup day has already passed.").code("VALIDATION").field("marketDayId");
+                }
+                boolean custom = item.getItemKind() == ItemKind.CUSTOM;
+                if (custom && pickupHour == null) throw new BadRequestException("Choose a pickup hour.").code("VALIDATION").field("pickupHour");
+                Double hour = pickupHour == null ? null : Hours.snap(pickupHour);
+                if (hour != null) {
+                    if (hour < Hours.of(day.getOpenTime()) - Hours.EPS || hour >= Hours.of(day.getCloseTime())) {
+                        throw new BadRequestException("Pickup hour is outside market hours.").code("VALIDATION").field("pickupHour");
+                    }
+                    if (index.isToday(day) && hour < index.nowHour() - Hours.EPS) {
+                        throw new BadRequestException("That pickup hour has already passed.").code("VALIDATION").field("pickupHour");
+                    }
+                }
+                if (custom && item.getProductionStatus() != ProductionStatus.FINISHED && item.getPaintStart() != null) {
+                    LocalDate paintDate = item.getPaintStart().toLocalDate();
+                    double paintEnd = Hours.of(item.getPaintEnd().toLocalTime());
+                    if (paintDate.isAfter(day.getDate()) || (paintDate.equals(day.getDate()) && hour != null && paintEnd > hour + Hours.EPS)) {
+                        throw new ConflictException(paintedLaterMessage("This ornament is", paintDate, paintEnd, "pickup")).code("PAINT_AFTER_HANDOFF");
+                    }
+                    // A new same-day promise still needs Gaby at that stall; changing only the hour of an agreed pickup does not.
+                    boolean sameDay = index.pickupDay(item).map(current -> current.getId().equals(day.getId())).orElse(false);
+                    if (!sameDay) s.assertPaintingLocation(paintDate, day);
+                }
+                item.setHandoffDate(day.getDate());
+                item.setHandoffDay(day);
+                item.setPickUpTime(hour == null ? null : Hours.toTime(hour));
+            }
+            case POST -> {
+                if (postDate == null) throw new BadRequestException("Choose a Post day.").code("VALIDATION").field("postDate");
+                if (postDate.isBefore(index.today())) {
+                    throw new BadRequestException("That day has already passed.").code("VALIDATION").field("postDate");
+                }
+                PostShipping calendar = shippingService.calendar(pricingService.current());
+                if (!calendar.isCollectionOn(postDate)) {
+                    throw new BadRequestException("The Post does not collect on that day.").code("VALIDATION").field("postDate");
+                }
+                List<OrderItem> parcel = order.getOrderItems().stream()
+                        .filter(i -> i.getDeliveryKind() == DeliveryKind.POST && !i.isHandedOver()).toList();
+                for (OrderItem each : parcel) {
+                    if (each.getItemKind() == ItemKind.CUSTOM && each.getProductionStatus() != ProductionStatus.FINISHED
+                            && each.getPaintStart() != null && each.getPaintStart().toLocalDate().isAfter(postDate)) {
+                        throw new ConflictException(paintedLaterMessage("An ornament of this parcel is", each.getPaintStart().toLocalDate(),
+                                Hours.of(each.getPaintEnd().toLocalTime()), "Post day")).code("PAINT_AFTER_HANDOFF");
+                    }
+                }
+                PostShipping.Window window = calendar.arrivalFor(postDate);
+                for (OrderItem each : parcel) {
+                    each.setHandoffDate(postDate);
+                    each.setArrivalFrom(window.arrivalFrom());
+                    each.setArrivalTo(window.arrivalTo());
+                }
+            }
+            case DELIVERY -> throw new ConflictException("Vienna deliveries cannot be changed here.").code("HANDOFF_FIXED");
+        }
+    }
+
+    private static String paintedLaterMessage(String subject, LocalDate paintDate, double paintEnd, String handoff) {
+        return subject + " painted on " + com.artwithgab.awg_tracking.support.CalendarRules.label(paintDate) + " until " + Hours.format(paintEnd)
+                + ". Move its paint session first, or choose a later " + handoff + ".";
+    }
+
     private void shortenFinishedSession(OrderItem item) {
         LocalDateTime start = item.getPaintStart();
         LocalDateTime end = item.getPaintEnd();
