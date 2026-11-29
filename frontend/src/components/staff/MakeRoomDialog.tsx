@@ -20,6 +20,10 @@ type Props = {
   todayDate: string
   note?: string
   onClose: () => void
+  /** Present while the move is only proposed: nothing has changed yet and this button makes it. */
+  onConfirm?: () => void
+  busy?: boolean
+  error?: string
 }
 
 function shortDayTime(span: HourSpan): string {
@@ -31,10 +35,10 @@ function yourSlotText(slot: HourSpan, todayDate: string): string {
   return `Your slot: ${day} ${formatHour(slot.startHour)}–${formatHour(slot.endHour)}`
 }
 
-export function MakeRoomDialog({ moved, yourSlot, todayDate, note, onClose }: Props) {
-  const title = yourSlot ? 'Room made' : 'Session moved'
+export function MakeRoomDialog({ moved, yourSlot, todayDate, note, onClose, onConfirm, busy = false, error }: Props) {
+  const title = onConfirm ? (moved.length === 1 ? 'Move this session?' : 'Move these sessions?') : yourSlot ? 'Room made' : 'Session moved'
   return (
-    <StaffDialog title={title} onClose={onClose}>
+    <StaffDialog title={title} busy={busy} onClose={onClose}>
       {moved.length > 0 ? (
         <ul className={styles.list} aria-label="Moved paint sessions">
           {moved.map((row) => (
@@ -78,9 +82,16 @@ export function MakeRoomDialog({ moved, yourSlot, todayDate, note, onClose }: Pr
       )}
       {yourSlot ? <p className={styles.yourSlot}>{yourSlotText(yourSlot, todayDate)}</p> : null}
       {note ? <p className={styles.note}>{note}</p> : null}
-      <Button tone="staff" size="lg" fullWidth onClick={onClose}>
-        OK
-      </Button>
+      {error ? <p role="alert">{error}</p> : null}
+      {onConfirm ? (
+        <Button tone="staff" size="lg" fullWidth disabled={busy} onClick={onConfirm}>
+          {busy ? 'Moving…' : moved.length === 1 ? 'Move session' : 'Move sessions'}
+        </Button>
+      ) : (
+        <Button tone="staff" size="lg" fullWidth onClick={onClose}>
+          OK
+        </Button>
+      )}
     </StaffDialog>
   )
 }

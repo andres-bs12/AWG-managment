@@ -461,8 +461,9 @@ public class AgendaService {
         item.setPaintEnd(date.atTime(Hours.toTime(end)));
     }
 
+    /** Moves one session to the next free time that keeps its handoff; a preview only answers where it would go. */
     @Transactional
-    public MakeRoomResultDto makeRoom(UUID itemId) {
+    public MakeRoomResultDto makeRoom(UUID itemId, boolean preview) {
         calendarService.lockSchedule();
         Snapshot s = snapshot();
         OrderItem item = s.items().stream().filter(i -> i.getId().equals(itemId)).findFirst()
@@ -474,7 +475,7 @@ public class AgendaService {
         MakeRoomResultDto.Move move = new MakeRoomPlanner(s).moveOne(item)
                 .orElseThrow(() -> new ConflictException("No free painting slot keeps the promised handoff.")
                         .code("NO_SLOT_KEEPS_PROMISE"));
-        applyMove(s, item, move.to());
+        if (!preview) applyMove(s, item, move.to());
         return new MakeRoomResultDto(null, List.of(move));
     }
 

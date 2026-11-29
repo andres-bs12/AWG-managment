@@ -1183,7 +1183,7 @@ function blockSpan(block: TimeBlock) {
 }
 
 /** Mock of `POST /api/agenda/blocks/{itemId}/make-room`. */
-export function makeRoomForBlock(itemId: string): MakeRoomResult {
+export function makeRoomForBlock(itemId: string, preview = false): MakeRoomResult {
   const block = state.blocks.find(row => row.orderItemId === itemId)
   const item = block ? movableSession(block) : null
   if (!block || !item) throw makeRoomError('SESSION_NOT_MOVABLE', 'This session cannot be moved: it is handed over the day it is painted.')
@@ -1194,8 +1194,7 @@ export function makeRoomForBlock(itemId: string): MakeRoomResult {
     const after = date === from.date ? minuteFloor(date, from.endHour) : minuteFloor(date)
     const result = findFreeSlot(date, duration, after || undefined, undefined, [], block.id)
     if (result.ok && result.slot) {
-      placeBlock(block, date, result.slot.startHour, result.slot.endHour)
-      emit()
+      if (!preview) { placeBlock(block, date, result.slot.startHour, result.slot.endHour); emit() }
       const order = state.orders.find(row => row.id === item.orderId)
       return { moved: [{ itemId, orderCode: order?.code ?? '', from, to: { date, startHour: result.slot.startHour, endHour: result.slot.endHour } }] }
     }
@@ -1203,8 +1202,7 @@ export function makeRoomForBlock(itemId: string): MakeRoomResult {
   if (targets.includes(from.date)) {
     const earlier = findFreeSlot(from.date, duration, minuteFloor(from.date) || undefined, undefined, [], block.id, from.startHour)
     if (earlier.ok && earlier.slot) {
-      placeBlock(block, from.date, earlier.slot.startHour, earlier.slot.endHour)
-      emit()
+      if (!preview) { placeBlock(block, from.date, earlier.slot.startHour, earlier.slot.endHour); emit() }
       const order = state.orders.find(row => row.id === item.orderId)
       return { moved: [{ itemId, orderCode: order?.code ?? '', from, to: { date: from.date, startHour: earlier.slot.startHour, endHour: earlier.slot.endHour } }] }
     }

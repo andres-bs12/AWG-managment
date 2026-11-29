@@ -35,9 +35,11 @@ public class AgendaController {
         return ResponseEntity.noContent().build();
     }
 
+    /** {@code preview=true} answers the move it would make without moving anything, so staff confirm first. */
     @PostMapping("/blocks/{itemId}/make-room")
-    public MakeRoomResultDto makeRoom(@PathVariable UUID itemId) {
-        return agendaService.makeRoom(itemId);
+    public MakeRoomResultDto makeRoom(@PathVariable UUID itemId,
+                                     @RequestParam(name = "preview", defaultValue = "false") boolean preview) {
+        return agendaService.makeRoom(itemId, preview);
     }
 
     @PostMapping("/make-room")

@@ -246,6 +246,7 @@ export function AgendaPage() {
   const [moveError, setMoveError] = useState('')
   const [moving, setMoving] = useState(false)
   const [makeRoomResult, setMakeRoomResult] = useState<MakeRoomDialogMove[] | null>(null)
+  const [makeRoomPlan, setMakeRoomPlan] = useState<{ slot: AgendaSlot; moved: MakeRoomDialogMove[]; error: string } | null>(null)
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
   const currentDay = days.find(row => row.marketDay.isToday)?.marketDay.date ?? clockDate
@@ -540,26 +541,44 @@ export function AgendaPage() {
     navigate(`/staff/orders/${slot.order.id}`, { state: { from: `/staff/agenda?${backQuery}`, itemId: slot.item?.id } })
   }
 
+  function makeRoomRows(slot: AgendaSlot, moved: MakeRoomDialogMove[]): MakeRoomDialogMove[] {
+    const slotIndex = new Map(days.flatMap(d => d.slots).filter(s => s.item).map(s => [s.item!.id, s]))
+    return moved.map(move => {
+      const match = slotIndex.get(move.itemId) ?? (slot.item?.id === move.itemId ? slot : undefined)
+      return { ...move, photoUrl: match?.photoUrl ?? null, color: match?.item?.color ?? null }
+    })
+  }
+
+  // Make room never moves anything on the first tap: it shows where the session would go and waits for a confirmation.
   async function runMakeRoomForBlock(slot: AgendaSlot) {
     if (moving || !slot.item) return
     setMoving(true)
     setMoveError('')
     try {
-      const result = await api.agenda.makeRoomForBlock(slot.item.id)
-      const slotIndex = new Map(days.flatMap(d => d.slots).filter(s => s.item).map(s => [s.item!.id, s]))
-      const rows: MakeRoomDialogMove[] = result.moved.map(move => {
-        const match = slotIndex.get(move.itemId) ?? (slot.item?.id === move.itemId ? slot : undefined)
-        return {
-          ...move,
-          photoUrl: match?.photoUrl ?? null,
-          color: match?.item?.color ?? null,
-        }
-      })
+      const plan = await api.agenda.makeRoomForBlock(slot.item.id, true)
       setMoveProposal(null)
-      setMakeRoomResult(rows)
-      setRetry(value => value + 1)
+      setMakeRoomPlan({ slot, moved: makeRoomRows(slot, plan.moved), error: '' })
     } catch (err) {
       setMoveError(makeRoomBlockError(err))
+    } finally {
+      setMoving(false)
+    }
+  }
+
+  async function confirmMakeRoom() {
+    const plan = makeRoomPlan
+    if (moving || !plan?.slot.item) return
+    setMoving(true)
+    try {
+      const result = await api.agenda.makeRoomForBlock(plan.slot.item.id)
+      const same = result.moved.length === plan.moved.length && result.moved.every((move, index) =>
+        move.to.date === plan.moved[index].to.date && move.to.startHour === plan.moved[index].to.startHour)
+      setMakeRoomPlan(null)
+      // Another device changed the schedule in between: say where the session really went.
+      if (!same) setMakeRoomResult(makeRoomRows(plan.slot, result.moved))
+      setRetry(value => value + 1)
+    } catch (err) {
+      setMakeRoomPlan({ ...plan, error: makeRoomBlockError(err) })
     } finally {
       setMoving(false)
     }
@@ -676,7 +695,16 @@ export function AgendaPage() {
       )}
 
       {moveError && !moveProposal ? <p className={styles.moveError} role="alert">{moveError}</p> : null}
-      {makeRoomResult ? (
+      {makeRoomPlan ? (
+        <MakeRoomDialog
+          moved={makeRoomPlan.moved}
+          todayDate={currentDay}
+          busy={moving}
+          error={makeRoomPlan.error}
+          onConfirm={() => void confirmMakeRoom()}
+          onClose={() => setMakeRoomPlan(null)}
+        />
+      ) : makeRoomResult ? (
         <MakeRoomDialog
           moved={makeRoomResult}
           todayDate={currentDay}

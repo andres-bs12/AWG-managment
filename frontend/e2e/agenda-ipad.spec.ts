@@ -521,7 +521,9 @@ test.describe('Agenda iPad', () => {
     await page.route('**/api/photos/pet-1', route => route.fulfill({ contentType: 'image/gif', body: PET_GIF }))
 
     let mode: 'no_slot' | 'not_movable' | 'ok' = 'no_slot'
-    await page.route('**/api/agenda/blocks/*/make-room', route => {
+    const calls: string[] = []
+    await page.route('**/api/agenda/blocks/*/make-room*', route => {
+      calls.push(new URL(route.request().url()).search)
       if (mode === 'no_slot') {
         return route.fulfill({ status: 409, json: { code: 'NO_SLOT_KEEPS_PROMISE', message: 'No free slot before the handoff day. Move the session by hand.' } })
       }
@@ -554,16 +556,27 @@ test.describe('Agenda iPad', () => {
     await makeRoomBtn.click()
     await expect(page.getByRole('alert')).toContainText('cannot be moved')
 
-    // 200 success popup
+    // The first tap only asks: it shows where the session would go and moves nothing.
     mode = 'ok'
+    calls.length = 0
     await makeRoomBtn.click()
-    const popup = page.getByRole('dialog', { name: 'Session moved', exact: true })
+    const popup = page.getByRole('dialog', { name: 'Move this session?', exact: true })
     await expect(popup).toBeVisible()
     await expect(popup).toContainText('AWGREVIEW')
     await expect(popup).toContainText('Fri 12:00')
     await expect(popup).toContainText('Mon 10:00')
-    await popup.getByRole('button', { name: 'OK', exact: true }).click()
-    await expect(popup).toHaveCount(0)
+    expect(calls).toEqual(['?preview=true'])
     await axe(page)
+    // Closing it leaves the session where it was.
+    await popup.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(popup).toHaveCount(0)
+    expect(calls).toEqual(['?preview=true'])
+
+    // Only "Move session" makes the move.
+    await makeRoomBtn.click()
+    await popup.getByRole('button', { name: 'Move session', exact: true }).click()
+    await expect(popup).toHaveCount(0)
+    expect(calls).toEqual(['?preview=true', '?preview=true', ''])
+    await expect(page.getByRole('dialog', { name: 'Session moved' })).toHaveCount(0)
   })
 })

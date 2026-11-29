@@ -151,7 +151,7 @@ export const mockApi: Api = {
       }),
     checkCapacity: (input) => later(() => checkCapacity(input), 120),
     findMoveSuggestion: (input) => later(() => findMoveSuggestion(input), 120),
-    makeRoomForBlock: (itemId) => later(() => makeRoomForBlock(itemId), 120),
+    makeRoomForBlock: (itemId, preview) => later(() => makeRoomForBlock(itemId, preview), 120),
     makeRoom: (input, key) => later(() => makeRoom(input, key), 160),
   },
   orders: {

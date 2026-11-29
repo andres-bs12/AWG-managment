@@ -232,7 +232,7 @@ export const httpApi: Api = {
     checkCapacity: (input) => request('/api/agenda/capacity', jsonInit('POST', input), { ...staff, notify: false }),
     findMoveSuggestion: async (input) =>
       (await request('/api/agenda/move-suggestion', jsonInit('POST', input), { ...staff, notify: false })) ?? null,
-    makeRoomForBlock: (itemId) => request(`/api/agenda/blocks/${enc(itemId)}/make-room`, { method: 'POST' }, staff),
+    makeRoomForBlock: (itemId, preview) => request(`/api/agenda/blocks/${enc(itemId)}/make-room${preview ? '?preview=true' : ''}`, { method: 'POST' }, staff),
     makeRoom: (input, key) => request('/api/agenda/make-room', { ...jsonInit('POST', input), headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key } }, staff),
   },
   orders: {

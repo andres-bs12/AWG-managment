@@ -67,7 +67,8 @@ export type AgendaService = {
     handoffMarketDayId?: string
   }) => Promise<MoveSuggestion | null>
   /** Moves one movable paint session to the next slot before its handoff. 409 SESSION_NOT_MOVABLE / NO_SLOT_KEEPS_PROMISE. */
-  makeRoomForBlock: (itemId: string) => Promise<MakeRoomResult>
+  /** `preview` answers the move without making it, so staff confirm before anything changes. */
+  makeRoomForBlock: (itemId: string, preview?: boolean) => Promise<MakeRoomResult>
   /** Frees `minutes` on `date` by moving sessions; `key` is the Idempotency-Key. 409 NO_MOVABLE_SESSION with `reason`. */
   makeRoom: (input: MakeRoomInput, key: string) => Promise<MakeRoomResult>
 }

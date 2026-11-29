@@ -157,6 +157,28 @@ class MakeRoomApiTests extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
     }
 
+    /** Owner, 29 Nov 2026: Make room must not change anything until staff confirm what it proposes. */
+    @Test
+    void aPreviewAnswersTheMoveWithoutMakingItAndTheConfirmationMakesTheSameMove() throws Exception {
+        String token = login();
+        var item = pickup(token, TUE, 10, SAT);
+        LocalDateTime planned = item.getPaintStart();
+
+        for (int ask = 0; ask < 2; ask++) {
+            mvc.perform(post("/api/agenda/blocks/{id}/make-room", item.getId()).param("preview", "true").header("Authorization", bearer(token)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.moved[0].itemId").value(item.getId().toString()))
+                    .andExpect(jsonPath("$.moved[0].from.startHour").value(10.0))
+                    .andExpect(jsonPath("$.moved[0].to.startHour").value(11.0));
+            assertThat(item.getPaintStart()).isEqualTo(planned);
+        }
+
+        mvc.perform(post("/api/agenda/blocks/{id}/make-room", item.getId()).header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.moved[0].to.startHour").value(11.0));
+        assertThat(item.getPaintStart()).isEqualTo(planned.plusHours(1));
+    }
+
     @Test
     void legacyViennaBlockCanMoveBeforeItsDeliveryDay() throws Exception {
         String token = login();
