@@ -31,6 +31,7 @@ import {
   PAINT_HANDLING_HOURS,
   paintDatesForPickup,
   paintFitsHandoff,
+  paintingAwayToday,
   paintingMarketOn,
   reconcileDraftWithClockAndAgenda,
   syncSharedDelivery,
@@ -155,10 +156,10 @@ function marketPickup(day: MarketDay | undefined): DraftItem['delivery'] {
   return { mode: 'market', pickupDate: day?.date, marketDayId: day?.id, marketId: day?.marketId, pickupHour: null, manualDay: false }
 }
 
-function paintingAtOtherMarket(item: DraftItem, agenda: AgendaDay[], delivery = item.delivery) {
-  if (item.kind !== 'custom' || delivery.mode !== 'market' || !item.paintDate || item.paintDate !== delivery.pickupDate) return undefined
-  const market = paintingMarketOn(agenda, item.paintDate)
-  return market && delivery.marketId && market.id !== delivery.marketId ? market : undefined
+/** Painted and picked up today at a stall where Gaby is not painting today; a later day is carried over. */
+function paintingAtOtherMarket(item: DraftItem, agenda: AgendaDay[], currentDate: string, delivery = item.delivery) {
+  if (item.kind !== 'custom' || delivery.mode !== 'market' || !item.paintDate || item.paintDate !== delivery.pickupDate || !delivery.marketId) return undefined
+  return paintingAwayToday(agenda, item.paintDate, delivery.marketId, currentDate)
 }
 
 function paintedElsewhereLabel(
@@ -510,7 +511,7 @@ export function NewSalePage() {
         if (item.delivery.mode === 'market' && item.delivery.pickupHour == null) continue
         const handoffMarketDayId = item.delivery.mode === 'market' ? item.delivery.marketDayId : undefined
         const dates = handoffMarketDayId
-          ? paintDatesForPickup(handoff, item.delivery.marketId, firstPaintDate, agendaDays)
+          ? paintDatesForPickup(handoff, item.delivery.marketId, firstPaintDate, agendaDays, currentDate)
           : paintDatesToTry(handoff, firstPaintDate).filter(date => date < handoff)
         let result: CapacityResult = {
           ok: false,
@@ -636,7 +637,7 @@ export function NewSalePage() {
           const keepChosenSlot = item.slotLocked && !item.plannedMove && (
             next.mode === 'post' ||
             !next.pickupDate ||
-            (paintFitsHandoff(item, next) && !paintingAtOtherMarket(item, agendaDays, next))
+            (paintFitsHandoff(item, next) && !paintingAtOtherMarket(item, agendaDays, currentDate, next))
           )
           return {
             ...item,
@@ -762,7 +763,7 @@ export function NewSalePage() {
     writeStoredDraft({ ...draft, idempotencyKey: saleKey.current, idempotencySignature: saleSignature.current ?? undefined, placingItemId: item.id, phase: 'delivery' })
     const handoff = item.delivery.pickupDate
     const date = item.paintDate || (handoff && item.delivery.mode === 'market'
-      ? paintDatesForPickup(handoff, item.delivery.marketId, firstPaintDate, agendaDays)[0]
+      ? paintDatesForPickup(handoff, item.delivery.marketId, firstPaintDate, agendaDays, currentDate)[0]
       : firstPaintDate)
     const query = new URLSearchParams({ place: item.id })
     if (date) query.set('date', date)
@@ -1012,9 +1013,9 @@ export function NewSalePage() {
       await finishFinishedSale(payState)
       return
     }
-    const wrongMarket = draft.items.map(item => paintingAtOtherMarket(item, agendaDays)).find(Boolean)
+    const wrongMarket = draft.items.map(item => paintingAtOtherMarket(item, agendaDays, currentDate)).find(Boolean)
     if (wrongMarket) {
-      setError(`Gaby is painting at ${wrongMarket.name} that day. Pick another day.`)
+      setError(`Gaby is painting at ${wrongMarket.name} today. Pick another day.`)
       return
     }
     const missing = draft.items.filter(
@@ -1408,7 +1409,7 @@ export function NewSalePage() {
                 <Button
                   tone="staff"
                   size="lg"
-                  disabled={busy || !prices || Boolean(configError) || !draft.items.length || (hasPost && postQuote?.available === false) || draft.items.some(item => item.kind === 'custom' && (item.paintStart == null || (item.delivery.mode === 'market' && (!item.delivery.marketDayId || item.delivery.pickupHour == null)) || !paintFitsHandoff(item, item.delivery) || Boolean(paintingAtOtherMarket(item, agendaDays)))) || draft.items.some(item => isPickupInPast(item.delivery, currentDate, nowHour)) || (onlyFinished && payState !== 'unpaid' && !payMethod) || (onlyFinished && payState === 'deposit' && !validDeposit(depositAmount, saleTotal ?? 0)) || (draft.chargedTotal != null && !discounted && !order) || missingSize}
+                  disabled={busy || !prices || Boolean(configError) || !draft.items.length || (hasPost && postQuote?.available === false) || draft.items.some(item => item.kind === 'custom' && (item.paintStart == null || (item.delivery.mode === 'market' && (!item.delivery.marketDayId || item.delivery.pickupHour == null)) || !paintFitsHandoff(item, item.delivery) || Boolean(paintingAtOtherMarket(item, agendaDays, currentDate)))) || draft.items.some(item => isPickupInPast(item.delivery, currentDate, nowHour)) || (onlyFinished && payState !== 'unpaid' && !payMethod) || (onlyFinished && payState === 'deposit' && !validDeposit(depositAmount, saleTotal ?? 0)) || (draft.chargedTotal != null && !discounted && !order) || missingSize}
                   onClick={() => void continueFromDelivery()}
                 >
                   {busy ? 'Saving…' : onlyFinished ? 'Done' : 'Create order & show QR'}
@@ -1915,7 +1916,7 @@ function DeliveryCard({
   const todayBlockedFull = Boolean(todayFull && !allPaintLocked)
   const needsOtherDay = Boolean((todayBlockedFull || away) && item.delivery.mode === 'market' && !item.delivery.pickupDate)
   const unavailablePickup = showPaint && item.delivery.mode === 'market' && item.delivery.pickupDate
-    && !paintDatesForPickup(item.delivery.pickupDate, item.delivery.marketId, firstPaintDate, agendaDays).length
+    && !paintDatesForPickup(item.delivery.pickupDate, item.delivery.marketId, firstPaintDate, agendaDays, currentDate).length
   useEffect(() => {
     if (unavailablePickup) onDelivery(marketPickup(nextMarketPickup(marketDays, firstPaintDate, agendaDays, currentDate, nowHour, today?.marketId)))
   }, [unavailablePickup, firstPaintDate, currentDate, nowHour, today?.marketId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -1964,8 +1965,8 @@ function DeliveryCard({
     : [])
   // Agenda refreshes (another device booking or freeing time) re-run the preview.
   const agendaKey = agendaDays.map((day) => `${day.marketDay.date}:${day.slots.map((slot) => `${slot.block.id}@${slot.block.startHour}`).join(',')}`).join(';')
-  const paintingMarket = paintingMarketOn(agendaDays, pickupDay?.date)
-  const canPaintOnPickup = !paintingMarket || paintingMarket.id === pickupDay?.marketId
+  // Only today needs Gaby at the pickup stall; a later day is painted where she is and carried over.
+  const canPaintOnPickup = !paintingAwayToday(agendaDays, pickupDay?.date, pickupDay?.marketId, currentDate)
   const hourPreview = usePickupHourPreview(item.delivery.mode === 'market' && pickupDay && previewItems.length ? pickupDay : null,
     hours, previewItems, previewBusy, firstPaintDate, agendaKey, canPaintOnPickup)
   const [hintHour, setHintHour] = useState<number | null>(null)

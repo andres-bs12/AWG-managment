@@ -203,7 +203,7 @@ async function setupOverlapHttp(page: Page) {
   return { sales }
 }
 
-test('New sale at the other stall skips today and defaults to the next eligible pickup', async ({ page }) => {
+test('New sale at the other stall skips today and offers tomorrow at this stall, painted where Gaby is', async ({ page }) => {
   const { sales } = await setupOverlapHttp(page)
   await page.goto('/staff/sales/new')
   const picker = page.getByRole('dialog', { name: 'I’m at' })
@@ -213,13 +213,16 @@ test('New sale at the other stall skips today and defaults to the next eligible 
   await expect(page.getByRole('heading', { name: /Custom 1 · (€|Choose size)/ })).toBeVisible()
   await chooseSizes(page)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  // Today Gaby paints at Rathausplatz: no same-day promise here.
   await expect(page.getByText('Gaby is painting at Rathausplatz today.', { exact: true })).toBeVisible()
   await expect(page.getByRole('radio', { name: /^Today/ })).toHaveCount(0)
-  const nextDay = page.getByRole('button', { name: /Rathausplatz · Sun,? 29 Nov/ })
+  // Tomorrow the ornament is painted at Rathausplatz and carried here: this stall's Sunday is the default.
+  const nextDay = page.getByRole('button', { name: /Christkindlmarkt Spittelberg · Sun,? 29 Nov/ })
   await expect(nextDay).toBeVisible()
   await nextDay.click()
-  await expect(page.locator('input[name^="day-"][value="md-29"]')).toBeChecked()
-  for (const dayId of ['md-spit-28', 'md-28', 'md-spit-29']) {
+  await expect(page.locator('input[name^="day-"][value="md-spit-29"]')).toBeChecked()
+  await expect(page.locator('input[name^="day-"][value="md-29"]')).toHaveCount(1)
+  for (const dayId of ['md-spit-28', 'md-28']) {
     await expect(page.locator(`input[name^="day-"][value="${dayId}"]`)).toHaveCount(0)
   }
   await page.getByRole('button', { name: 'Close market day picker' }).click()
@@ -230,7 +233,7 @@ test('New sale at the other stall skips today and defaults to the next eligible 
   expect(sales).toHaveLength(1)
   expect(sales[0].soldOnMarketDayId).toBe('md-spit-28')
   expect(sales[0].items[0]).toMatchObject({
-    marketDayId: 'md-29', marketId: 'mkt-rathaus', paintDate: '2026-11-29',
+    marketDayId: 'md-spit-29', marketId: 'mkt-spittelberg', paintDate: '2026-11-29', pickupHour: 14,
   })
 
   await page.getByRole('button', { name: 'Change market, currently at Christkindlmarkt Spittelberg' }).click()
@@ -247,7 +250,7 @@ test('New sale at the other stall skips today and defaults to the next eligible 
   await expect(page.getByText(/^Painted at /)).toHaveCount(0)
 })
 
-test('mock overlap: New sale offers the next eligible stall and saves cross-stall pickup', async ({ page }, testInfo) => {
+test('mock overlap: New sale skips today at the other stall and saves a pickup there tomorrow', async ({ page }, testInfo) => {
   await page.clock.setFixedTime(new Date('2026-11-28T14:10:00Z'))
   await page.addInitScript(() => localStorage.setItem('awg-active-market-id', 'mkt-spittelberg'))
   await page.goto('/staff/sales/new')
@@ -260,10 +263,13 @@ test('mock overlap: New sale offers the next eligible stall and saves cross-stal
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect(page.getByText('Gaby is painting at Rathausplatz today.', { exact: true })).toBeVisible()
   await expect(page.getByRole('radio', { name: /^Today/ })).toHaveCount(0)
-  await page.getByRole('button', { name: /Rathausplatz · Sun,? 29 Nov/ }).click()
+  await page.getByRole('button', { name: /Christkindlmarkt Spittelberg · Sun,? 29 Nov/ }).click()
   await expect(page.getByText('Choose market day', { exact: true })).toBeVisible()
-  await expect(page.locator('input[name^="day-"][value="md-spittelberg-29"]')).toHaveCount(0)
-  await expect(page.locator('input[name^="day-"][value="md-29"]')).toBeChecked()
+  await expect(page.locator('input[name^="day-"][value="md-spittelberg-29"]')).toBeChecked()
+  await expect(page.locator('input[name^="day-"][value="md-29"]')).toHaveCount(1)
+  for (const dayId of ['md-spittelberg-28', 'md-28']) {
+    await expect(page.locator(`input[name^="day-"][value="${dayId}"]`)).toHaveCount(0)
+  }
 
   if (testInfo.project.name === 'ipadPortrait') {
     await page.screenshot({ path: shotPath, fullPage: true })
@@ -272,7 +278,8 @@ test('mock overlap: New sale offers the next eligible stall and saves cross-stal
   await page.getByRole('button', { name: 'Close market day picker' }).click()
   await page.getByRole('button', { name: '15:00', exact: true }).click()
   const summary = page.getByRole('complementary').filter({ has: page.getByRole('heading', { name: 'Order summary', exact: true }) })
-  await expect(summary).toContainText('Rathausplatz')
+  await expect(summary).toContainText('Christkindlmarkt Spittelberg · Sun')
+  await expect(page.getByText('Painted at Rathausplatz', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Enlarge customer QR code', exact: true })).toBeVisible()
 })

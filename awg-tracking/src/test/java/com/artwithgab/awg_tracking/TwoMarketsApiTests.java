@@ -188,7 +188,7 @@ class TwoMarketsApiTests extends ApiTestSupport {
                         .content(json(Map.of("soldOnMarketDayId", other.dayId(), "items", List.of(wrong)))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PAINT_NOT_AT_THIS_MARKET"))
-                .andExpect(jsonPath("$.message").value("Gaby is painting at Rathausplatz Annex that day. Pick another day."));
+                .andExpect(jsonPath("$.message").value("Gaby is painting at Rathausplatz Annex today. Pick another day."));
 
         var local = customItem(false, WED, 13.0, 14.0, "market", gaby.dayId(), 16.0);
         String booked = read(mvc.perform(post("/api/orders").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
@@ -214,7 +214,7 @@ class TwoMarketsApiTests extends ApiTestSupport {
     }
 
     @Test
-    void moveAndMoveSuggestionSkipSameDayAtTheOtherPickupStall() throws Exception {
+    void moveAndMoveSuggestionAllowALaterDayAtTheOtherPickupStall() throws Exception {
         String staff = login();
         String rathaus = dayId(staff, SAT);
         var other = mvc.perform(post("/api/markets").header("Authorization", bearer(staff))
@@ -227,9 +227,14 @@ class TwoMarketsApiTests extends ApiTestSupport {
         String block = read(mvc.perform(get("/api/agenda/days/" + thursday).header("Authorization", bearer(staff)))
                 .andExpect(jsonPath("$.slots[0].order.id").value(order)).andReturn(), "$.slots[0].block.id");
 
+        // Today is Wednesday: a Saturday session for a Saturday pickup at Spittelberg is painted where Gaby is
+        // and carried over, so the move goes through. Put it back on Thursday for the suggestion below.
         mvc.perform(patch("/api/agenda/blocks/" + block).header("Authorization", bearer(staff))
                         .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("date", SAT, "startHour", 13))))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAINT_NOT_AT_THIS_MARKET"));
+                .andExpect(status().isNoContent());
+        mvc.perform(patch("/api/agenda/blocks/" + block).header("Authorization", bearer(staff))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("date", thursday, "startHour", 10))))
+                .andExpect(status().isNoContent());
 
         String friday = "2026-11-27";
         for (String date : List.of(WED, thursday, friday)) {
@@ -239,10 +244,13 @@ class TwoMarketsApiTests extends ApiTestSupport {
                             .contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isOk());
         }
+        // Saturday is a later day, so the suggestion may carry the Spittelberg session there.
         mvc.perform(post("/api/agenda/move-suggestion").header("Authorization", bearer(staff))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("date", thursday, "handoffDate", SAT, "durationHours", 1, "handoffMarketDayId", rathaus))))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.blockId").value(block))
+                .andExpect(jsonPath("$.to.date").value(SAT));
     }
 
     @Test

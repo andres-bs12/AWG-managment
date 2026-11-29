@@ -14,9 +14,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Weekend 27–29 Nov 2026 as it is in production: Andres sells at Kurpark Baden while Gaby paints only at
- * FRANCIS. Same markets, days and hours as prod. A personalised piece sold at Baden must never be handed over
- * at Baden on the day it is painted (Gaby is not there), but can be painted at FRANCIS and picked up at Baden
- * on a later day. At FRANCIS same-day painting and pickup keeps working.
+ * FRANCIS. Same markets, days and hours as prod. A personalised piece sold at Baden can never be painted and
+ * handed over at Baden today (Gaby is not there), but for any later day it can: it is painted at FRANCIS and
+ * carried to Baden before it opens (owner, 2026-11-29). At FRANCIS same-day painting and pickup keeps working.
  */
 @TestPropertySource(properties = {
         "awg.test.clock=2026-11-27T08:00:00Z", // Fri 27 Nov, 09:00 Vienna
@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 class SplitWeekendMarketsTests extends SplitWeekendSupport {
     @Test
-    void splitWeekendNeedsGabyPaintsAtFrancisOnFridayAndThenBlocksSameDayAtBaden() throws Exception {
+    void splitWeekendNeedsGabyPaintsAtFrancisOnFridayAndThenBlocksTodayAtBaden() throws Exception {
         String staff = login();
         Stall[] stalls = prodWeekend(staff);
         Stall baden = stalls[0];
@@ -43,10 +43,10 @@ class SplitWeekendMarketsTests extends SplitWeekendSupport {
         mvc.perform(post("/api/agenda/capacity").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("date", FRI, "durationHours", 1, "handoffMarketDayId", baden.dayIds().get(FRI)))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(true));
-        // Saturday and Sunday are already right without any setting.
+        // Saturday at Baden is a later day: painted at FRANCIS and carried over, so it is offered.
         mvc.perform(post("/api/agenda/capacity").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("date", SAT, "durationHours", 1, "handoffMarketDayId", baden.dayIds().get(SAT)))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(false));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(true));
 
         // 2. The fix is configuration only: Agenda → "Gaby paints at" = FRANCIS on Fri, Sat and Sun.
         for (String date : List.of(FRI, SAT, SUN)) paintsAt(staff, date, francis.marketId());
@@ -56,16 +56,22 @@ class SplitWeekendMarketsTests extends SplitWeekendSupport {
         mvc.perform(get("/api/painting-days").param("from", FRI).param("to", FRI).header("Authorization", bearer(staff)))
                 .andExpect(jsonPath("$[0].openHour").value(15.0)).andExpect(jsonPath("$[0].maxPaintings").value(5));
 
+        // Baden, painted and picked up today (Friday): no automatic slot and no move suggestion.
+        mvc.perform(post("/api/agenda/capacity").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("date", FRI, "durationHours", 1, "handoffMarketDayId", baden.dayIds().get(FRI)))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(false))
+                .andExpect(jsonPath("$.message").value("Gaby is painting at Weihnachtsquartier – FRANCIS today. Pick another day."));
+        mvc.perform(post("/api/agenda/move-suggestion").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("date", FRI, "handoffDate", FRI, "durationHours", 1,
+                                "handoffMarketDayId", baden.dayIds().get(FRI)))))
+                .andExpect(status().isNoContent());
         for (String date : List.of(FRI, SAT, SUN)) {
-            // Baden, same day: no automatic slot and the sale is refused.
-            mvc.perform(post("/api/agenda/capacity").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("date", date, "durationHours", 1, "handoffMarketDayId", baden.dayIds().get(date)))))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(false))
-                    .andExpect(jsonPath("$.message").value("Gaby is painting at Weihnachtsquartier – FRANCIS that day. Pick another day."));
-            mvc.perform(post("/api/agenda/move-suggestion").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("date", date, "handoffDate", date, "durationHours", 1,
-                                    "handoffMarketDayId", baden.dayIds().get(date)))))
-                    .andExpect(status().isNoContent());
+            // Baden, painted and picked up the same later day: offered.
+            if (!date.equals(FRI)) {
+                mvc.perform(post("/api/agenda/capacity").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
+                                .content(json(Map.of("date", date, "durationHours", 1, "handoffMarketDayId", baden.dayIds().get(date)))))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(true));
+            }
             // FRANCIS, same day: still offered.
             mvc.perform(post("/api/agenda/capacity").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("date", date, "durationHours", 1, "handoffMarketDayId", francis.dayIds().get(date)))))
@@ -73,7 +79,7 @@ class SplitWeekendMarketsTests extends SplitWeekendSupport {
         }
 
         String badenFri = baden.dayIds().get(FRI);
-        // Personalised, sold at Baden, picked up at Baden the same day → refused.
+        // Personalised, sold at Baden, painted and picked up at Baden today → refused.
         mvc.perform(post("/api/orders").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("soldOnMarketDayId", badenFri,
                                 "items", List.of(customItem(false, FRI, 15.0, 16.0, "market", badenFri, 19.0))))))
@@ -82,6 +88,10 @@ class SplitWeekendMarketsTests extends SplitWeekendSupport {
         MvcResult later = sell(staff, badenFri, customItem(false, FRI, 15.0, 16.0, "market", baden.dayIds().get(SAT), 14.0));
         org.assertj.core.api.Assertions.assertThat(later.getResponse().getStatus())
                 .as(later.getResponse().getContentAsString()).isEqualTo(201);
+        // Personalised, sold at Baden on Friday, painted and picked up on Saturday at Baden → OK (carried over).
+        MvcResult saturdayAtBaden = sell(staff, badenFri, customItem(false, SAT, 11.0, 12.0, "market", baden.dayIds().get(SAT), 15.0));
+        org.assertj.core.api.Assertions.assertThat(saturdayAtBaden.getResponse().getStatus())
+                .as(saturdayAtBaden.getResponse().getContentAsString()).isEqualTo(201);
         // Personalised, sold and picked up at FRANCIS the same day → OK.
         MvcResult francisSameDay = sell(staff, francis.dayIds().get(FRI),
                 customItem(false, FRI, 16.0, 17.0, "market", francis.dayIds().get(FRI), 19.0));

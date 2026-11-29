@@ -237,12 +237,16 @@ function effectivePaintingStall(
   return sorted[0]
 }
 
+/**
+ * Painting and pickup today at a stall where Gaby is not painting today. Only today counts: for a later day
+ * the ornament is painted where Gaby is and carried to the pickup stall before it opens.
+ */
 function paintingLocationMessage(date: string, pickup: MarketDay | undefined): string | null {
-  if (pickup?.date !== date) return null
+  if (pickup?.date !== date || date !== todayDay().date) return null
   const stall = effectivePaintingStall(marketDaysOn(date), state.paintingDays?.[date]?.paintingMarketId)
   if (!stall || stall.marketId === pickup.marketId) return null
   const name = state.markets.find(market => market.id === stall.marketId)?.name
-  return `Gaby is painting at ${name ?? 'another market'} that day. Pick another day.`
+  return `Gaby is painting at ${name ?? 'another market'} today. Pick another day.`
 }
 
 function paintingLocationConflict(message: string): Error {
