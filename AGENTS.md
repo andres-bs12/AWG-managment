@@ -182,6 +182,7 @@ Rama `fix/agenda-painted-out-2026-11-29` (sale de `origin/main` 8f09973), solo c
 - **Pickups y Deliveries por mercado:** sin cambios de código. Agenda ya filtra por el mercado del dispositivo (selector «Pickup market») y cada tarjeta dice «Pickup at <mercado>»; Deliveries usa ese mismo mercado por defecto en días con dos puestos.
 - **Pruebas:** `PaintingMarketSwitchTests`, `TwoMarketsApiTests`, `SplitWeekendMarketsTests`, `McpServerApiTests`, `e2e/two-markets.spec.ts`, `e2e/agenda-ipad.spec.ts`, `e2e/staff-review.spec.ts` (foto y zoom tras el refresco; falla con el código anterior).
 - **Pendiente de decidir con el dueño:** si una venta hecha para **otro día** puede pintarse y recogerse ese mismo día en el puesto donde no está Gaby (hoy se rechaza y New sale propone otro día).
+- **Pedido por el dueño, sin hacer (falta su respuesta):** «dame opción de añadir los comentarios». Hoy la nota para la pintora (`order_item.note`) solo la escribe el cliente (formulario QR y tienda) y el staff solo la lee (pedido y pantalla de pintar). Si el staff escribiera en ese mismo campo, el cliente lo vería en su formulario y lo podría pisar al guardar: lo correcto es un comentario interno aparte (columna nueva, migración V25), por adorno, escrito en New sale y en el pedido y visible al pintar. Confirmar con el dueño antes de construirlo.
 
 ## Estado y siguientes tareas
 
