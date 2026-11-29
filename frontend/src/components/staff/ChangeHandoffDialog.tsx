@@ -29,10 +29,13 @@ export function ChangeHandoffDialog({ item, days, markets, today, nowHour, onClo
     })
     .sort((a, b) => a.day.date.localeCompare(b.day.date) || a.market.name.localeCompare(b.market.name))
   const [dayId, setDayId] = useState(() => stalls.find(row => row.day.id === item.delivery.marketDayId)?.day.id ?? stalls[0]?.day.id ?? '')
-  const chosen = stalls.find(row => row.day.id === dayId)
+  // The list can change while the dialog is open (midnight, a refresh): always act on a day that is in it.
+  const chosen = stalls.find(row => row.day.id === dayId) ?? stalls[0]
   const hours = chosen ? pickupHourOptions(chosen.day.openHour, chosen.day.closeHour, chosen.day.date === today ? nowHour : undefined) : []
   const [hourChoice, setHourChoice] = useState<number | null>(item.delivery.pickupHour ?? null)
-  const hour = hourChoice != null && hours.includes(hourChoice) ? hourChoice : hours[0]
+  // Only a personalised ornament needs an hour (its painting has to be done by then).
+  const needsHour = item.kind === 'custom'
+  const hour = hourChoice != null && hours.includes(hourChoice) ? hourChoice : needsHour ? hours[0] : undefined
 
   const [postDays, setPostDays] = useState<string[] | null>(null)
   const [postDate, setPostDate] = useState(item.delivery.deliveryDate ?? '')
@@ -50,7 +53,7 @@ export function ChangeHandoffDialog({ item, days, markets, today, nowHour, onClo
     setBusy(true)
     setError('')
     try {
-      await api.orders.changeItemHandoff(item.orderId, item.id, post ? { postDate: postChoice } : { marketDayId: dayId, pickupHour: hour })
+      await api.orders.changeItemHandoff(item.orderId, item.id, post ? { postDate: postChoice } : { marketDayId: chosen?.day.id, pickupHour: hour })
       onSaved()
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : 'Could not save. Please try again.')
@@ -74,16 +77,17 @@ export function ChangeHandoffDialog({ item, days, markets, today, nowHour, onClo
   return <StaffDialog title="Change pickup" busy={busy} onClose={onClose}>
     {stalls.length === 0 ? <p>No market day ahead. Add it in Markets first.</p> : <>
       <Field label="Pickup day" htmlFor="handoff-day">
-        <select id="handoff-day" value={dayId} disabled={busy} onChange={event => { setError(''); setDayId(event.target.value) }}>
+        <select id="handoff-day" value={chosen?.day.id ?? ''} disabled={busy} onChange={event => { setError(''); setDayId(event.target.value) }}>
           {stalls.map(({ day, market }) => <option key={day.id} value={day.id}>{`${formatDateLabel(day.date)} · ${market.name}`}</option>)}
         </select>
       </Field>
       {hours.length === 0 ? <p>This market day is already over.</p> : <Field label="Pickup time" htmlFor="handoff-hour">
-        <select id="handoff-hour" value={hour} disabled={busy} onChange={event => { setError(''); setHourChoice(Number(event.target.value)) }}>
+        <select id="handoff-hour" value={hour ?? ''} disabled={busy} onChange={event => { setError(''); setHourChoice(event.target.value === '' ? null : Number(event.target.value)) }}>
+          {needsHour ? null : <option value="">Any time</option>}
           {hours.map(option => <option key={option} value={option}>{formatHour(option)}</option>)}
         </select>
       </Field>}
-      <Button tone="staff" size="lg" disabled={busy || hours.length === 0 || (dayId === item.delivery.marketDayId && hour === item.delivery.pickupHour)} onClick={() => void save()}>{busy ? 'Saving…' : 'Save pickup'}</Button>
+      <Button tone="staff" size="lg" disabled={busy || hours.length === 0 || (chosen?.day.id === item.delivery.marketDayId && (hour ?? null) === (item.delivery.pickupHour ?? null))} onClick={() => void save()}>{busy ? 'Saving…' : 'Save pickup'}</Button>
     </>}
     {error && <p role="alert">{error}</p>}
   </StaffDialog>

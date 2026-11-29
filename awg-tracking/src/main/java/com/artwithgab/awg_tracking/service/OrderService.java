@@ -570,7 +570,12 @@ public class OrderService {
         }
         OrderItem item = order.getOrderItems().stream().filter(i -> i.getId().equals(itemId)).findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("Item not found"));
-        if (item.isHandedOver()) throw new ConflictException("This ornament is already handed over.").code("ALREADY_HANDED_OVER");
+        if (item.isHandedOver() || order.isHandedOver()) {
+            throw new ConflictException("This ornament is already handed over.").code("ALREADY_HANDED_OVER");
+        }
+        if (pickupHour != null && !Double.isFinite(pickupHour)) {
+            throw new BadRequestException("Choose a pickup hour.").code("VALIDATION").field("pickupHour");
+        }
         AgendaService.Snapshot s = agendaService.snapshot();
         CalendarIndex index = s.index();
         switch (item.getDeliveryKind()) {

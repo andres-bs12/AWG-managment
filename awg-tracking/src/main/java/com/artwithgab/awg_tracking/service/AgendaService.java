@@ -464,7 +464,8 @@ public class AgendaService {
     /** Moves one session to the next free time that keeps its handoff; a preview only answers where it would go. */
     @Transactional
     public MakeRoomResultDto makeRoom(UUID itemId, boolean preview) {
-        calendarService.lockSchedule();
+        // A preview only reads: it must not queue behind sales for the schedule lock.
+        if (!preview) calendarService.lockSchedule();
         Snapshot s = snapshot();
         OrderItem item = s.items().stream().filter(i -> i.getId().equals(itemId)).findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("Block not found"));
@@ -475,7 +476,9 @@ public class AgendaService {
         MakeRoomResultDto.Move move = new MakeRoomPlanner(s).moveOne(item)
                 .orElseThrow(() -> new ConflictException("No free painting slot keeps the promised handoff.")
                         .code("NO_SLOT_KEEPS_PROMISE"));
-        if (!preview) applyMove(s, item, move.to());
+        // The same refusal for the preview and for the move, so staff never confirm a plan that then fails.
+        if (preview) s.assertPaintingLocation(item, LocalDate.parse(move.to().date()));
+        else applyMove(s, item, move.to());
         return new MakeRoomResultDto(null, List.of(move));
     }
 

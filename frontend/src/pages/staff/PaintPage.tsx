@@ -42,7 +42,8 @@ export function PaintPage() {
   }, [reload, version, id])
 
   useEffect(() => {
-    api.markets.listMarketDays().then(setMarketDays).catch(err => setError(err instanceof Error ? err.message : 'Could not load painting times.'))
+    // Market days only label the paint slot and handoff: without them the reference photo still shows.
+    api.markets.listMarketDays().then(setMarketDays).catch(() => {})
   }, [])
 
   const orderTo = order ? `/staff/orders/${order.id}` : '/staff/agenda'

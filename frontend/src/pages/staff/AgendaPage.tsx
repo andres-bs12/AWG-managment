@@ -247,6 +247,8 @@ export function AgendaPage() {
   const [moving, setMoving] = useState(false)
   const [makeRoomResult, setMakeRoomResult] = useState<MakeRoomDialogMove[] | null>(null)
   const [makeRoomPlan, setMakeRoomPlan] = useState<{ slot: AgendaSlot; moved: MakeRoomDialogMove[]; error: string } | null>(null)
+  // A second tap before the next render must not send a second move.
+  const makeRoomLock = useRef(false)
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
   const currentDay = days.find(row => row.marketDay.isToday)?.marketDay.date ?? clockDate
@@ -366,7 +368,7 @@ export function AgendaPage() {
     // Placed by hand, a Post ornament may be painted on the day its parcel leaves and a pickup session may end at the pickup hour.
     if (!handoffDate || date > handoffDate ||
       (delivery.kind === 'vienna' && date === handoffDate) ||
-      (date === handoffDate && delivery.pickupHour != null && end > delivery.pickupHour)) {
+      (date === handoffDate && delivery.pickupHour != null && end > delivery.pickupHour + 0.001)) {
       return `This session must stay before ${handoffLabel(item, marketDays)}.`
     }
     return null
@@ -551,7 +553,8 @@ export function AgendaPage() {
 
   // Make room never moves anything on the first tap: it shows where the session would go and waits for a confirmation.
   async function runMakeRoomForBlock(slot: AgendaSlot) {
-    if (moving || !slot.item) return
+    if (makeRoomLock.current || moving || !slot.item) return
+    makeRoomLock.current = true
     setMoving(true)
     setMoveError('')
     try {
@@ -561,13 +564,15 @@ export function AgendaPage() {
     } catch (err) {
       setMoveError(makeRoomBlockError(err))
     } finally {
+      makeRoomLock.current = false
       setMoving(false)
     }
   }
 
   async function confirmMakeRoom() {
     const plan = makeRoomPlan
-    if (moving || !plan?.slot.item) return
+    if (makeRoomLock.current || moving || !plan?.slot.item) return
+    makeRoomLock.current = true
     setMoving(true)
     try {
       const result = await api.agenda.makeRoomForBlock(plan.slot.item.id)
@@ -580,6 +585,7 @@ export function AgendaPage() {
     } catch (err) {
       setMakeRoomPlan({ ...plan, error: makeRoomBlockError(err) })
     } finally {
+      makeRoomLock.current = false
       setMoving(false)
     }
   }
