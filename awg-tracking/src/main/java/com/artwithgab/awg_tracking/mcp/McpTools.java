@@ -6,6 +6,9 @@ import com.artwithgab.awg_tracking.dto.market.SaveMarketDayRequest;
 import com.artwithgab.awg_tracking.dto.market.SaveMarketRequest;
 import com.artwithgab.awg_tracking.dto.market.SaveMarketResponse;
 import com.artwithgab.awg_tracking.dto.order.OrderDto;
+import com.artwithgab.awg_tracking.enums.DeliveryKind;
+import com.artwithgab.awg_tracking.enums.ItemKind;
+import com.artwithgab.awg_tracking.enums.ProductionStatus;
 import com.artwithgab.awg_tracking.exception.ApiException;
 import com.artwithgab.awg_tracking.model.StaffUser;
 import com.artwithgab.awg_tracking.service.AgendaService;
@@ -179,6 +182,42 @@ public class McpTools {
                                 "movePickups", Map.of("type", "boolean", "description", "true moves the same-day pickups still to paint to this market; omit it to leave every pickup where it is"),
                                 "confirm", confirmSchema()), List.of("marketId")),
                         this::setPaintingMarket),
+                read("list_late_sessions", "Late paint sessions",
+                        "Paint sessions whose time is over while the personalised ornament is still not painted, oldest first: sessions on a past day, "
+                                + "and today's sessions that never started and whose end has passed. Per session: order code, item id, size, colour, finish, "
+                                + "production status, paint date and hours, whether the form is complete (reference photo, and the name if one was paid for), "
+                                + "and the delivery (kind, date, pickup hour, market). Use move_paint_session to re-plan them.",
+                        schema(Map.of(), List.of()),
+                        a -> lateSessions()),
+                write("move_paint_session", "Move paint session",
+                        "Moves the paint session of one personalised ornament to another day and/or time, with the same rules as the Agenda: painting hours, daily limit, "
+                                + "no overlap, not in the past, and finishing before its pickup or on/before its Post day. Only a not-started session moves; one being painted "
+                                + "only changes its end. If the new time would be after the current pickup or Post day, call change_delivery first. "
+                                + "itemId is needed only when the order has several unpainted personalised ornaments (the error lists them). "
+                                + "Without confirm=true it only returns a preview (from → to and the delivery); call again with confirm=true after the owner agrees.",
+                        schema(Map.of(
+                                "orderCode", str("Order code, e.g. AWGK7Q2ZX"),
+                                "itemId", str("Ornament id; only when the order has several unpainted personalised ornaments"),
+                                "date", str("New paint day YYYY-MM-DD; omit for today"),
+                                "startHour", Map.of("type", "number", "description", "New start, e.g. 16.5 for 16:30"),
+                                "endHour", Map.of("type", "number", "description", "New end; omit to keep the session's length"),
+                                "confirm", confirmSchema()), List.of("orderCode", "startHour")),
+                        this::movePaintSession),
+                write("change_delivery", "Change delivery",
+                        "Changes when (and how) one ornament reaches the customer. postDate (any working day from today) sets the Post day: it moves the whole Post parcel "
+                                + "of the order and recalculates the arrival; on an ornament with a market pickup it switches that ornament to Post. "
+                                + "marketDayId (+ pickupHour, a full hour within market hours) sets a market pickup; on a Post ornament it switches that ornament to a pickup. "
+                                + "Give postDate or marketDayId, never both. The paint session is not moved: when the ornament should be painted after its current pickup "
+                                + "or Post day, change the delivery first and then use move_paint_session. No e-mail is sent to the customer; Track shows the new day. "
+                                + "Without confirm=true it only returns a preview (old → new); call again with confirm=true after the owner agrees.",
+                        schema(Map.of(
+                                "orderCode", str("Order code, e.g. AWGK7Q2ZX"),
+                                "itemId", str("Ornament id; needed when several ornaments of the order could change (the error lists them)"),
+                                "postDate", str("New Post day YYYY-MM-DD (Mon–Fri, not a public holiday)"),
+                                "marketDayId", str("Market day id from list_markets for a market pickup"),
+                                "pickupHour", Map.of("type", "number", "description", "Pickup hour, e.g. 17; needed for a personalised ornament"),
+                                "confirm", confirmSchema()), List.of("orderCode")),
+                        this::changeDelivery),
                 write("record_stock_sale", "Record stock sale",
                         "Records that a numbered ready-made ornament (e.g. WM03) was sold today at a market stall that is open today, paid in full by cash or card and taken away now — the same as New sale → finished → Paid → handed over. "
                                 + "Without confirm=true it only returns a preview with the price; call again with confirm=true after the owner agrees.",
@@ -456,6 +495,208 @@ public class McpTools {
         return done("Saved. Gaby paints at " + market.name() + " on " + CalendarRules.label(date) + ", "
                 + hours(saved.openHour()) + "–" + hours(saved.closeHour())
                 + (move && !pickups.isEmpty() ? "; " + pickups.size() + " pickup(s) moved there" : "") + ".", saved);
+    }
+
+    // ---- paint sessions and deliveries (owner request 2026-12-01) ------------------------
+
+    private Object lateSessions() {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (AgendaService.SessionView v : agendaService.lateSessions()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("orderCode", v.orderCode());
+            row.put("itemId", v.itemId().toString());
+            row.put("size", v.size());
+            row.put("color", v.color());
+            row.put("finish", v.finish());
+            row.put("productionStatus", v.productionStatus());
+            row.put("paintDate", v.paintDate().toString());
+            row.put("startHour", v.startHour());
+            row.put("endHour", v.endHour());
+            row.put("session", CalendarRules.label(v.paintDate()) + " " + hours(v.startHour()) + "–" + hours(v.endHour()));
+            row.put("formComplete", v.formComplete());
+            row.put("deliveryKind", v.deliveryKind());
+            row.put("deliveryDate", v.handoffDate() == null ? null : v.handoffDate().toString());
+            row.put("pickupHour", v.pickupHour());
+            row.put("market", v.marketName());
+            row.put("delivery", describeDelivery(v));
+            rows.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("today", LocalDate.now(clock.withZone(zone)).toString());
+        out.put("count", rows.size());
+        out.put("sessions", rows);
+        return out;
+    }
+
+    private McpSchema.CallToolResult movePaintSession(Map<String, Object> a, StaffUser user) {
+        UUID orderId = UUID.fromString(orderService.getOrderByCode(requiredString(a, "orderCode")).id());
+        String itemText = optionalString(a, "itemId");
+        LocalDate date = optionalDate(a, "date");
+        double start = requiredNumber(a, "startHour");
+        Double end = a.get("endHour") == null ? null : requiredNumber(a, "endHour");
+
+        List<AgendaService.SessionView> items = agendaService.sessionsOfOrder(orderId);
+        AgendaService.SessionView item;
+        if (itemText != null) {
+            UUID itemId = uuid(itemText, "itemId");
+            item = items.stream().filter(v -> v.itemId().equals(itemId)).findFirst()
+                    .orElseThrow(() -> new ToolInputException("That item is not part of this order. Use get_order for the item ids."));
+            if (item.paintDate() == null) throw new ToolInputException("That ornament has no paint session.");
+        } else {
+            List<AgendaService.SessionView> open = items.stream()
+                    .filter(v -> v.paintDate() != null && !v.handedOver() && v.productionStatus() != ProductionStatus.FINISHED).toList();
+            if (open.isEmpty()) throw new ToolInputException("This order has no paint session still to paint.");
+            if (open.size() > 1) {
+                throw new ToolInputException("This order has " + open.size() + " ornaments still to paint. Call again with itemId, one of:\n- "
+                        + String.join("\n- ", open.stream().map(McpTools::describeCandidate).toList()));
+            }
+            item = open.getFirst();
+        }
+        UUID itemId = item.itemId();
+        String from = describeSession(item);
+
+        AgendaService.SessionView after;
+        try {
+            if (!isConfirmed(a)) {
+                after = dryRun(() -> {
+                    agendaService.moveBlock(itemId, date, start, end);
+                    return find(agendaService.sessionsOfOrder(orderId), itemId);
+                });
+                return preview("Move the paint session of order " + item.orderCode() + " (" + describeOrnament(item) + "): "
+                        + from + " → " + describeSession(after) + ". Delivery: " + describeDelivery(after) + ".", List.of());
+            }
+            agendaService.moveBlock(itemId, date, start, end);
+        } catch (ApiException e) {
+            // The server's reason, plus what the chat needs to choose the next step.
+            String reason = e.getMessage() == null ? "" : e.getMessage().trim();
+            throw new ToolInputException(reason + (reason.endsWith(".") ? "" : ".") + " Nothing changed. Current session: " + from + "; delivery: "
+                    + describeDelivery(item) + ". To paint after the delivery day, use change_delivery first.");
+        }
+        after = find(agendaService.sessionsOfOrder(orderId), itemId);
+        log.info("MCP move_paint_session by staff user {}: item {}", user.getId(), itemId);
+        return done("Moved. Paint session of order " + item.orderCode() + " (" + describeOrnament(item) + "): "
+                + from + " → " + describeSession(after) + ". Delivery: " + describeDelivery(after) + ".", sessionJson(after));
+    }
+
+    private McpSchema.CallToolResult changeDelivery(Map<String, Object> a, StaffUser user) {
+        UUID orderId = UUID.fromString(orderService.getOrderByCode(requiredString(a, "orderCode")).id());
+        String itemText = optionalString(a, "itemId");
+        String postText = optionalString(a, "postDate");
+        String dayText = optionalString(a, "marketDayId");
+        if (postText != null && dayText != null) throw new ToolInputException("Give postDate or marketDayId, not both.");
+        if (postText == null && dayText == null) throw new ToolInputException("Give postDate (Post) or marketDayId (market pickup).");
+        LocalDate postDate = postText == null ? null : parseDate(postText, "postDate");
+        UUID marketDayId = dayText == null ? null : uuid(dayText, "marketDayId");
+        Double pickupHour = a.get("pickupHour") == null ? null : requiredNumber(a, "pickupHour");
+        DeliveryKind target = postDate != null ? DeliveryKind.POST : DeliveryKind.MARKET;
+
+        List<AgendaService.SessionView> items = agendaService.sessionsOfOrder(orderId);
+        AgendaService.SessionView item;
+        if (itemText != null) {
+            UUID itemId = uuid(itemText, "itemId");
+            item = items.stream().filter(v -> v.itemId().equals(itemId)).findFirst()
+                    .orElseThrow(() -> new ToolInputException("That item is not part of this order. Use get_order for the item ids."));
+        } else {
+            List<AgendaService.SessionView> open = items.stream()
+                    .filter(v -> !v.handedOver() && v.deliveryKind() != DeliveryKind.DELIVERY).toList();
+            List<AgendaService.SessionView> same = open.stream().filter(v -> v.deliveryKind() == target).toList();
+            List<AgendaService.SessionView> other = open.stream().filter(v -> v.deliveryKind() != target).toList();
+            // One Post day per order: any Post ornament stands for the whole parcel.
+            boolean wholeParcel = target == DeliveryKind.POST && !same.isEmpty();
+            List<AgendaService.SessionView> pool = !same.isEmpty() ? same : other;
+            if (pool.isEmpty()) throw new ToolInputException("This order has no ornament whose delivery can change.");
+            if (pool.size() > 1 && !wholeParcel) {
+                throw new ToolInputException("Several ornaments of this order could change. Call again with itemId, one of:\n- "
+                        + String.join("\n- ", pool.stream().map(McpTools::describeCandidate).toList()));
+            }
+            item = pool.getFirst();
+        }
+        UUID itemId = item.itemId();
+        List<AgendaService.SessionView> parcelBefore = items.stream()
+                .filter(v -> !v.handedOver() && (v.itemId().equals(itemId) || (target == DeliveryKind.POST && v.deliveryKind() == DeliveryKind.POST)))
+                .toList();
+        String was = describeDelivery(item);
+        String scope = target == DeliveryKind.POST && parcelBefore.size() > 1
+                ? "the Post parcel of order " + item.orderCode() + " (" + parcelBefore.size() + " ornaments)"
+                : "order " + item.orderCode() + " (" + describeOrnament(item) + ")";
+        String note = "No e-mail is sent to the customer; Track shows the new day.";
+
+        if (!isConfirmed(a)) {
+            AgendaService.SessionView after = dryRun(() -> {
+                orderService.changeItemHandoff(orderId, itemId, marketDayId, pickupHour, postDate);
+                return find(agendaService.sessionsOfOrder(orderId), itemId);
+            });
+            List<String> warnings = new ArrayList<>();
+            if (item.deliveryKind() != after.deliveryKind()) {
+                warnings.add("The delivery kind changes; price and Post fee stay as sold.");
+                if (after.deliveryKind() == DeliveryKind.POST) warnings.add("Check that the order has a shipping address (get_customer_contact).");
+            }
+            return preview("Delivery of " + scope + ": " + was + " → " + describeDelivery(after) + ". " + note, warnings);
+        }
+        orderService.changeItemHandoff(orderId, itemId, marketDayId, pickupHour, postDate);
+        AgendaService.SessionView after = find(agendaService.sessionsOfOrder(orderId), itemId);
+        log.info("MCP change_delivery by staff user {}: item {}", user.getId(), itemId);
+        return done("Saved. Delivery of " + scope + ": " + was + " → " + describeDelivery(after) + ". " + note, sessionJson(after));
+    }
+
+    /** Runs a write and rolls it back, so a preview applies every server rule without leaving a change. */
+    private <T> T dryRun(java.util.function.Supplier<T> body) {
+        return transactions.execute(status -> {
+            status.setRollbackOnly();
+            return body.get();
+        });
+    }
+
+    private static AgendaService.SessionView find(List<AgendaService.SessionView> items, UUID itemId) {
+        return items.stream().filter(v -> v.itemId().equals(itemId)).findFirst()
+                .orElseThrow(() -> new ToolInputException("The ornament is no longer part of an active order."));
+    }
+
+    private static Map<String, Object> sessionJson(AgendaService.SessionView v) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("orderCode", v.orderCode());
+        out.put("itemId", v.itemId().toString());
+        out.put("paintDate", v.paintDate() == null ? null : v.paintDate().toString());
+        out.put("startHour", v.startHour());
+        out.put("endHour", v.endHour());
+        out.put("deliveryKind", v.deliveryKind());
+        out.put("deliveryDate", v.handoffDate() == null ? null : v.handoffDate().toString());
+        out.put("pickupHour", v.pickupHour());
+        out.put("market", v.marketName());
+        out.put("arrivalFrom", v.arrivalFrom() == null ? null : v.arrivalFrom().toString());
+        out.put("arrivalTo", v.arrivalTo() == null ? null : v.arrivalTo().toString());
+        return out;
+    }
+
+    private static String describeOrnament(AgendaService.SessionView v) {
+        List<String> parts = new ArrayList<>();
+        if (v.kind() == ItemKind.GENERIC) parts.add("finished piece");
+        if (v.size() != null) parts.add(v.size().name().toLowerCase(Locale.ROOT));
+        if (v.color() != null) parts.add(v.color().name().toLowerCase(Locale.ROOT));
+        if (v.finish() != null) parts.add(v.finish().name().toLowerCase(Locale.ROOT));
+        return parts.isEmpty() ? "ornament" : String.join(" ", parts);
+    }
+
+    private static String describeSession(AgendaService.SessionView v) {
+        if (v.paintDate() == null) return "no session";
+        return CalendarRules.label(v.paintDate()) + " " + hours(v.startHour()) + "–" + hours(v.endHour());
+    }
+
+    private static String describeCandidate(AgendaService.SessionView v) {
+        return v.itemId() + ": " + describeOrnament(v) + ", session " + describeSession(v)
+                + " (" + v.productionStatus().name().toLowerCase(Locale.ROOT) + "), delivery " + describeDelivery(v);
+    }
+
+    private static String describeDelivery(AgendaService.SessionView v) {
+        if (v.handoffDate() == null) return "none";
+        String day = CalendarRules.label(v.handoffDate());
+        return switch (v.deliveryKind()) {
+            case MARKET -> "Market pickup " + day + (v.pickupHour() == null ? "" : " " + hours(v.pickupHour()))
+                    + (v.marketName() == null ? "" : " at " + v.marketName());
+            case POST -> "Post " + day + (v.arrivalFrom() == null ? ""
+                    : ", arrives " + CalendarRules.label(v.arrivalFrom()) + "–" + CalendarRules.label(v.arrivalTo()));
+            case DELIVERY -> "Vienna delivery " + day;
+        };
     }
 
     private static boolean quarterHour(double hour) {

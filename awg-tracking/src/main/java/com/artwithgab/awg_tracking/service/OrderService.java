@@ -578,11 +578,16 @@ public class OrderService {
 
     /**
      * Staff re-arrange one ornament's handoff: another market day and hour for a pickup, or another Post day for
-     * the order's parcel (its Post ornaments travel together). The paint session is not touched, so it must
-     * already fit the new handoff. No e-mail is sent: Track shows the new day.
+     * the order's parcel (its Post ornaments travel together). The fields sent decide the kind, so a pickup can
+     * become Post ({@code postDate}) and a Post ornament a pickup ({@code marketDayId}). The paint session is
+     * not touched, so it must already fit the new handoff. Price and fee stay as sold. No e-mail is sent: Track
+     * shows the new day.
      */
     @Transactional
     public void changeItemHandoff(UUID orderId, UUID itemId, UUID marketDayId, Double pickupHour, LocalDate postDate) {
+        if (marketDayId != null && postDate != null) {
+            throw new BadRequestException("Choose either a market day or a Post day, not both.").code("VALIDATION").field("postDate");
+        }
         calendarService.lockSchedule();
         Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         requireActive(order);
@@ -597,9 +602,14 @@ public class OrderService {
         if (pickupHour != null && !Double.isFinite(pickupHour)) {
             throw new BadRequestException("Choose a pickup hour.").code("VALIDATION").field("pickupHour");
         }
+        if (item.getDeliveryKind() == DeliveryKind.DELIVERY) {
+            throw new ConflictException("Vienna deliveries cannot be changed here.").code("HANDOFF_FIXED");
+        }
+        DeliveryKind current = item.getDeliveryKind();
+        DeliveryKind target = postDate != null ? DeliveryKind.POST : marketDayId != null ? DeliveryKind.MARKET : current;
         AgendaService.Snapshot s = agendaService.snapshot();
         CalendarIndex index = s.index();
-        switch (item.getDeliveryKind()) {
+        switch (target) {
             case MARKET -> {
                 if (marketDayId == null) throw new BadRequestException("Choose a pickup day.").code("VALIDATION").field("marketDayId");
                 MarketDay day = index.byId(marketDayId).filter(d -> d.getMarket().getKind() == MarketKind.MARKET)
@@ -625,24 +635,44 @@ public class OrderService {
                         throw new ConflictException(paintedLaterMessage("This ornament is", paintDate, paintEnd, "pickup")).code("PAINT_AFTER_HANDOFF");
                     }
                     // A new same-day promise still needs Gaby at that stall; changing only the hour of an agreed pickup does not.
-                    boolean sameDay = index.pickupDay(item).map(current -> current.getId().equals(day.getId())).orElse(false);
+                    boolean sameDay = current == DeliveryKind.MARKET
+                            && index.pickupDay(item).map(was -> was.getId().equals(day.getId())).orElse(false);
                     if (!sameDay) s.assertPaintingLocation(paintDate, day);
                 }
+                if (current == DeliveryKind.POST) {
+                    // The rest of the parcel stays Post; finished pieces may only travel with a personalised one.
+                    List<OrderItem> rest = order.getOrderItems().stream()
+                            .filter(i -> i != item && i.getDeliveryKind() == DeliveryKind.POST && !i.isHandedOver()).toList();
+                    if (!rest.isEmpty() && rest.stream().noneMatch(i -> i.getItemKind() == ItemKind.CUSTOM)) {
+                        throw new ConflictException("Finished ornaments can only ship with a personalised ornament in the same parcel. "
+                                + "Change their delivery first.").code("SHIPPING_NEEDS_CUSTOM");
+                    }
+                }
+                item.setDeliveryKind(DeliveryKind.MARKET);
                 item.setHandoffDate(day.getDate());
                 item.setHandoffDay(day);
                 item.setPickUpTime(hour == null ? null : Hours.toTime(hour));
+                item.setArrivalFrom(null);
+                item.setArrivalTo(null);
             }
             case POST -> {
                 if (postDate == null) throw new BadRequestException("Choose a Post day.").code("VALIDATION").field("postDate");
                 if (postDate.isBefore(index.today())) {
                     throw new BadRequestException("That day has already passed.").code("VALIDATION").field("postDate");
                 }
-                PostShipping calendar = shippingService.calendar(pricingService.current());
-                if (!calendar.isCollectionOn(postDate)) {
-                    throw new BadRequestException("The Post does not collect on that day.").code("VALIDATION").field("postDate");
+                var prices = pricingService.current();
+                PostShipping calendar = shippingService.calendar(prices);
+                // By hand any working day works; automatic planning keeps to the collection days.
+                if (!calendar.takesParcelsOn(postDate)) {
+                    throw new BadRequestException("The Post does not take parcels on that day.").code("VALIDATION").field("postDate");
                 }
                 List<OrderItem> parcel = order.getOrderItems().stream()
-                        .filter(i -> i.getDeliveryKind() == DeliveryKind.POST && !i.isHandedOver()).toList();
+                        .filter(i -> (i == item || i.getDeliveryKind() == DeliveryKind.POST) && !i.isHandedOver()).toList();
+                if (current == DeliveryKind.MARKET && item.getItemKind() != ItemKind.CUSTOM
+                        && (!prices.finishedWithCustom() || parcel.stream().noneMatch(i -> i.getItemKind() == ItemKind.CUSTOM))) {
+                    throw new ConflictException("A finished ornament can only go by Post together with a personalised Post ornament of the same order.")
+                            .code("SHIPPING_NEEDS_CUSTOM");
+                }
                 for (OrderItem each : parcel) {
                     if (each.getItemKind() == ItemKind.CUSTOM && each.getProductionStatus() != ProductionStatus.FINISHED
                             && each.getPaintStart() != null && each.getPaintStart().toLocalDate().isAfter(postDate)) {
@@ -652,6 +682,9 @@ public class OrderService {
                 }
                 PostShipping.Window window = calendar.arrivalFor(postDate);
                 for (OrderItem each : parcel) {
+                    each.setDeliveryKind(DeliveryKind.POST);
+                    each.setHandoffDay(null);
+                    each.setPickUpTime(null);
                     each.setHandoffDate(postDate);
                     each.setArrivalFrom(window.arrivalFrom());
                     each.setArrivalTo(window.arrivalTo());

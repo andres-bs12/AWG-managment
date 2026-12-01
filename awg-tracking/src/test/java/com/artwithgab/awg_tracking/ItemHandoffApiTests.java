@@ -136,10 +136,24 @@ class ItemHandoffApiTests extends ApiTestSupport {
                 .andExpect(jsonPath("$.items[0].delivery.deliveryDate").value("2026-12-01"))
                 .andExpect(jsonPath("$.items[1].delivery.deliveryDate").value("2026-12-01"));
 
-        // Thursday is not a Post day; Friday is.
-        handoff(token, order, item, Map.of("postDate", "2026-12-03"))
+        // By hand any working day works (owner, 1 Dec): Saturday and the 8 Dec holiday do not.
+        handoff(token, order, item, Map.of("postDate", "2026-12-05"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.field").value("postDate"))
+                .andExpect(jsonPath("$.message").value("The Post does not take parcels on that day."));
+        handoff(token, order, item, Map.of("postDate", "2026-12-08"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.field").value("postDate"));
         handoff(token, order, item, Map.of()).andExpect(status().isBadRequest()).andExpect(jsonPath("$.field").value("postDate"));
+        // Wednesday is not a collection day, but staff may take the parcel to the Post office.
+        handoff(token, order, item, Map.of("postDate", "2026-12-02")).andExpect(status().isNoContent());
+        bundle(token, order)
+                .andExpect(jsonPath("$.items[1].delivery.deliveryDate").value("2026-12-02"))
+                .andExpect(jsonPath("$.items[1].delivery.arrivalFrom").value("2026-12-04"))
+                .andExpect(jsonPath("$.items[1].delivery.arrivalTo").value("2026-12-07"));
+        // Monday 7 Dec: the 8 Dec holiday does not count as a transit day.
+        handoff(token, order, item, Map.of("postDate", "2026-12-07")).andExpect(status().isNoContent());
+        bundle(token, order)
+                .andExpect(jsonPath("$.items[0].delivery.arrivalFrom").value("2026-12-10"))
+                .andExpect(jsonPath("$.items[0].delivery.arrivalTo").value("2026-12-11"));
         handoff(token, order, item, Map.of("postDate", "2026-12-04")).andExpect(status().isNoContent());
         bundle(token, order)
                 .andExpect(jsonPath("$.items[0].delivery.deliveryDate").value("2026-12-04"))
@@ -175,5 +189,112 @@ class ItemHandoffApiTests extends ApiTestSupport {
         move(token, postItem, "2026-12-01", 10.0).andExpect(status().isNoContent());
         bundle(token, post).andExpect(jsonPath("$.blocks[0].startHour").value(10.0));
         move(token, postItem, "2026-12-02", 10.0).andExpect(status().isBadRequest());
+    }
+
+    // ---- switching between market pickup and Post (owner, 1 Dec 2026) -------------------------
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.artwithgab.awg_tracking.repository.OrderRepository orders;
+
+    @Test
+    void aPickupBecomesPostAndJoinsTheParcelOfTheOrder() throws Exception {
+        String token = login();
+        String sat = dayId(token, SAT);
+        String order = saleOk(token, customItem(false, TUE, 10.0, 11.0, "market", sat, 14.0), customPost(WED, 10.0));
+        bundle(token, order).andExpect(jsonPath("$.items[0].delivery.kind").value("market"));
+        String pickupItem = firstItem(token, order);
+
+        handoff(token, order, pickupItem, Map.of("postDate", "2026-12-04")).andExpect(status().isNoContent());
+        bundle(token, order)
+                .andExpect(jsonPath("$.items[0].delivery.kind").value("post"))
+                .andExpect(jsonPath("$.items[1].delivery.kind").value("post"))
+                .andExpect(jsonPath("$.items[0].delivery.pickupHour").doesNotExist())
+                .andExpect(jsonPath("$.items[0].delivery.marketName").doesNotExist())
+                .andExpect(jsonPath("$.items[0].delivery.deliveryDate").value("2026-12-04"))
+                .andExpect(jsonPath("$.items[1].delivery.deliveryDate").value("2026-12-04"))
+                .andExpect(jsonPath("$.items[0].delivery.arrivalFrom").value("2026-12-09"))
+                .andExpect(jsonPath("$.items[1].delivery.arrivalFrom").value("2026-12-09"));
+        // The old pickup day no longer lists it; the Post day does.
+        mvc.perform(get("/api/agenda/days/" + SAT).header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.deliveries.length()").value(0));
+        mvc.perform(get("/api/agenda/days/2026-12-04").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.deliveries.length()").value(2))
+                .andExpect(jsonPath("$.deliveries[0].deliveryKind").value("post"));
+    }
+
+    @Test
+    void aPickupLeftOnAPastDayGoesByPostAndItsSessionMovesToToday() throws Exception {
+        String token = login();
+        String order = saleOk(token, customItem(false, TUE, 11.0, 12.0, "market", dayId(token, SAT), 14.0));
+        String item = firstItem(token, order);
+        // As in production on 1 Dec: pickup on a market day that has passed and the session left on an earlier day.
+        var stored = orders.findById(java.util.UUID.fromString(order)).orElseThrow().getOrderItems().getFirst();
+        stored.setHandoffDay(null);
+        stored.setHandoffDate(java.time.LocalDate.parse("2026-11-22"));
+        stored.setPaintStart(java.time.LocalDateTime.parse("2026-11-21T10:00"));
+        stored.setPaintEnd(java.time.LocalDateTime.parse("2026-11-21T11:00"));
+        orders.flush();
+
+        // Neither the session nor a pickup can be placed after the passed pickup ...
+        move(token, item, TUE, 10.0).andExpect(status().isBadRequest());
+        // ... but the ornament can go by Post tomorrow (a Wednesday), and then be painted today.
+        handoff(token, order, item, Map.of("postDate", WED)).andExpect(status().isNoContent());
+        move(token, item, TUE, 10.0).andExpect(status().isNoContent());
+        bundle(token, order)
+                .andExpect(jsonPath("$.items[0].delivery.kind").value("post"))
+                .andExpect(jsonPath("$.items[0].delivery.deliveryDate").value(WED))
+                .andExpect(jsonPath("$.items[0].delivery.arrivalFrom").value("2026-11-27"))
+                .andExpect(jsonPath("$.items[0].delivery.arrivalTo").value("2026-11-30"))
+                .andExpect(jsonPath("$.blocks[0].startHour").value(10.0));
+    }
+
+    @Test
+    void aPostOrnamentBecomesAPickupAndTheRestOfTheParcelStaysPost() throws Exception {
+        String token = login();
+        String sat = dayId(token, SAT);
+        String order = saleOk(token, customPost(TUE, 10.0), customPost(WED, 10.0));
+        String item = firstItem(token, order);
+
+        handoff(token, order, item, Map.of("marketDayId", sat, "postDate", "2026-12-04"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION"));
+        handoff(token, order, item, Map.of("marketDayId", sat))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.field").value("pickupHour"));
+        handoff(token, order, item, Map.of("marketDayId", sat, "pickupHour", 15.0)).andExpect(status().isNoContent());
+        bundle(token, order)
+                .andExpect(jsonPath("$.items[0].delivery.kind").value("market"))
+                .andExpect(jsonPath("$.items[0].delivery.marketDayId").value(sat))
+                .andExpect(jsonPath("$.items[0].delivery.pickupHour").value(15.0))
+                .andExpect(jsonPath("$.items[0].delivery.arrivalFrom").doesNotExist())
+                .andExpect(jsonPath("$.items[1].delivery.kind").value("post"))
+                .andExpect(jsonPath("$.items[1].delivery.deliveryDate").value("2026-12-01"));
+        mvc.perform(get("/api/agenda/days/" + SAT).header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.deliveries.length()").value(1))
+                .andExpect(jsonPath("$.deliveries[0].timeLabel").value("15:00"));
+    }
+
+    @Test
+    void aFinishedPieceGoesByPostOnlyWithAPersonalisedPostOrnament() throws Exception {
+        String token = login();
+        String sat = dayId(token, SAT);
+        String order = saleOk(token, customItem(false, TUE, 10.0, 11.0, "market", sat, 14.0), finishedItem());
+        String custom = read(bundle(token, order).andReturn(), "$.items[0].id");
+        String finished = read(bundle(token, order).andReturn(), "$.items[1].id");
+
+        handoff(token, order, finished, Map.of("postDate", "2026-12-04"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SHIPPING_NEEDS_CUSTOM"));
+        handoff(token, order, custom, Map.of("postDate", "2026-12-04")).andExpect(status().isNoContent());
+        handoff(token, order, finished, Map.of("postDate", "2026-12-04")).andExpect(status().isNoContent());
+        bundle(token, order).andExpect(jsonPath("$.items[1].delivery.kind").value("post"));
+        // The personalised ornament cannot leave a finished piece alone in the parcel.
+        handoff(token, order, custom, Map.of("marketDayId", sat, "pickupHour", 15.0))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SHIPPING_NEEDS_CUSTOM"));
+    }
+
+    @Test
+    void viennaDeliveriesStayFixed() throws Exception {
+        String token = login();
+        String order = legacyViennaOrder(token, 10.0, false);
+        handoff(token, order, firstItem(token, order), Map.of("postDate", "2026-12-04"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("HANDOFF_FIXED"));
     }
 }
