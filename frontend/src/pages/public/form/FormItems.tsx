@@ -40,7 +40,7 @@ export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, 
       const item = draft.find(row => row.orderItemId === source.id)
       // A ready-made piece has nothing to fill in.
       if (!item) return <section key={source.id} className={styles.item} data-form-ornament>
-        <h2>{source.petName || t('ornamentN', { n: index + 1 })}</h2>
+        <h3>{source.petName || t('ornamentN', { n: index + 1 })}</h3>
         <div className={styles.chosen} data-form-chosen>
           <div className={styles.chosenArt}><OrnamentPreview item={previewItem(source)} static /></div>
           <div className={styles.chosenText}><p className={styles.muted}>{t('finishedOrnament')}</p><p className={styles.chosenFacts}>{[look(source), source.withName ? source.backName : ''].filter(Boolean).join(' · ')}</p></div>
@@ -50,7 +50,7 @@ export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, 
       // No box around an ornament (owner, 2026-12-01): on a phone its border and padding cost width the fields need.
       return <section key={id} className={styles.item} data-form-ornament onFocusCapture={() => setActiveId(id)}>
         {/* Same rule as /buy: "Kugel 1 von 2" only helps when there are several. */}
-        {items.length > 1 && <h2 id={`form-editor-${id}`} tabIndex={-1}>{`${t('multiEditorHeading', { n: index + 1, total: items.length })}${item.petName.trim() ? ` – ${item.petName.trim()}` : ''}`}</h2>}
+        {items.length > 1 && <h3 id={`form-editor-${id}`} tabIndex={-1}>{`${t('multiEditorHeading', { n: index + 1, total: items.length })}${item.petName.trim() ? ` – ${item.petName.trim()}` : ''}`}</h3>}
         <div className={styles.chosen} data-form-chosen>
           <div className={styles.chosenArt}><OrnamentPreview item={previewItem(source, item)} static /></div>
           <div className={styles.chosenText}><p className={styles.muted}>{t('formChosen')}</p><p className={styles.chosenFacts}>{look(source)}</p></div>

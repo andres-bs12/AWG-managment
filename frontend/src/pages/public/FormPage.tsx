@@ -1,6 +1,6 @@
 import { DEFAULT_BACK_NAME_MAX, paintedNameValid } from '../../lib/paintedName'
 import { keepFormFocusVisible } from '../../lib/publicFormFocus'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { CustomerFormView, OrderItem } from '../../domain/types'
@@ -74,7 +74,19 @@ function CustomerForm({ token }: { token: string }) {
   const sendingRef = useRef(false)
   // The letter limit is a staff setting; the server re-checks it, so the default is only a fallback.
   const [backNameMax, setBackNameMax] = useState(DEFAULT_BACK_NAME_MAX)
-  useEffect(() => { let active = true; api.shop.getConfig().then(config => { if (active && config.backNameMax) setBackNameMax(config.backNameMax) }).catch(() => {}); return () => { active = false } }, [])
+  const alive = useRef(true)
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const loadLimit = useCallback(() => api.shop.getConfig()
+    .then(config => { if (alive.current && config.backNameMax) setBackNameMax(config.backNameMax); return true })
+    .catch(() => false), [])
+  // On a weak connection the first read can fail: without the saved limit the hint and the green state would promise
+  // more letters than the server accepts, so it is read again a few times.
+  useEffect(() => {
+    let timer = 0, tries = 0
+    const read = () => { void loadLimit().then(ok => { if (!ok && alive.current && ++tries < 4) timer = window.setTimeout(read, 1500 * tries) }) }
+    read()
+    return () => window.clearTimeout(timer)
+  }, [loadLimit])
   const uploads = useRef(new Set<string>())
   // One screen: nothing takes the focus on load. A failed check or send asks for the field or the message.
   const focusRequest = useRef<string | null>(null)
@@ -104,7 +116,8 @@ function CustomerForm({ token }: { token: string }) {
       const field = document.getElementById(id) ?? document.getElementById(id.replace('photos-', 'photos-block-'))
       const details = field?.closest('details')
       if (details) details.open = true
-      field?.focus(); focusRequest.current = null
+      // The field may already hold the focus (the send button keeps it there): focusing again would not scroll.
+      field?.focus({ preventScroll: true }); field?.scrollIntoView({ block: 'center', behavior: 'instant' }); focusRequest.current = null
     }
   }, [loading, terminal, errors, serverField, view, issue])
 
@@ -188,7 +201,7 @@ function CustomerForm({ token }: { token: string }) {
   }
   async function submit() {
     if (sendingRef.current || uploads.current.size || showErrors(validate())) return
-    sendingRef.current = true; setSending(true); setIssue(null)
+    sendingRef.current = true; setSending(true); setIssue(null); setServerField(null)
     try {
       const result = await api.forms.submitForm(token, { address: view?.needsAddress ? draft.address : undefined, customerName: draft.customerName, phone: draft.phone, email: draft.email, locale,
         items: draft.items.map(({ orderItemId, petName, backName, note, photos }) => ({ orderItemId, petName: formItems.find(source => source.id === orderItemId)?.withName && backName.trim() ? petNameFromBack(backName) : petName, backName, note, photos })),
@@ -207,6 +220,8 @@ function CustomerForm({ token }: { token: string }) {
       const itemIds: Record<string, string> = { petName: 'back', backName: 'back', note: 'note', photos: 'photos' }
       const contactIds: Record<string, string> = { customerName: 'form-name', phone: 'form-phone', email: 'form-email', address: 'form-line1', 'address.line1': 'form-line1', 'address.line2': 'form-line2', 'address.postalCode': 'form-postal', 'address.city': 'form-city' }
       const id = item && itemIds[name] ? `${itemIds[name]}-${item.orderItemId}` : contactIds[field]
+      // A refused name usually means the letter limit on screen is not the saved one: read it again.
+      if (name === 'backName' || name === 'petName') void loadLimit()
       if (id) { focusRequest.current = id; setErrors({}); setServerField({ id, issue: error }) }
       // A failed send must be seen: the message takes the focus, which also scrolls it into view on a phone.
       else { focusRequest.current = 'form-issue'; setIssue(error) }
@@ -216,7 +231,7 @@ function CustomerForm({ token }: { token: string }) {
   if (loading) return <PublicPage><OrnamentLoader /></PublicPage>
   if (terminal || !view) return <PublicState title={t(terminal ? terminalTitle[terminal] : 'formLoadTitle')} error={terminal !== 'locked'}>
     <p>{terminal ? t(`formState_${terminal}`) : apiError(issue, locale, t('formLoadError')).text}</p>
-    {!terminal && <Button onClick={() => { setLoading(true); setIssue(null); setTerminal(null); setRetry(value => value + 1) }}>{t('shopRetry')}</Button>}
+    {!terminal && <Button onClick={() => { setLoading(true); setIssue(null); setTerminal(null); focusRequest.current = 'form-heading'; setRetry(value => value + 1) }}>{t('shopRetry')}</Button>}
     {view && terminal === 'locked' ? <ButtonLink to={`/track/${encodeURIComponent(view.orderCode)}`}>{t('goTrack')}</ButtonLink> : <ButtonLink to="/">{t('backHome')}</ButtonLink>}
   </PublicState>
 
@@ -228,11 +243,23 @@ function CustomerForm({ token }: { token: string }) {
   const contactDone = validFields.length === Object.keys(filled).length
   // One screen and one button that sends (owner, 2026-12-01): customers took "Weiter" for the end and left the
   // review step without sending. What was set at the stall is shown closed; what is missing is a short checklist.
-  return <form data-public-page className={`${shell.page} ${styles.form}`} noValidate onFocus={keepFormFocusVisible} onSubmit={event => { event.preventDefault(); if (uploads.current.size) return; void submit() }}>
-    <PageHeader id="form-heading" title={t('formTitle')}><p>{t(view.alreadySubmitted ? 'formLeadSaved' : 'formLead')}</p></PageHeader>
+  return <form data-public-page className={`${shell.page} ${styles.form}`} noValidate onFocus={keepFormFocusVisible}
+    // One screen: Enter (or "Go" on a phone keyboard) inside a field moves on to the next one. Only the button sends,
+    // so nobody sends before reaching the note at the end.
+    onKeyDown={event => {
+      const target = event.target as HTMLElement
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(target instanceof HTMLInputElement) || target.type === 'file') return
+      event.preventDefault()
+      const fields = [...event.currentTarget.querySelectorAll<HTMLElement>('input:not([type="file"]), textarea, button[type="submit"]')]
+      fields[fields.indexOf(target) + 1]?.focus()
+    }}
+    onSubmit={event => { event.preventDefault(); if (uploads.current.size) return; void submit() }}>
+    <PageHeader id="form-heading" title={t('formTitle')}><p>{t(view.alreadySubmitted && draft.items.every(item => item.photos.length > 0 && !item.photosNeedReload) ? 'formLeadSaved' : 'formLead')}</p></PageHeader>
     {storageError && <p className={styles.muted} role="status">{t('shopStorageError')}</p>}
     {issue != null && <p id="form-issue" tabIndex={-1} className={styles.error} role="alert">{apiError(issue, locale, t('formSaveError')).text}</p>}
     <section className={styles.step} aria-labelledby="form-heading">
+      {/* Keeps the outline h1 → h2 → h3 (ornament headings, the order strip and the error summary are h3). */}
+      <h2 className="visually-hidden">{t(allItems.length > 1 ? 'formOrnamentsMany' : 'formOrnamentsOne')}</h2>
       <ErrorSummary errors={summaryErrors} onFocus={id => { const control = document.getElementById(id) ?? document.getElementById(id.replace('photos-', 'photos-block-')); const details = control?.closest('details'); if (details) details.open = true; control?.focus() }} />
       <div className={styles.details}>
         <div className={styles.ornaments}><FormItems backNameMax={backNameMax} items={view.items ?? [view.item]} draft={draft.items} errors={displayedErrors} photoErrors={Object.fromEntries(Object.entries(photoErrors).map(([id, key]) => [id, key ? t(key) : '']))} patch={patchItem} addFiles={addFiles} validate={validateField} /></div>

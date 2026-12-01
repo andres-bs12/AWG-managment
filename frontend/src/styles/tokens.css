@@ -135,7 +135,7 @@
   /* QR form (2026-12-01): one step larger text and bigger photo tiles for older customers on a phone. */
   --type-form-body-size: 1.125rem;
   --type-form-hint-size: 1rem;
-  --size-photo-form: 104px;
+  --size-photo-form: 6.5rem;
   --icon-check-on-primary: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
   --size-progress-rail: 4px;
   --layout-reading-max: 680px;

@@ -13,8 +13,8 @@
 /* Dividers breathe: 32px above and below each one (owner, 2026-12-01: 24px read as cramped at the larger text size). */
 .contact { min-width: 0; padding-top: var(--space-6); border-top: var(--border-thin) solid var(--color-border); }
 .item { display: grid; gap: var(--space-5); min-width: 0; }
-.item h2 { margin: 0; font-family: var(--font-display); font-size: var(--type-h3-size); line-height: var(--type-h3-line); font-weight: var(--type-h3-weight); letter-spacing: var(--type-h3-tracking); }
-.item h2:focus { outline: none; box-shadow: none; }
+.item h3 { margin: 0; font-family: var(--font-display); font-size: var(--type-h3-size); line-height: var(--type-h3-line); font-weight: var(--type-h3-weight); letter-spacing: var(--type-h3-tracking); }
+.item h3:focus, .form h1:focus { outline: none; box-shadow: none; }
 .muted { text-wrap: pretty; margin: 0; color: var(--color-text-muted); font-size: var(--type-hint-size); line-height: var(--type-hint-line); }
 .error { margin: 0; color: var(--color-error); }
 .form :is(input, textarea, button, summary, [tabindex]) { scroll-margin-block: var(--space-5); }
@@ -40,5 +40,9 @@
 /* Green border and tint plus a small tick inside the field, at its end. Only colours and inner padding change, so
    the field keeps its size (owner: "que no les cambie el size"). */
 .form :global([data-field-control]) { position: relative; }
-.form input[data-valid='true'] { border-color: var(--color-success); background-color: var(--color-success-surface); padding-inline-end: var(--space-7); }
-.form :global([data-field-control]):has(input[data-valid='true'])::after { content: ''; position: absolute; inset-inline-end: var(--space-4); top: 50%; width: var(--space-2); height: var(--space-4); border-inline-end: var(--border-control) solid var(--color-success); border-bottom: var(--border-control) solid var(--color-success); transform: translateY(-50%) rotate(45deg); pointer-events: none; }
+/* `.form.form`: the shared Field rule has the same weight as a single-class selector and may load later. */
+.form.form input[data-valid='true'] { border-color: var(--color-success); background-color: var(--color-success-surface); padding-inline-end: var(--space-7); }
+.form.form :global([data-field-control]):has(input[data-valid='true'])::after { content: ''; position: absolute; inset-inline-end: var(--space-4); top: 50%; width: var(--space-2); height: var(--space-4); border-inline-end: var(--border-control) solid var(--color-success); border-bottom: var(--border-control) solid var(--color-success); transform: translateY(-50%) rotate(45deg); pointer-events: none; }
+/* The postcode field is too narrow for four digits plus a tick: it turns green without one. */
+.form.form input[id$='-postal'][data-valid='true'] { padding-inline-end: var(--space-3); }
+.form.form :global([data-field-control]):has(input[id$='-postal'][data-valid='true'])::after { content: none; }

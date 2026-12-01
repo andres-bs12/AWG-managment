@@ -204,7 +204,9 @@ test('the closed "already chosen" line: label and facts on one line, nothing to 
   expect(await page.locator('[data-form-ornament]').evaluate(node => ['Top', 'Right', 'Bottom', 'Left'].map(side => parseFloat(getComputedStyle(node).getPropertyValue(`border-${side.toLowerCase()}-width`))))).toEqual([0, 0, 0, 0])
   // One ornament: one section straight on the page, with no heading of its own.
   await expect(page.locator('[data-form-ornament]')).toHaveCount(1)
-  await expect(page.locator('form h2')).toHaveCount(0)
+  // The only h2 is the hidden one that keeps the outline h1 → h2 → h3.
+  await expect(page.locator('form h2')).toHaveCount(1)
+  await expect(page.locator('form h2')).toHaveClass(/visually-hidden/)
   // An order without a size says only what it has.
   await openPatched(page, 'frm-abs103', 'view.item = { ...view.item, size: undefined }; if (view.items) view.items = view.items.map(item => ({ ...item, size: undefined })); return view')
   await expect(chosenLine(page).getByText(/^Rot · Glänzend · Mit Namen$/)).toHaveCount(1)
@@ -310,6 +312,11 @@ test('the add-photo tile is a square like a photo, says so in words, and keeps b
   expect([Math.round(shot.width), Math.round(shot.height)]).toEqual([104, 104])
   expect([Math.round(tile.width), Math.round(tile.height)]).toEqual([104, 104])
   await axe(page); await noOverflow(page)
+  // At 200% text the tile grows with its label instead of letting the words spill out of a fixed square.
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+  const grown = await add.evaluate(node => ({ width: node.getBoundingClientRect().width, fits: node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight }))
+  expect(Math.round(grown.width)).toBe(208)
+  expect(grown.fits).toBe(true)
 })
 
 test('the whole form reads one step larger than the shop: 18px text and controls, 16px hints', async ({ page }) => {
@@ -346,6 +353,9 @@ for (const locale of ['de', 'en'] as const) test(`the lead thanks for the order 
   await expect(page.locator('input[id^="back-"]')).toHaveValue('LUNA')
   await expect(photoTask(page)).toHaveAttribute('data-done', 'true')
   await expect(page.locator('main')).not.toContainText(locale === 'de' ? 'brauche ich nur noch' : 'I just need')
+  // Taking the photo away means something is missing again: the lead stops saying "I have everything".
+  await page.getByRole('button', { name: locale === 'de' ? /^Foto .+ entfernen$/ : /^Remove photo/ }).click()
+  await expect(lead).toContainText(locale === 'de' ? 'brauche ich nur noch' : 'I just need')
 })
 
 test('title and lead are the same short, friendly text for one or several ornaments, with or without a name', async ({ page }) => {
@@ -502,6 +512,9 @@ test('Austrian address uses the common grid, validates postcode and editable cit
   await expect(page.locator('#form-line1')).toHaveAttribute('placeholder', 'z. B. Hauptstraße 12')
   await expect(page.locator('#form-line2')).toHaveAttribute('placeholder', 'z. B. Stiege 2, Tür 5')
   await expect(page.locator('#form-postal')).toHaveAttribute('placeholder', '1070')
+  // The stored postcode is valid: green, but without the tick and its padding (four digits would not fit beside it).
+  await expect(page.locator('#form-postal')).toHaveAttribute('data-valid', 'true')
+  expect(await page.locator('#form-postal').evaluate(node => [getComputedStyle(node.closest('[data-field-control]')!, '::after').content, getComputedStyle(node).paddingRight, getComputedStyle(node).borderTopColor])).toEqual(['none', '12px', 'rgb(20, 85, 58)'])
   await expect(page.locator('#form-city')).toHaveValue('Vienna')
   await expect(contactTask(page)).toHaveAttribute('data-done', 'true')
   await page.locator('#form-postal').fill('0123'); await page.locator('#form-city').fill('')
@@ -617,7 +630,7 @@ test('two ornaments keep fixed variants, independent details and the bought name
   // Each ornament is a section with its heading; the second is set apart by a top divider, not a box.
   const sections = page.locator('[data-form-ornament]')
   await expect(sections).toHaveCount(2)
-  for (const index of [0, 1]) await expect(sections.nth(index).locator('h2[id^="form-editor-"]')).toHaveCount(1)
+  for (const index of [0, 1]) await expect(sections.nth(index).locator('h3[id^="form-editor-"]')).toHaveCount(1)
   expect(await sections.evaluateAll(nodes => nodes.map(node => parseFloat(getComputedStyle(node).borderTopWidth) > 0))).toEqual([false, true])
   const overview = page.getByRole('list', { name: 'In deiner Bestellung' })
   await expect(overview.locator(':scope > li[data-ornament]')).toHaveCount(2)
@@ -770,4 +783,51 @@ test('works at 200% text size without horizontal scroll or overlapping controls'
   // The page never scrolls sideways. (Track's own 200% layout is not this form's concern: its shell clips
   // decorative scenery, and at 360 px a receipt price was seen 7 px past the shell; reported separately.)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+
+test('a name the server refuses makes the form read the saved letter limit again', async ({ page }) => {
+  await openForm(page); await fillForm(page)
+  await expect(page.locator('form')).toContainText('Max. 10 Buchstaben')
+  await page.route('**/api/forms/*', route => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'VALIDATION', field: 'items[0].backName', message: 'Use 1–6 letters.' }) }))
+  // Staff saved 6 letters in Stock, but this phone never managed to read it (weak signal at the stall).
+  await page.evaluate(async () => {
+    const clientPath = '/src/api/client.ts', httpPath = '/src/api/http/services.ts'
+    const { api } = await import(clientPath); const { httpApi } = await import(httpPath)
+    api.forms.submitForm = httpApi.forms.submitForm
+    const config = await api.shop.getConfig()
+    api.shop.getConfig = async () => ({ ...config, backNameMax: 6 })
+  })
+  const back = page.locator('input[id^="back-"]')
+  await back.fill('Maximilian')
+  await send(page).click()
+  await expect(back).toBeFocused()
+  await expect(page.locator('form')).toContainText('Max. 6 Buchstaben')
+  await expect(page).toHaveURL(new RegExp(`/form/${token}$`))
+})
+
+test('Enter inside a field moves to the next one; only the button sends', async ({ page }) => {
+  await openForm(page); await fillForm(page)
+  await page.locator('#form-phone').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('textarea')).toBeFocused()
+  await expect(page).toHaveURL(new RegExp(`/form/${token}$`))
+  // In the note Enter is a line break.
+  await page.keyboard.type('First line'); await page.keyboard.press('Enter'); await page.keyboard.type('second')
+  await expect(page.locator('textarea')).toHaveValue('First line\nsecond')
+  await send(page).click()
+  await savedOnTrack(page, 'de')
+})
+
+test('sending with the first missing field already focused still brings it into view', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await openForm(page)
+  const add = page.locator('button[id^="photos-"]')
+  await add.focus()
+  // The send button keeps the focus where it was (its mousedown is cancelled), far above the bottom of the form.
+  await send(page).scrollIntoViewIfNeeded()
+  await expect(add).not.toBeInViewport()
+  await send(page).click()
+  await expect(add).toBeFocused()
+  await expect(add).toBeInViewport()
 })
