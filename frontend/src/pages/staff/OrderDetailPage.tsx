@@ -350,7 +350,10 @@ function OrderDetail({ id }: { id: string }) {
     {cancelOpen && <CancelOrderDialog busy={busy} order={order} items={items} onClose={() => setCancelOpen(false)} onConfirm={(reason) => { void cancelOrder(reason) }} />}
     {handoffItem && <ChangeHandoffDialog item={handoffItem} days={days} markets={markets} today={clock.date} nowHour={clock.hour}
       onClose={() => setHandoffItemId(null)}
-      onSaved={() => { setHandoffItemId(null); setActionError(''); setNotice(handoffItem.delivery.kind === 'post' ? 'Post day changed.' : 'Pickup changed.'); setRetry(value => value + 1) }} />}
+      parcelOthers={items.filter(row => row.id !== handoffItem.id && row.delivery.kind === 'post' && !(row.handedOver ?? order.handedOver)).length}
+      // "Change Post day" stands for the whole parcel: with several ornaments in it, none changes kind from here.
+      kindSwitch={!(handoffItem.delivery.kind === 'post' && items.filter(row => row.delivery.kind === 'post' && !(row.handedOver ?? order.handedOver)).length > 1)}
+      onSaved={kind => { setHandoffItemId(null); setActionError(''); setNotice(kind === 'post' ? 'Post day changed.' : 'Pickup changed.'); setRetry(value => value + 1) }} />}
     {noteItem && <StaffNoteDialog item={noteItem} onClose={() => setNoteItemId(null)}
       onSaved={() => { setNoteItemId(null); setActionError(''); setNotice('Staff note saved.'); setRetry(value => value + 1) }} />}
     {itemStatus.dialog}{handover.dialog}

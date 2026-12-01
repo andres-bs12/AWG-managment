@@ -7,7 +7,8 @@ HOST="${AWG_HOST:-ubuntu@13.62.252.19}"
 KEY="${AWG_KEY:-$HOME/.ssh/awg-tracking}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="$(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD -- awg-tracking frontend || echo -dirty)"
-SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=accept-new "$HOST")
+# Keep-alives: on a mobile network a dead connection used to leave the script waiting for hours after the server had restarted.
+SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$HOST")
 
 # The full E2E suite (CI e2e-full, started by hand) must be green for this exact commit.
 # Emergency override only: AWG_SKIP_CI_CHECK=1 deploy/deploy.sh

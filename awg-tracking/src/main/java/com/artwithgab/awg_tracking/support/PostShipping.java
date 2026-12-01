@@ -46,6 +46,14 @@ public record PostShipping(Set<DayOfWeek> collectionDays, LocalDate collectionsF
         return false;
     }
 
+    /**
+     * Staff may hand a parcel in at the Post office on any working day (Mon–Fri, not a public holiday), not only
+     * on collection days. Automatic planning keeps using {@link #isCollectionOn}.
+     */
+    public boolean takesParcelsOn(LocalDate date) {
+        return AustrianHolidays.isWorkingDay(date);
+    }
+
     public Window arrivalFor(LocalDate collectionDate) {
         LocalDate from = addWorkingDays(collectionDate, transitMinDays);
         return new Window(collectionDate, from, addWorkingDays(from, transitMaxDays - transitMinDays));

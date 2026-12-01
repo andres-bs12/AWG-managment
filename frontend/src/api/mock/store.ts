@@ -1105,7 +1105,9 @@ export function moveBlock(blockId: string, date: string, requestedStart: number,
   if (!item) throw new Error('This session is not linked to an order')
   // A session being painted keeps its day and start; only its end may change.
   const keepsStart = marketDayDate(block.marketDayId) === date && Math.abs(requestedStart - block.startHour) < 0.001
-  if (item.productionStatus === 'finished' || block.status === 'finished' || (item.productionStatus !== 'not_started' && !keepsStart)) {
+  // One started on an earlier day and never finished is re-planned like one that never started.
+  const leftBehind = item.productionStatus === 'in_progress' && (marketDayDate(block.marketDayId) ?? '') < todayDay().date
+  if (item.productionStatus === 'finished' || block.status === 'finished' || (item.productionStatus !== 'not_started' && !keepsStart && !leftBehind)) {
     throw new Error('Only not started sessions can be moved')
   }
   const startHour = keepsStart ? block.startHour : requestedStart
@@ -1631,7 +1633,13 @@ export function changeItemHandoff(orderId: string, itemId: string, input: { mark
     { status: 409, code: 'PAINT_AFTER_HANDOFF' })
   const openBlock = (row: OrderItem) => row.kind === 'custom' && row.productionStatus !== 'finished'
     ? state.blocks.find(block => block.orderItemId === row.id) : undefined
-  if (item.delivery.kind === 'market') {
+  if (item.delivery.kind === 'vienna') {
+    throw Object.assign(new Error('Vienna deliveries cannot be changed here.'), { status: 409, code: 'HANDOFF_FIXED' })
+  }
+  if (input.postDate != null && input.marketDayId != null) throw invalidField('Choose either a market day or a Post day, not both.', 'postDate')
+  // The fields sent decide the kind: a pickup ornament can go by Post and a Post ornament can be picked up.
+  const toPost = input.postDate != null ? true : input.marketDayId != null ? false : item.delivery.kind === 'post'
+  if (!toPost) {
     const day = state.marketDays.find(row => row.id === input.marketDayId)
     const market = day ? state.markets.find(row => row.id === day.marketId) : undefined
     if (!day || market?.kind !== 'market') throw invalidField(input.marketDayId ? 'Choose a market day for the pickup.' : 'Choose a pickup day.', 'marketDayId')
@@ -1647,24 +1655,38 @@ export function changeItemHandoff(orderId: string, itemId: string, input: { mark
     if (block && paintDate) {
       if (paintDate > day.date || (paintDate === day.date && hour != null && block.endHour > hour + 0.001)) throw paintedLater('This ornament is', block, paintDate, 'pickup')
       // A new same-day promise still needs Gaby at that stall; changing only the hour of an agreed pickup does not.
-      if (pickupDayForItem(item)?.id !== day.id) assertPaintingLocation(paintDate, day)
+      if (item.delivery.kind !== 'market' || pickupDayForItem(item)?.id !== day.id) assertPaintingLocation(paintDate, day)
     }
-    item.delivery = { ...item.delivery, marketId: day.marketId, marketDayId: day.id, pickupHour: hour ?? null, deliveryDate: day.date }
-  } else if (item.delivery.kind === 'post') {
+    if (item.delivery.kind === 'post') {
+      // The rest of the parcel stays Post; finished pieces may only travel with a personalised one.
+      const rest = state.items.filter(row => row.orderId === orderId && row.id !== item.id && row.delivery.kind === 'post' && !row.handedOver)
+      if (rest.length && !rest.some(row => row.kind === 'custom')) {
+        throw Object.assign(new Error('Finished ornaments can only ship with a personalised ornament in the same parcel. Change their delivery first.'), { status: 409, code: 'SHIPPING_NEEDS_CUSTOM' })
+      }
+    }
+    // The shipping address belongs to the order: it stays, so the ornament can go back to Post.
+    item.delivery = { kind: 'market', marketId: day.marketId, marketName: market.name, marketDayId: day.id, pickupHour: hour ?? null, deliveryDate: day.date, arrivalFrom: null, arrivalTo: null, address: item.delivery.address }
+  } else {
     const date = input.postDate
     if (!date) throw invalidField('Choose a Post day.', 'postDate')
     if (date < today) throw invalidField('That day has already passed.', 'postDate')
-    if (!isCollectionOn(date, postConfig())) throw invalidField('The Post does not collect on that day.', 'postDate')
-    const parcel = state.items.filter(row => row.orderId === orderId && row.delivery.kind === 'post' && !row.handedOver)
+    // By hand staff may hand the parcel in on any working day, not only on a Post collection day.
+    if (!isWorkingDay(date) && !isCollectionOn(date, postConfig())) throw invalidField('The Post does not take parcels on that day.', 'postDate')
+    // One parcel per order: this ornament and every other Post ornament of the order leave on the same day.
+    const parcel = state.items.filter(row => row.orderId === orderId && !row.handedOver && (row.id === item.id || row.delivery.kind === 'post'))
+    if (item.delivery.kind === 'market' && item.kind !== 'custom' && !parcel.some(row => row.kind === 'custom')) {
+      throw Object.assign(new Error('A finished ornament can only go by Post together with a personalised Post ornament of the same order.'), { status: 409, code: 'SHIPPING_NEEDS_CUSTOM' })
+    }
     for (const row of parcel) {
       const block = openBlock(row)
       const paintDate = block ? marketDayDate(block.marketDayId) : null
       if (block && paintDate && paintDate > date) throw paintedLater('An ornament of this parcel is', block, paintDate, 'Post day')
     }
     const window = arrivalFor(date, postConfig())
-    for (const row of parcel) row.delivery = { ...row.delivery, deliveryDate: date, arrivalFrom: window.arrivalFrom, arrivalTo: window.arrivalTo }
-  } else {
-    throw Object.assign(new Error('Vienna deliveries cannot be changed here.'), { status: 409, code: 'HANDOFF_FIXED' })
+    const address = parcel.find(row => row.delivery.address)?.delivery.address
+    for (const row of parcel) {
+      row.delivery = { kind: 'post', address: row.delivery.address ?? address, pickupHour: null, deliveryDate: date, arrivalFrom: window.arrivalFrom, arrivalTo: window.arrivalTo }
+    }
   }
   emit()
 }

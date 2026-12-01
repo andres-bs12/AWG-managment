@@ -7,6 +7,8 @@ export type DayStripOption = {
   value: string
   label: string
   markets?: string
+  /** Sessions of this day that were not painted on time: the chip carries a red dot. */
+  late?: number
 }
 
 type Props = {
@@ -94,7 +96,8 @@ export function DayStrip({ days, value, onChange, today }: Props) {
                 className={styles.chip}
                 aria-pressed={selected}
                 aria-current={day.value === today ? 'date' : undefined}
-                aria-label={day.markets ? `${label}, ${day.markets}` : label}
+                aria-label={[label, day.markets, day.late ? `${day.late} not painted` : null].filter(Boolean).join(', ')}
+                data-late={day.late ? 'true' : undefined}
                 title={day.markets}
                 data-selected={selected ? 'true' : 'false'}
                 onPointerDown={event => {
@@ -126,6 +129,7 @@ export function DayStrip({ days, value, onChange, today }: Props) {
                   onChange(day.value)
                 }}
               >
+                {day.late ? <i className={styles.late} aria-hidden="true" /> : null}
                 <span>{weekday}</span>
                 <strong>{dateLabel.join(' ')}</strong>
                 {day.markets && <svg className={styles.stall} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

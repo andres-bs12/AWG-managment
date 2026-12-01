@@ -426,6 +426,67 @@ public class AgendaService {
         return null;
     }
 
+    // ─── Sessions for the chat connector ────────────────────────────────────
+
+    /** One ornament with its paint session (if any) and its handoff, without customer data. */
+    public record SessionView(UUID itemId, UUID orderId, String orderCode, ItemKind kind,
+                              com.artwithgab.awg_tracking.enums.OrnamentSize size,
+                              com.artwithgab.awg_tracking.enums.CustomColor color,
+                              com.artwithgab.awg_tracking.enums.CustomFinish finish,
+                              ProductionStatus productionStatus, boolean handedOver, boolean formComplete,
+                              LocalDate paintDate, Double startHour, Double endHour,
+                              DeliveryKind deliveryKind, LocalDate handoffDate, Double pickupHour, String marketName,
+                              LocalDate arrivalFrom, LocalDate arrivalTo) {
+    }
+
+    /** Every ornament of one order, as the Agenda sees it. */
+    @Transactional(readOnly = true)
+    public List<SessionView> sessionsOfOrder(UUID orderId) {
+        Snapshot s = snapshot();
+        return s.items().stream().filter(i -> i.getOrder().getId().equals(orderId))
+                .sorted(Comparator.comparing((OrderItem i) -> i.getPaintStart() == null ? java.time.LocalDateTime.MAX : i.getPaintStart())
+                        .thenComparing(i -> i.getId().toString()))
+                .map(i -> sessionView(s.index(), i)).toList();
+    }
+
+    /**
+     * Sessions whose time is over while the ornament is still not painted, oldest first: a paint date before
+     * today, or today with the session not started and its end already passed. Same items as the staff
+     * Agenda lists (no cancelled orders, no unconfirmed web checkouts, no finished or handed-over ornaments).
+     */
+    @Transactional(readOnly = true)
+    public List<SessionView> lateSessions() {
+        Snapshot s = snapshot();
+        CalendarIndex index = s.index();
+        return s.items().stream()
+                .filter(i -> i.getPaintStart() != null && i.getPaintEnd() != null)
+                .filter(i -> !i.getOrder().isUnconfirmedWeb() && !i.isHandedOver()
+                        && i.getProductionStatus() != ProductionStatus.FINISHED)
+                .filter(i -> {
+                    LocalDate date = i.getPaintStart().toLocalDate();
+                    if (date.isBefore(index.today())) return true;
+                    return date.equals(index.today()) && i.getProductionStatus() == ProductionStatus.NOT_STARTED
+                            && Hours.of(i.getPaintEnd().toLocalTime()) <= index.nowHour() + Hours.EPS;
+                })
+                .sorted(Comparator.comparing(OrderItem::getPaintStart).thenComparing(i -> i.getId().toString()))
+                .map(i -> sessionView(index, i)).toList();
+    }
+
+    private static SessionView sessionView(CalendarIndex index, OrderItem i) {
+        boolean market = i.getDeliveryKind() == DeliveryKind.MARKET;
+        String marketName = market ? index.pickupDay(i).map(d -> d.getMarket().getName()).orElse(null) : null;
+        boolean formComplete = i.getItemKind() != ItemKind.CUSTOM
+                || (!i.getPhotos().isEmpty() && !(i.isWithName() && ViewMapper.nz(i.getNameInOrnament()).isBlank()));
+        return new SessionView(i.getId(), i.getOrder().getId(), i.getOrder().getCode(), i.getItemKind(), i.getOrnamentSize(),
+                i.getCustomColor(), i.getCustomFinish(), i.getProductionStatus(), i.isHandedOver(), formComplete,
+                i.getPaintStart() == null ? null : i.getPaintStart().toLocalDate(),
+                i.getPaintStart() == null ? null : Hours.of(i.getPaintStart().toLocalTime()),
+                i.getPaintEnd() == null ? null : Hours.of(i.getPaintEnd().toLocalTime()),
+                i.getDeliveryKind(), i.getHandoffDate(),
+                market && i.getPickUpTime() != null ? Hours.of(i.getPickUpTime()) : null, marketName,
+                i.getArrivalFrom(), i.getArrivalTo());
+    }
+
     // ─── Move block ─────────────────────────────────────────────────────────
 
     @Transactional
@@ -435,7 +496,8 @@ public class AgendaService {
 
     /**
      * Staff place a session by hand: another day, another start, or another length ({@code endHour}).
-     * A session that is being painted keeps its day and start; only its end may change.
+     * A session that is being painted keeps its day and start; only its end may change. One that was started
+     * on an earlier day and never finished is re-planned like a session that never started.
      */
     @Transactional
     public void moveBlock(UUID blockId, LocalDate date, double startHour, Double endHour) {
@@ -452,7 +514,8 @@ public class AgendaService {
         // The session keeps its start (also one that is not on a quarter hour) when only its end changes.
         boolean keepsStart = date.equals(item.getPaintStart().toLocalDate()) && Math.abs(Hours.snap(startHour) - currentStart) < Hours.EPS;
         ProductionStatus status = item.getProductionStatus();
-        if (status == ProductionStatus.FINISHED || (status != ProductionStatus.NOT_STARTED && !keepsStart)) {
+        boolean leftBehind = status == ProductionStatus.IN_PROGRESS && item.getPaintStart().toLocalDate().isBefore(s.index().today());
+        if (status == ProductionStatus.FINISHED || (status != ProductionStatus.NOT_STARTED && !keepsStart && !leftBehind)) {
             throw new ConflictException("Only not started sessions can be moved");
         }
         s.assertPaintingLocation(item, date);
