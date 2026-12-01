@@ -40,6 +40,8 @@ export type DraftItem = {
   fromCalendar: boolean
   slotLocked: boolean
   delivery: DraftDelivery
+  /** Optional staff-only note, sent as `staffNote` (the customer never sees it). */
+  staffNote?: string
 }
 
 export type CreatedSaleRef = {
@@ -300,6 +302,7 @@ export function toCreateItems(items: DraftItem[], days: MarketDay[], today?: Mar
         pickupHour: null,
         // Once the shared address card exists it is the only source; a cleared card sends no address.
         address: postAddress ? cleanPostAddress : item.delivery.address ?? null,
+        staffNote: item.staffNote?.trim() || undefined,
       }
     }
     const pickupDay =
@@ -321,6 +324,7 @@ export function toCreateItems(items: DraftItem[], days: MarketDay[], today?: Mar
       marketDayId: mode === 'now' ? pickupDay?.id : (item.delivery.marketDayId ?? pickupDay?.id),
       pickupHour: item.delivery.pickupHour ?? null,
       address: null,
+      staffNote: item.staffNote?.trim() || undefined,
     }
   })
 }

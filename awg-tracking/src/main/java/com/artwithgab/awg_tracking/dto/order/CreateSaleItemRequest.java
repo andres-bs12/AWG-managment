@@ -7,6 +7,7 @@ import com.artwithgab.awg_tracking.enums.DeliveryKind;
 import com.artwithgab.awg_tracking.enums.ItemKind;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
 import java.util.UUID;
@@ -30,6 +31,16 @@ public record CreateSaleItemRequest(
         UUID marketDayId,
         Double pickupHour,
         @Valid AddressDto address,
-        String marketOrnamentId
+        String marketOrnamentId,
+        /** Optional staff-only note; older clients omit it. */
+        @Size(max = 1000) String staffNote
 ) {
+    /** Constructor without the staff note, as older callers build it. */
+    public CreateSaleItemRequest(ItemKind kind, boolean withName, CustomColor color, CustomFinish finish,
+                                 com.artwithgab.awg_tracking.enums.OrnamentSize size, LocalDate paintDate,
+                                 Double paintStart, Double paintEnd, DeliveryKind deliveryKind, UUID marketId,
+                                 UUID marketDayId, Double pickupHour, AddressDto address, String marketOrnamentId) {
+        this(kind, withName, color, finish, size, paintDate, paintStart, paintEnd, deliveryKind, marketId,
+                marketDayId, pickupHour, address, marketOrnamentId, null);
+    }
 }

@@ -191,7 +191,7 @@ async function setupCalendarWorld(page: Page, initialIso = '2026-11-28T13:00:00Z
   return { sales, capacityCalls, handedOverCalls }
 }
 
-test('Rule 1: calendar hold Sunday 15:00 skips Today, offers Sunday >= 16:15 or later days at painting stall', async ({ page }) => {
+test('Rule 1: calendar hold Sunday 15:00 skips Today, offers Sunday >= 16:15 at either stall or later days', async ({ page }) => {
   // Saturday 2026-11-28 14:00 Vienna; holding Sunday 15:00-16:00 on Agenda (even while staff is at Spittelberg).
   const { sales } = await setupCalendarWorld(page, '2026-11-28T13:00:00Z', { activeMarketId: 'mkt-spittelberg' })
   await page.goto('/staff/sales/new?date=2026-11-29&start=15&end=16')
@@ -210,11 +210,12 @@ test('Rule 1: calendar hold Sunday 15:00 skips Today, offers Sunday >= 16:15 or 
   await expect(page.getByRole('button', { name: '17:00', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: '18:00', exact: true })).toBeEnabled()
 
-  // Earlier days (Sat 28 Nov) and non-painting Sunday stall (Spittelberg) never appear in market day choices.
+  // Earlier days (Sat 28 Nov) never appear. Sunday is not today, so Spittelberg's Sunday is offered too:
+  // the ornament is painted at Rathausplatz and carried over.
   await sunBtn.click()
   await expect(page.locator('input[name^="day-"][value="md-sat-r"]')).toHaveCount(0)
   await expect(page.locator('input[name^="day-"][value="md-sat-s"]')).toHaveCount(0)
-  await expect(page.locator('input[name^="day-"][value="md-sun-s"]')).toHaveCount(0)
+  await expect(page.locator('input[name^="day-"][value="md-sun-s"]')).toHaveCount(1)
   await expect(page.locator('input[name^="day-"][value="md-sun-r"]')).toBeChecked()
   await expect(page.locator('input[name^="day-"][value="md-fri-r"]')).toHaveCount(1)
   await page.getByRole('button', { name: 'Close market day picker' }).click()

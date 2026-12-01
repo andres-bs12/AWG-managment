@@ -126,7 +126,17 @@ public class ViewMapper {
                 item.getHandoffDate(), item.getArrivalFrom(), item.getArrivalTo());
     }
 
+    /** Staff view of an item, including the staff-only note. */
     public OrderItemDto item(OrderItem i, CalendarIndex index) {
+        return item(i, index, true);
+    }
+
+    /** Customer-facing view of an item: never carries the staff note. */
+    public OrderItemDto customerItem(OrderItem i, CalendarIndex index) {
+        return item(i, index, false);
+    }
+
+    private OrderItemDto item(OrderItem i, CalendarIndex index, boolean staff) {
         return new OrderItemDto(
                 i.getId().toString(),
                 i.getOrder().getId().toString(),
@@ -146,7 +156,8 @@ public class ViewMapper {
                 i.getOrder().isFormSubmitted() || i.getItemKind() == ItemKind.GENERIC,
                 i.isHandedOver(),
                 delivery(i, index),
-                i.getMarketOrnamentId());
+                i.getMarketOrnamentId(),
+                staff ? nz(i.getStaffNote()) : null);
     }
 
     /** Painting block derived from the item. Null for items without painting time. */

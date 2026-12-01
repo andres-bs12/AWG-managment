@@ -104,6 +104,10 @@ Payment and handover are separate server operations. If payment succeeds and han
 
 `POST /api/agenda/blocks/{id}/make-room?preview=true` answers the same `MakeRoomResult` the move would give (same 409 codes) without moving anything and without taking the schedule lock; the Agenda shows it and repeats the call without `preview` only after staff confirm. Without the parameter the endpoint moves at once, as before.
 
+Staff note: `OrderItem.staffNote` (staff payloads only; absent from the customer form view, Track and the shop). `POST /api/orders` items accept an optional `staffNote` (max 1000). `PATCH /api/orders/{id}/items/{itemId}/staff-note` with `{ "note": "..." }` sets it (trimmed, max 1000 → 400 `VALIDATION` field `note`), a blank note clears it, 204. Refused on a cancelled order.
+
+Same-day rule: `PAINT_NOT_AT_THIS_MARKET` now applies only when the paint date is today. A later day may be painted and picked up that same day at the stall where Gaby does not paint.
+
 Photos: the server accepts a JPEG whose decoder only warns about padding before a marker (phone cameras); any other decoder warning or error is still `PHOTO_INVALID`. The HTTP client uploads a redrawn JPEG of at most 2400 px when the browser can draw the photo.
 
 `GET`/`POST /api/forms/{token}` of a cancelled order answer 404 `FORM_CANCELLED` (an expired link keeps `FORM_EXPIRED`). `CustomerFormView.discount` carries the stall discount already taken off `total`.

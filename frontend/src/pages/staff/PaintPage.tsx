@@ -103,6 +103,7 @@ export function PaintPage() {
           <p className={styles.meta}>{slot}</p>
           <p className={styles.paintFacts}>{item.withName && item.backName ? <strong>Name on back: {item.backName}</strong> : null}{item.kind === 'custom' && item.size ? <span>Size: {sizeLabel(item.size)}</span> : null}<span>Colour: {item.color ? `${item.color} · ${item.finish ?? 'shiny'}` : 'not set'}</span></p>
           {item.note ? <p className={styles.paintNote}>{item.note}</p> : null}
+          {item.staffNote ? <p className={styles.paintNote}><strong>Staff note:</strong> {item.staffNote}</p> : null}
           {statusAction.unconfirmed && <p role="status">Waiting for online payment review. Painting is unavailable.</p>}
           {actionError ? <p role="alert">{actionError}</p> : null}
         </div>

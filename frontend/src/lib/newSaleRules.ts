@@ -16,9 +16,19 @@ export function paintingMarketOn(days: AgendaDay[], date: string | undefined): M
   return days.find(day => day.marketDay.date === date && day.market.kind === 'market')?.market
 }
 
-export function paintDatesForPickup(date: string, marketId: string | undefined, firstPaintDate: string, agenda: AgendaDay[]): string[] {
+/**
+ * The market Gaby paints at when an ornament painted on `date` would be picked up that same day at another
+ * stall. Only today counts: for a later day it is painted where Gaby is and carried over before the stall opens.
+ */
+export function paintingAwayToday(agenda: AgendaDay[], date: string | undefined, marketId: string | undefined, currentDate: string): Market | undefined {
+  if (!date || date !== currentDate) return undefined
   const market = paintingMarketOn(agenda, date)
-  return paintDatesToTry(date, firstPaintDate).filter(day => day < date || !market || market.id === marketId)
+  return market && market.id !== marketId ? market : undefined
+}
+
+export function paintDatesForPickup(date: string, marketId: string | undefined, firstPaintDate: string, agenda: AgendaDay[], currentDate: string): string[] {
+  const away = paintingAwayToday(agenda, date, marketId, currentDate)
+  return paintDatesToTry(date, firstPaintDate).filter(day => day < date || !away)
 }
 
 /** True when an already-assigned paint slot fits the given handoff date, hour, and delivery mode. */
@@ -81,14 +91,11 @@ export function isMarketDayValidForItems(
     if (row.kind !== 'custom') continue
     if (row.slotLocked && row.paintDate) {
       if (day.date < row.paintDate) return false
-      if (day.date === row.paintDate) {
-        const pm = paintingMarketOn(agendaDays, day.date)
-        if (pm && pm.id !== day.marketId) return false
-      }
+      if (day.date === row.paintDate && paintingAwayToday(agendaDays, day.date, day.marketId, currentDate)) return false
     }
   }
   if (paintItems.some(row => row.kind === 'custom' && !row.slotLocked) &&
-      paintDatesForPickup(day.date, day.marketId, firstPaintDate, agendaDays).length === 0) {
+      paintDatesForPickup(day.date, day.marketId, firstPaintDate, agendaDays, currentDate).length === 0) {
     return false
   }
   return true
@@ -300,7 +307,7 @@ export function reconcileDraftWithClockAndAgenda(
       changed = true
       const keepSlot = !item.slotLocked
         ? false
-        : !item.plannedMove && (!nextShared.pickupDate || (paintFitsHandoff(item, nextShared) && (!paintingMarketOn(ctx.agendaDays, item.paintDate) || nextShared.mode !== 'market' || item.paintDate !== nextShared.pickupDate || paintingMarketOn(ctx.agendaDays, item.paintDate)!.id === nextShared.marketId)))
+        : !item.plannedMove && (!nextShared.pickupDate || (paintFitsHandoff(item, nextShared) && (nextShared.mode !== 'market' || item.paintDate !== nextShared.pickupDate || !paintingAwayToday(ctx.agendaDays, item.paintDate, nextShared.marketId, ctx.currentDate))))
       if (!item.slotLocked || !keepSlot) {
         return {
           ...item,

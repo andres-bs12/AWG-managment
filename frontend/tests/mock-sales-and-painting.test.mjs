@@ -66,6 +66,31 @@ test('mock sales reports the selling stall, photos, and nullable market for web 
   assert.equal(byCode('AWG0102').soldAtMarketName, null)
 })
 
+test('mock refuses painting and pickup today at the stall where Gaby is not, but allows a later day there', async () => {
+  // Gaby paints at Rathausplatz (primary stall) on both days; this sale is at Spittelberg.
+  const todayCheck = store.checkCapacity({ date: today, durationHours: 1, handoffMarketDayId: 'md-spittelberg-28' })
+  assert.equal(todayCheck.ok, false)
+  assert.equal(todayCheck.message, 'Gaby is painting at Rathausplatz today. Pick another day.')
+  await assert.rejects(store.createSale({
+    soldOnMarketDayId: 'md-spittelberg-28',
+    customerName: 'Today at Spittelberg',
+    items: [{ kind: 'custom', size: 'big', color: 'red', finish: 'shiny', withName: false, deliveryKind: 'market',
+      marketDayId: 'md-spittelberg-28', pickupHour: 19, paintDate: today, paintStart: 17, paintEnd: 18 }],
+  }), err => err.code === 'PAINT_NOT_AT_THIS_MARKET')
+
+  const tomorrow = '2026-11-29'
+  const later = store.checkCapacity({ date: tomorrow, durationHours: 1, handoffMarketDayId: 'md-spittelberg-29' })
+  assert.equal(later.ok, true)
+  const sale = await store.createSale({
+    soldOnMarketDayId: 'md-spittelberg-28',
+    customerName: 'Tomorrow at Spittelberg',
+    items: [{ kind: 'custom', size: 'big', color: 'red', finish: 'shiny', withName: false, deliveryKind: 'market',
+      marketDayId: 'md-spittelberg-29', pickupHour: Math.ceil(later.slot.endHour + 0.25), paintDate: tomorrow,
+      paintStart: later.slot.startHour, paintEnd: later.slot.endHour }],
+  })
+  assert.equal(store.getOrderBundle(sale.id).items[0].delivery.marketDayId, 'md-spittelberg-29')
+})
+
 test('mock web Post checkout reserves planned paint blocks so a second purchase cannot reuse the same last slot', () => {
   // Close every painting day in the season except one day with a single 1-hour slot (2026-11-30 10:00–11:00).
   const day = new Date('2026-11-21T12:00:00Z')

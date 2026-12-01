@@ -95,6 +95,10 @@
   gap: var(--space-2);
 }
 
+.finishedRow + .staffNoteField {
+  margin-top: var(--space-4);
+}
+
 .finishedBody .cardHead {
   margin-bottom: 0;
 }

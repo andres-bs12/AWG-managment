@@ -53,7 +53,7 @@ public class FormService {
         List<OrderItem> items = order.getOrderItems();
         if (items.isEmpty()) throw new ResourceNotFoundException("Form data missing");
         OrderItem main = items.stream().filter(i -> i.getItemKind() == ItemKind.CUSTOM).findFirst().orElse(items.getFirst());
-        List<OrderItemDto> itemDtos = items.stream().map(i -> mapper.item(i, index)).toList();
+        List<OrderItemDto> itemDtos = items.stream().map(i -> mapper.customerItem(i, index)).toList();
         return new CustomerFormViewDto(
                 items.stream().map(i -> mapper.when(i, index)).toList(),
                 order.getTotal(),
@@ -64,7 +64,7 @@ public class FormService {
                 items.stream().anyMatch(OrderItem::isWithName),
                 order.isFormSubmitted(),
                 publicCustomer(order.getCustomer()),
-                mapper.item(main, index),
+                mapper.customerItem(main, index),
                 needsAddress(order),
                 mapper.address(order.getDeliveryAddress()),
                 isEditable(order),

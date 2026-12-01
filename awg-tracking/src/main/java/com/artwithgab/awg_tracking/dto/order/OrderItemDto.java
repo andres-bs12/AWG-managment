@@ -6,6 +6,8 @@ import com.artwithgab.awg_tracking.enums.CustomFinish;
 import com.artwithgab.awg_tracking.enums.ItemKind;
 import com.artwithgab.awg_tracking.enums.ProductionStatus;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -28,6 +30,8 @@ public record OrderItemDto(
         boolean formComplete,
         boolean handedOver,
         DeliveryDto delivery,
-        String marketOrnamentId
+        String marketOrnamentId,
+        /** Staff-only comment; null (and so absent from the JSON) in customer-facing views. */
+        @JsonInclude(JsonInclude.Include.NON_NULL) String staffNote
 ) {
 }

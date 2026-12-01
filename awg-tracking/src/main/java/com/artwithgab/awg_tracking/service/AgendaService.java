@@ -110,9 +110,13 @@ public class AgendaService {
             return index.paintingDayOn(date, paintsAt == null ? null : paintsAt.getId(), primaryPickupMarketId());
         }
 
-        /** The painting market when a same-day pickup would be at a different stall. */
+        /**
+         * The painting market when an ornament painted today would be picked up today at a different stall.
+         * Only today counts: for a later day the ornament is painted where Gaby is and carried to the pickup
+         * stall before it opens (owner, 2026-11-29).
+         */
         Optional<Market> paintingMarketMismatch(LocalDate paintDate, MarketDay pickup) {
-            if (pickup == null || !paintDate.equals(pickup.getDate())) return Optional.empty();
+            if (pickup == null || !paintDate.equals(pickup.getDate()) || !paintDate.equals(index.today())) return Optional.empty();
             return paintingMarketDay(paintDate).map(MarketDay::getMarket)
                     .filter(market -> !market.getId().equals(pickup.getMarket().getId()));
         }
@@ -124,8 +128,8 @@ public class AgendaService {
         }
 
         /**
-         * The painting market when moving {@code item}'s session to {@code date} would newly promise a same-day
-         * pickup at another stall. A session that stays on its day keeps the pickup it was sold with: the
+         * The painting market when moving {@code item}'s session to {@code date} would newly promise a pickup
+         * today at another stall while painting today. A session that stays on its day keeps the pickup it was sold with: the
          * ornament is carried to that stall, wherever Gaby paints.
          */
         Optional<Market> paintingMarketMismatch(OrderItem item, LocalDate date) {
@@ -305,7 +309,7 @@ public class AgendaService {
     }
 
     private static String paintingLocationMessage(Market market) {
-        return "Gaby is painting at " + market.getName() + " that day. Pick another day.";
+        return "Gaby is painting at " + market.getName() + " today. Pick another day.";
     }
 
     @Transactional(readOnly = true)

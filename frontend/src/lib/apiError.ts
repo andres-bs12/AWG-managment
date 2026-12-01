@@ -15,7 +15,7 @@ const messages: Record<string, [string, string]> = {
   SHIPPING_WINDOW_CHANGED: ['The estimated delivery dates have changed. Please review them and try again.', 'Der voraussichtliche Zustellzeitraum hat sich geändert. Bitte prüfe ihn und versuche es erneut.'],
   SHIPPING_NEEDS_CUSTOM: ['Finished ornaments can only ship by post together with a custom ornament.', 'Fertige Kugeln können nur zusammen mit einer personalisierten Kugel per Post versendet werden.'],
   DELIVERY_DAY_INVALID: ['Please choose an available delivery date.', 'Bitte wähle einen verfügbaren Liefertermin.'],
-  PAINT_NOT_AT_THIS_MARKET: ['Gaby is painting at another market that day. Pick another day.', 'Gaby malt an diesem Tag auf einem anderen Markt. Bitte wähle einen anderen Tag.'],
+  PAINT_NOT_AT_THIS_MARKET: ['Gaby is painting at another market today. Pick another day.', 'Gaby malt heute auf einem anderen Markt. Bitte wähle einen anderen Tag.'],
   PICKUP_DAY_INVALID: ['Please choose an available market day.', 'Bitte wähle einen verfügbaren Markttag.'],
   PICKUP_TIME_INVALID: ['Please choose an arrival time while the stall is open.', 'Bitte wähle eine Uhrzeit, zu der der Stand geöffnet ist.'],
   DAY_FULL: ['This day is full. Please choose another date.', 'Dieser Tag ist ausgebucht. Bitte wähle einen anderen Termin.'],

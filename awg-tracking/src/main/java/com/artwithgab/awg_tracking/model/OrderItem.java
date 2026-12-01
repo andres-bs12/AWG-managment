@@ -151,6 +151,10 @@ public class OrderItem {
     @Column(length = 1000)
     private String note;
 
+    /** Internal staff comment. Never part of a customer-facing payload. */
+    @Column(name = "staff_note", length = 1000)
+    private String staffNote;
+
     // ─── Inventory ───────────────────────────────────────────────────────────
 
     /** Numbered market piece; retained when an order is cancelled as sales history. */
