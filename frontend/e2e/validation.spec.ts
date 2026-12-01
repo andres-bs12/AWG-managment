@@ -43,7 +43,8 @@ test('photo upload rejects invalid and oversized files and limits the count', as
   await upload.setInputFiles({ name: 'bad.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') })
   await expect(page.getByRole('alert').filter({ hasText: /Foto|photo/i })).toBeVisible()
   await upload.setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: Buffer.alloc(10 * 1024 * 1024 + 1) })
-  await expect(page.getByRole('alert').filter({ hasText: /10 MB/ })).toBeVisible()
+  // The message says what to do; nobody knows a photo's size in MB.
+  await expect(page.getByRole('alert').filter({ hasText: /zu groß|too large/ })).toBeVisible()
   await upload.setInputFiles(Array.from({ length: 7 }, () => photo))
   await expect(page.getByRole('alert').filter({ hasText: /6/ })).toBeVisible()
   await expect(page.locator('img[alt^="Foto"]')).toHaveCount(6)

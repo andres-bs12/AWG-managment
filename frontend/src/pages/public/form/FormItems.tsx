@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { OrnamentOverview } from '../../../components/public/OrnamentOverview'
-import { OptionalNote } from '../../../components/public/OptionalNote'
 import type { OrderItem } from '../../../domain/types'
 import type { FormItemDraft } from '../../../lib/formDraft'
 import { useLocale } from '../../../i18n/LocaleContext'
@@ -56,16 +55,15 @@ export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, 
           <div className={styles.chosenArt}><OrnamentPreview item={previewItem(source, item)} static /></div>
           <div className={styles.chosenText}><p className={styles.muted}>{t('formChosen')}</p><p className={styles.chosenFacts}>{look(source)}</p></div>
         </div>
-        {/* Each missing thing gets a green check at the end of its label line once it is filled in. */}
+        {/* What is missing, photo first. `data-done` is the state each entry is in; a valid field turns green itself. */}
         <ul className={styles.tasks}>
           <li className={styles.task} data-done={item.photos.length > 0}>
-            <PhotoTiles wideAdd uid={id} petName={item.petName} photos={item.photos} needsReload={item.photosNeedReload} error={errors[`photos-${id}`]} fileError={photoErrors[id]} announceErrors={false} onAdd={files => addFiles(id, files)} onRemove={photoId => patch(id, { photos: item.photos.filter(photo => photo.id !== photoId) })} />
+            <PhotoTiles labelledAdd hint={t('formPhotosHint')} uid={id} petName={item.petName} photos={item.photos} needsReload={item.photosNeedReload} error={errors[`photos-${id}`]} fileError={photoErrors[id]} announceErrors={false} onAdd={files => addFiles(id, files)} onRemove={photoId => patch(id, { photos: item.photos.filter(photo => photo.id !== photoId) })} />
           </li>
           {source.withName && <li className={styles.task} data-done={paintedNameValid(item.backName, backNameMax, source.backName)}>
-            <BackNameField id={`back-${id}`} label={t('backName')} hint={t('formBackNameHint', { max: backNameMax })} value={item.backName} max={backNameMax} saved={source.backName} error={errors[`back-${id}`]} tooLongMessage={t('formPaintedNameTooLong', { max: backNameMax })} announceError={false} onBlur={() => validate(`back-${id}`)} onChange={backName => patch(id, { backName })} />
+            <BackNameField id={`back-${id}`} label={t('backName')} hint={t('formBackNameHint', { max: backNameMax })} value={item.backName} max={backNameMax} saved={source.backName} error={errors[`back-${id}`]} tooLongMessage={t('formPaintedNameTooLong', { max: backNameMax })} announceError={false} placeholder={t('formBackNamePlaceholder')} valid={paintedNameValid(item.backName, backNameMax, source.backName)} onBlur={() => validate(`back-${id}`)} onChange={backName => patch(id, { backName })} />
           </li>}
         </ul>
-        <OptionalNote id={`note-${id}`} value={item.note} onChange={note => patch(id, { note })} error={errors[`note-${id}`]} announceError={false} />
       </section>
     })}</>
 }

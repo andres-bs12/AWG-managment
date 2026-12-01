@@ -16,6 +16,7 @@ import { PublicPage, PageHeader, PublicState, ErrorSummary, FormActions } from '
 import shell from '../../components/public/PublicForm.module.css'
 import { ContactFields, type ContactValues } from '../../components/public/ContactFields'
 import { OrnamentLoader } from '../../components/public/OrnamentLoader'
+import { OptionalNote } from '../../components/public/OptionalNote'
 import { MAX_PHOTOS } from '../../components/public/PhotoTiles'
 import { Button } from '../../components/ui/Button'
 import { ButtonLink } from '../../components/ui/ButtonLink'
@@ -65,7 +66,6 @@ function CustomerForm({ token }: { token: string }) {
   // Store translation keys for local validation and translate server problems at render time.
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [serverField, setServerField] = useState<{ id: string; issue: unknown } | null>(null)
-  const [validFields, setValidFields] = useState<string[]>([])
   const [photoErrors, setPhotoErrors] = useState<Record<string, string>>({})
   const [reading, setReading] = useState(0)
   const [sending, setSending] = useState(false)
@@ -109,7 +109,7 @@ function CustomerForm({ token }: { token: string }) {
   }, [loading, terminal, errors, serverField, view, issue])
 
   useEffect(() => {
-    const title = loading ? t('formTitle') : terminal ? t(terminalTitle[terminal]) : t((view?.items ?? (view ? [view.item] : [])).length > 1 ? 'formTitleMany' : 'formTitle')
+    const title = loading || !terminal ? t('formTitle') : t(terminalTitle[terminal])
     document.title = `${title} · ${t('brand')}`
   }, [loading, terminal, view, t])
 
@@ -128,7 +128,6 @@ function CustomerForm({ token }: { token: string }) {
         : [handoff.marketName, handoff.date ? formatDateLabel(handoff.date, locale === 'de' ? 'de-AT' : 'en-GB') : '', handoff.fromHour != null ? t('whenFrom', { time: formatHour(handoff.fromHour) }) : ''].filter(Boolean).join(' · ')))]
 
   function clear(ids: string[]) {
-    setValidFields(current => current.filter(id => !ids.includes(id)))
     setErrors(current => Object.fromEntries(Object.entries(current).filter(([id]) => !ids.includes(id))))
     setServerField(current => current && ids.includes(current.id) ? null : current)
     setIssue(null)
@@ -167,7 +166,6 @@ function CustomerForm({ token }: { token: string }) {
   }
   function validateField(id: string) {
     const key = validate()[id]
-    setValidFields(current => key ? current.filter(value => value !== id) : [...new Set([...current, id])])
     setErrors(current => { const next = { ...current }; if (key) next[id] = key; else delete next[id]; return next })
   }
   function showErrors(found: Record<string, string>): boolean {
@@ -222,21 +220,27 @@ function CustomerForm({ token }: { token: string }) {
     {view && terminal === 'locked' ? <ButtonLink to={`/track/${encodeURIComponent(view.orderCode)}`}>{t('goTrack')}</ButtonLink> : <ButtonLink to="/">{t('backHome')}</ButtonLink>}
   </PublicState>
 
-  const ornamentCount = allItems.length
-  const anyName = formItems.some(item => item.withName)
-  const contactDone = !!draft.customerName.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim()) && phoneValid(draft.phone)
-    && (!view.needsAddress || (!!draft.address.line1.trim() && AUSTRIAN_POSTAL_REGEX.test(draft.address.postalCode.trim()) && !!draft.address.city.trim()))
+  // A contact field turns green as soon as what is in it is acceptable (the same rules `validate` applies on send).
+  const problems = validate()
+  const filled: Record<string, string> = { 'form-name': draft.customerName, 'form-email': draft.email, 'form-phone': draft.phone,
+    ...(view.needsAddress ? { 'form-line1': draft.address.line1, 'form-postal': draft.address.postalCode, 'form-city': draft.address.city ?? '' } : {}) }
+  const validFields = Object.keys(filled).filter(id => filled[id].trim() && !problems[id] && !displayedErrors[id])
+  const contactDone = validFields.length === Object.keys(filled).length
   // One screen and one button that sends (owner, 2026-12-01): customers took "Weiter" for the end and left the
   // review step without sending. What was set at the stall is shown closed; what is missing is a short checklist.
   return <form data-public-page className={`${shell.page} ${styles.form}`} noValidate onFocus={keepFormFocusVisible} onSubmit={event => { event.preventDefault(); if (uploads.current.size) return; void submit() }}>
-    <PageHeader id="form-heading" title={t(ornamentCount > 1 ? 'formTitleMany' : 'formTitle')}><p>{t(view.alreadySubmitted ? 'formLeadSaved' : `formLead${formItems.length > 1 ? 'Many' : ''}${anyName ? 'Name' : ''}`)}</p></PageHeader>
+    <PageHeader id="form-heading" title={t('formTitle')}><p>{t(view.alreadySubmitted ? 'formLeadSaved' : 'formLead')}</p></PageHeader>
     {storageError && <p className={styles.muted} role="status">{t('shopStorageError')}</p>}
     {issue != null && <p id="form-issue" tabIndex={-1} className={styles.error} role="alert">{apiError(issue, locale, t('formSaveError')).text}</p>}
     <section className={styles.step} aria-labelledby="form-heading">
       <ErrorSummary errors={summaryErrors} onFocus={id => { const control = document.getElementById(id) ?? document.getElementById(id.replace('photos-', 'photos-block-')); const details = control?.closest('details'); if (details) details.open = true; control?.focus() }} />
       <div className={styles.details}>
         <div className={styles.ornaments}><FormItems backNameMax={backNameMax} items={view.items ?? [view.item]} draft={draft.items} errors={displayedErrors} photoErrors={Object.fromEntries(Object.entries(photoErrors).map(([id, key]) => [id, key ? t(key) : '']))} patch={patchItem} addFiles={addFiles} validate={validateField} /></div>
-        <div className={`${styles.contact} ${styles.task}`} data-done={contactDone}><ContactFields prefix="form" values={{ ...draft, ...draft.address, line2: draft.address.line2 ?? '' }} onChange={patchContact} error={id => displayedErrors[id]} onBlur={validateField} withAddress={view.needsAddress} announceErrors={false} validFields={validFields} deliveryPhone={view.needsAddress} /></div>
+        <div className={`${styles.contact} ${styles.task}`} data-done={contactDone}><ContactFields prefix="form" values={{ ...draft, ...draft.address, line2: draft.address.line2 ?? '' }} onChange={patchContact} error={id => displayedErrors[id]} onBlur={validateField} withAddress={view.needsAddress} announceErrors={false} validFields={validFields} deliveryPhone={view.needsAddress} examples /></div>
+        {/* The optional note comes last (owner, 2026-12-01), open and with an example of what to write. */}
+        <div className={styles.notes}>{draft.items.map(item => <OptionalNote key={item.orderItemId} open id={`note-${item.orderItemId}`} placeholder={t('formNotePlaceholder')}
+          label={draft.items.length > 1 ? `${t('optionalNote')} · ${t('ornamentN', { n: allItems.findIndex(row => row.id === item.orderItemId) + 1 })}` : undefined}
+          value={item.note} onChange={note => patchItem(item.orderItemId, { note })} error={displayedErrors[`note-${item.orderItemId}`]} announceError={false} />)}</div>
         {handoffs.length > 0 && <div className={styles.agreed}><p className={styles.muted}>{t('formAgreed')}</p>{handoffs.map(line => <p key={line} className={styles.chosenFacts}>{line}</p>)}</div>}
       </div>
     </section>

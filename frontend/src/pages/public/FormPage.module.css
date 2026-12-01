@@ -1,10 +1,17 @@
-.form { display: grid; gap: var(--space-5); }
+/* Older customers fill this in on a phone at the stall (owner, 2026-12-01): the whole form reads one step larger
+   and the photo tiles are bigger. Only the tokens change, so every shared component follows. */
+.form { display: grid; gap: var(--space-5);
+  --type-body-size: var(--type-form-body-size); --type-label-size: var(--type-form-body-size); --type-button-size: var(--type-form-body-size);
+  --type-hint-size: var(--type-form-hint-size); --fs-body: var(--type-form-body-size); --fs-small: var(--type-form-hint-size);
+  --size-photo: var(--size-photo-form);
+  font-size: var(--type-form-body-size); }
 .step { display: grid; gap: var(--space-5); min-width: 0; }
 .details { display: grid; gap: var(--space-6); min-width: 0; }
 /* Ornaments sit straight on the page card, separated by the same divider as the contact section. */
 .ornaments { display: grid; gap: var(--space-6); min-width: 0; }
-.item + .item { padding-top: var(--space-5); border-top: var(--border-thin) solid var(--color-border); }
-.contact { min-width: 0; padding-top: var(--space-5); border-top: var(--border-thin) solid var(--color-border); }
+.item + .item { padding-top: var(--space-6); border-top: var(--border-thin) solid var(--color-border); }
+/* Dividers breathe: 32px above and below each one (owner, 2026-12-01: 24px read as cramped at the larger text size). */
+.contact { min-width: 0; padding-top: var(--space-6); border-top: var(--border-thin) solid var(--color-border); }
 .item { display: grid; gap: var(--space-5); min-width: 0; }
 .item h2 { margin: 0; font-family: var(--font-display); font-size: var(--type-h3-size); line-height: var(--type-h3-line); font-weight: var(--type-h3-weight); letter-spacing: var(--type-h3-tracking); }
 .item h2:focus { outline: none; box-shadow: none; }
@@ -19,13 +26,19 @@
 .chosenText { display: grid; gap: var(--space-1); min-width: 0; }
 .chosenFacts { margin: 0; font-weight: var(--type-label-weight); text-wrap: pretty; }
 .agreed { display: grid; gap: var(--space-1); min-width: 0; }
+.notes { display: grid; gap: var(--space-5); min-width: 0; }
+.notes > * { margin: 0; }
+/* Examples inside empty fields use the muted text colour at full opacity, so they never pass for typed text. */
+.form :is(input, textarea)::placeholder { color: var(--color-text-muted); opacity: 1; }
 
-/* What is still missing: a short list with no indent (the owner found a marker column "horrible" on a phone).
-   A green check appears at the end of an entry's label line once that entry is filled in; nothing shows before. */
-.tasks { display: grid; gap: var(--space-5); margin: 0; padding: 0; list-style: none; min-width: 0; }
-.task { position: relative; min-width: 0; }
+/* What is still missing: a short list with no indent and no marks beside the labels (the owner disliked both a
+   marker column and green check circles). A field that is filled in correctly turns green itself, with a tick inside. */
+/* A divider separates what is settled (the box above) from what the customer fills in. */
+.tasks { display: grid; gap: var(--space-5); margin: var(--space-2) 0 0; padding: var(--space-6) 0 0; border-top: var(--border-thin) solid var(--color-border); list-style: none; min-width: 0; }
+.task { min-width: 0; }
 .task > * { margin: 0; }
-.task::after { content: ''; position: absolute; inset-inline-end: 0; inset-block-start: 0; box-sizing: border-box; width: var(--size-task-marker); height: var(--size-task-marker); border-radius: var(--radius-circle); background: var(--color-selected) var(--icon-check-on-primary) center / 60% no-repeat; opacity: 0; transform: scale(0.6); transition: opacity var(--dur-press) var(--ease-press), transform var(--dur-press) var(--ease-press); pointer-events: none; }
-.task[data-done='true']::after { opacity: 1; transform: none; }
-.contact.task::after { inset-block-start: var(--space-5); }
-@media (prefers-reduced-motion: reduce) { .task::after { transition: none; transform: none; } }
+/* Green border and tint plus a small tick inside the field, at its end. Only colours and inner padding change, so
+   the field keeps its size (owner: "que no les cambie el size"). */
+.form :global([data-field-control]) { position: relative; }
+.form input[data-valid='true'] { border-color: var(--color-success); background-color: var(--color-success-surface); padding-inline-end: var(--space-7); }
+.form :global([data-field-control]):has(input[data-valid='true'])::after { content: ''; position: absolute; inset-inline-end: var(--space-4); top: 50%; width: var(--space-2); height: var(--space-4); border-inline-end: var(--border-control) solid var(--color-success); border-bottom: var(--border-control) solid var(--color-success); transform: translateY(-50%) rotate(45deg); pointer-events: none; }

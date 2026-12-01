@@ -96,19 +96,32 @@ for (const locale of ['de', 'en'] as const) {
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
     // The short visible title is the form's heading and names the browser tab.
     await expect(page.getByRole('heading', { level: 1 })).toHaveAttribute('id', 'form-heading')
-    await expect(page.locator('#form-heading')).toHaveText(locale === 'de' ? 'Deine Kugel' : 'Your ornament')
-    await expect(page).toHaveTitle(locale === 'de' ? 'Deine Kugel · ArtWithGab' : 'Your ornament · ArtWithGab')
+    await expect(page.locator('#form-heading')).toHaveText(locale === 'de' ? 'Deine Bestellung' : 'Your order')
+    await expect(page).toHaveTitle(locale === 'de' ? 'Deine Bestellung · ArtWithGab' : 'Your order · ArtWithGab')
     await expect(page.locator('main header h1 + *')).toHaveText(locale === 'de'
-      ? 'Es fehlen nur noch ein Foto, der Name und deine Kontaktdaten.'
-      : 'Only a photo, the name and your contact details are missing.')
+      ? 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'
+      : 'Thank you for your order! To paint your pet, I just need a few details from you.')
+    // Each empty field shows an example; the label stays the label.
+    await expect(page.locator('input[id^="back-"]')).toHaveAttribute('placeholder', locale === 'de' ? 'z. B. LUNA' : 'e.g. LUNA')
+    await expect(page.locator('#form-name')).toHaveAttribute('placeholder', locale === 'de' ? 'z. B. Anna Huber' : 'e.g. Anna Huber')
+    await expect(page.locator('#form-email')).toHaveAttribute('placeholder', locale === 'de' ? 'name@beispiel.at' : 'name@example.com')
+    await expect(page.locator('#form-phone')).toHaveAttribute('placeholder', '+43 660 1234567')
     await axe(page); await noOverflow(page)
     const before = await page.evaluate(async formToken => {
       const path = '/src/api/client.ts'; const { api } = await import(path)
       return api.forms.getForm(formToken)
     }, token)
     await fillForm(page)
-    await page.getByText(locale === 'de' ? 'Notiz für Gaby (optional)' : 'Note for Gaby (optional)', { exact: true }).click()
-    await page.locator('textarea').fill('Please keep the white patch.')
+    // The optional note is the last field: open, labelled in words and with an example of what to write.
+    const note = page.getByLabel(locale === 'de' ? 'Notiz für Gaby (optional)' : 'Note for Gaby (optional)', { exact: true })
+    await expect(note).toBeVisible()
+    await expect(page.locator('form details')).toHaveCount(0)
+    await expect(note).toHaveAttribute('placeholder', locale === 'de' ? 'z. B. Bitte mit dem roten Halsband malen.' : 'e.g. Please show her red collar.')
+    expect(await note.evaluate(node => {
+      const fields = [...document.querySelectorAll('form input:not([type="file"]), form textarea')]
+      return fields.indexOf(node) === fields.length - 1
+    })).toBe(true)
+    await note.fill('Please keep the white patch.')
     await expect(page.locator('[data-preview="static"]')).toHaveCount(1)
     await expect(page.locator('[data-preview] image')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Stripe|bezahlen|pay/i })).toHaveCount(0)
@@ -161,13 +174,15 @@ for (const locale of ['de', 'en'] as const) {
     await page.setViewportSize({ width: 375, height: 812 })
     await openForm(page, locale)
     const add = page.locator('button[id^="photos-"]')
-    await expect(add).toHaveAttribute('data-wide', 'true')
+    await expect(add).toHaveAttribute('data-labelled', 'true')
     const geometry = await add.evaluate(node => ({ scroll: window.scrollY, top: node.getBoundingClientRect().top, height: innerHeight }))
     expect(geometry.scroll).toBe(0)
     expect(geometry.top).toBeGreaterThanOrEqual(0)
     expect(geometry.top).toBeLessThan(geometry.height)
+    // A divider separates the settled box from the fields below it.
+    expect(await page.locator('[data-form-ornament] ul').evaluate(node => getComputedStyle(node).borderTopWidth)).toBe('1px')
     // No box and no checklist indent around the ornament: its controls and the contact fields get the width.
-    for (const control of [add, page.locator('input[id^="back-"]'), page.locator('#form-name'), page.locator('#form-email'), page.locator('#form-phone')]) {
+    for (const control of [page.locator('input[id^="back-"]'), page.locator('#form-name'), page.locator('#form-email'), page.locator('#form-phone')]) {
       expect((await control.boundingBox())!.width).toBeGreaterThanOrEqual(305)
     }
     await noOverflow(page)
@@ -225,62 +240,100 @@ test('the checklist marks turn done as the photo, the name and the contact are f
   await expect(photoTask(page)).toHaveAttribute('data-done', 'false')
   await expect(nameTask(page)).toHaveAttribute('data-done', 'false')
   await expect(contactTask(page)).toHaveAttribute('data-done', 'false')
-  // No indent and no pending mark: only a done task draws its green check, at the end of its label line.
-  const mark = (task: Locator) => task.evaluate(node => ({ indent: getComputedStyle(node).paddingInlineStart, before: getComputedStyle(node, '::before').content, check: getComputedStyle(node, '::after').opacity }))
-  for (const task of [photoTask(page), nameTask(page), contactTask(page)]) await expect.poll(() => mark(task)).toEqual({ indent: '0px', before: 'none', check: '0' })
+  // No indent and no marks beside the labels: a field that is filled in correctly turns green itself.
+  const plain = (task: Locator) => task.evaluate(node => ({ indent: getComputedStyle(node).paddingInlineStart, before: getComputedStyle(node, '::before').content, after: getComputedStyle(node, '::after').content }))
+  for (const task of [photoTask(page), nameTask(page), contactTask(page)]) expect(await plain(task)).toEqual({ indent: '0px', before: 'none', after: 'none' })
+  const green = (field: Locator) => field.evaluate(node => [getComputedStyle(node).borderTopColor, getComputedStyle(node).backgroundColor])
+  const SUCCESS = ['rgb(20, 85, 58)', 'rgb(233, 244, 238)']
   await page.locator('input[type="file"]').setInputFiles(photo)
   await expect(photoTask(page)).toHaveAttribute('data-done', 'true')
-  await expect.poll(() => mark(photoTask(page))).toEqual({ indent: '0px', before: 'none', check: '1' })
+  expect(await plain(photoTask(page))).toEqual({ indent: '0px', before: 'none', after: 'none' })
   // The default letter limit is 10: a ten-letter name is complete.
   const back = page.locator('input[id^="back-"]')
   await expect(back).toHaveAttribute('maxlength', '10')
   await expect(page.locator('form')).toContainText('Max. 10 Buchstaben')
+  await expect(back).not.toHaveAttribute('data-valid', /.*/)
   await back.fill('Maximilian')
   await expect(nameTask(page)).toHaveAttribute('data-done', 'true')
+  await expect(back).toHaveAttribute('data-valid', 'true')
+  await expect.poll(() => green(back)).toEqual(SUCCESS)
   await back.fill('')
   await expect(nameTask(page)).toHaveAttribute('data-done', 'false')
+  await expect(back).not.toHaveAttribute('data-valid', /.*/)
   await back.fill('Luna')
   await expect(nameTask(page)).toHaveAttribute('data-done', 'true')
-  // The seeded walk-in has email and phone but no name yet.
+  // The seeded walk-in has email and phone (already green) but no name yet.
+  await expect(page.locator('#form-email')).toHaveAttribute('data-valid', 'true')
+  await expect(page.locator('#form-name')).not.toHaveAttribute('data-valid', /.*/)
   await page.locator('#form-name').fill('Test Customer')
   await expect(contactTask(page)).toHaveAttribute('data-done', 'true')
+  await expect.poll(() => green(page.locator('#form-name'))).toEqual(SUCCESS)
+  // A small tick sits inside the valid field, and turning valid does not change the field's size.
+  expect(await page.locator('#form-name').evaluate(node => getComputedStyle(node.closest('[data-field-control]')!, '::after').content)).toBe('""')
+  expect(await back.evaluate(node => getComputedStyle(node.closest('[data-field-control]')!, '::after').content)).toBe('""')
+  const sized = async (field: Locator) => { const box = (await field.boundingBox())!; return [Math.round(box.width), Math.round(box.height)] }
+  const validSize = await sized(page.locator('#form-name'))
+  await page.locator('#form-name').fill('')
+  await expect(page.locator('#form-name')).not.toHaveAttribute('data-valid', /.*/)
+  expect(await sized(page.locator('#form-name'))).toEqual(validSize)
+  await page.locator('#form-name').fill('Test Customer')
   await page.locator('#form-email').fill('')
   await expect(contactTask(page)).toHaveAttribute('data-done', 'false')
   await page.locator('#form-email').fill('not-an-email')
   await expect(contactTask(page)).toHaveAttribute('data-done', 'false')
+  await expect(page.locator('#form-email')).not.toHaveAttribute('data-valid', /.*/)
   await page.locator('#form-email').fill('test@example.com')
   await expect(contactTask(page)).toHaveAttribute('data-done', 'true')
+  await expect(page.locator('#form-email')).toHaveAttribute('data-valid', 'true')
   await page.getByRole('button', { name: /^Foto .+ entfernen$/ }).click()
   await expect(photoTask(page)).toHaveAttribute('data-done', 'false')
   await axe(page)
 })
 
-test('the first add-photo button says so in words and becomes the plus tile after the first photo', async ({ page }) => {
+test('the add-photo tile is a square like a photo, says so in words, and keeps both after the first photo', async ({ page }) => {
   await openForm(page)
   const add = page.locator('button[id^="photos-"]')
   await expect(add).toHaveAccessibleName('Foto hinzufügen, 0 von 6')
-  await expect(add).toHaveAttribute('data-wide', 'true')
+  await expect(add).toHaveAttribute('data-labelled', 'true')
   await expect(add).toContainText('Foto hinzufügen')
-  // It spans the row instead of sitting as a lone 76 px tile (on wide screens up to the width of four tiles).
-  const wide = await add.evaluate(node => ({ width: node.getBoundingClientRect().width, row: node.parentElement!.getBoundingClientRect().width, max: parseFloat(getComputedStyle(node).maxWidth) }))
-  expect(wide.max).toBeGreaterThanOrEqual(4 * 76)
-  expect(wide.width).toBeGreaterThanOrEqual(Math.min(wide.row, wide.max) - 1)
+  // Bigger than the shop's 76 px tile: older customers tap it on a phone.
+  const empty = (await add.boundingBox())!
+  expect(Math.round(empty.width)).toBe(104)
+  expect(Math.round(empty.height)).toBe(104)
   await page.locator('input[type="file"]').setInputFiles(photo)
-  await expect(page.getByRole('img', { name: /^Foto 1 von/ })).toBeVisible()
+  const picture = page.getByRole('img', { name: /^Foto 1 von/ })
+  await expect(picture).toBeVisible()
   await expect(add).toHaveAccessibleName('Foto hinzufügen, 1 von 6')
-  await expect(add).not.toHaveAttribute('data-wide', /.*/)
-  await expect(add).toHaveText('+')
-  const tile = await add.boundingBox()
-  expect(Math.round(tile!.width)).toBe(76)
+  await expect(add).toContainText('Foto hinzufügen')
+  // The photo and the add tile beside it are the same square.
+  const [shot, tile] = [(await picture.boundingBox())!, (await add.boundingBox())!]
+  expect([Math.round(shot.width), Math.round(shot.height)]).toEqual([104, 104])
+  expect([Math.round(tile.width), Math.round(tile.height)]).toEqual([104, 104])
   await axe(page); await noOverflow(page)
 })
 
-for (const locale of ['de', 'en'] as const) test(`the lead names what is missing, and says the details are saved once the form was sent (${locale})`, async ({ page }) => {
+test('the whole form reads one step larger than the shop: 18px text and controls, 16px hints', async ({ page }) => {
+  await openForm(page)
+  const size = (selector: string) => page.locator(selector).first().evaluate(node => getComputedStyle(node).fontSize)
+  expect(await size('main header h1 + * p')).toBe('18px')
+  expect(await size('label[for="form-name"]')).toBe('18px')
+  expect(await size('#form-name')).toBe('18px')
+  expect(await size('form textarea')).toBe('18px')
+  expect(await size('form button[type="submit"]')).toBe('18px')
+  expect(await size('[id$="-hint"]')).toBe('16px')
+  await noOverflow(page)
+  // The shop keeps its own scale.
+  await page.goto('/buy')
+  await expect(page.locator('#buy-heading')).toBeVisible()
+  expect(await page.locator('main header h1 + * p').first().evaluate(node => getComputedStyle(node).fontSize)).toBe('16px')
+})
+
+for (const locale of ['de', 'en'] as const) test(`the lead thanks for the order and asks for the details, and says it has everything once the form was sent (${locale})`, async ({ page }) => {
   await openForm(page, locale)
   const lead = page.locator('main header h1 + *')
   await expect(lead).toHaveText(locale === 'de'
-    ? 'Es fehlen nur noch ein Foto, der Name und deine Kontaktdaten.'
-    : 'Only a photo, the name and your contact details are missing.')
+    ? 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'
+    : 'Thank you for your order! To paint your pet, I just need a few details from you.')
   await fillForm(page)
   await send(page).click()
   await savedOnTrack(page, locale)
@@ -288,25 +341,24 @@ for (const locale of ['de', 'en'] as const) test(`the lead names what is missing
   await page.goto(`/form/${token}`)
   await loaded(page)
   await expect(lead).toHaveText(locale === 'de'
-    ? 'Gespeichert. Du kannst alles ändern, bis ich mit dem Malen beginne.'
-    : 'Saved. You can change it until I start painting.')
+    ? 'Danke, ich habe alles! Du kannst es noch ändern, bis ich mit dem Malen beginne.'
+    : 'Thank you, I have everything! You can still change it until I start painting.')
   await expect(page.locator('input[id^="back-"]')).toHaveValue('LUNA')
   await expect(photoTask(page)).toHaveAttribute('data-done', 'true')
-  await expect(page.locator('main')).not.toContainText(locale === 'de' ? 'Es fehlen nur noch' : 'are missing')
+  await expect(page.locator('main')).not.toContainText(locale === 'de' ? 'brauche ich nur noch' : 'I just need')
 })
 
-test('the lead names exactly what is still missing: one or several ornaments, with or without a name', async ({ page }) => {
+test('title and lead are the same short, friendly text for one or several ornaments, with or without a name', async ({ page }) => {
   await openForm(page)
   const lead = page.locator('main header h1 + *')
   const cases: [string, string][] = [
-    ['view.item = { ...view.item, withName: false }; view.items = [view.item]; view.alreadySubmitted = false; return view', 'Es fehlen nur noch ein Foto und deine Kontaktdaten.'],
-    ['view.items = [view.item]; view.alreadySubmitted = false; return view', 'Es fehlen nur noch ein Foto, der Name und deine Kontaktdaten.'],
-    ["view.item = { ...view.item, withName: false }; view.items = [view.item, { ...view.item, id: 'orn-second' }]; view.alreadySubmitted = false; return view", 'Es fehlen nur noch die Fotos und deine Kontaktdaten.'],
-    ["view.items = [view.item, { ...view.item, id: 'orn-second', withName: false }]; view.alreadySubmitted = false; return view", 'Es fehlen nur noch die Fotos, die Namen und deine Kontaktdaten.'],
-    ['view.alreadySubmitted = true; return view', 'Gespeichert. Du kannst alles ändern, bis ich mit dem Malen beginne.'],
+    ['view.item = { ...view.item, withName: false }; view.items = [view.item]; view.alreadySubmitted = false; return view', 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'],
+    ["view.items = [view.item, { ...view.item, id: 'orn-second', withName: false }]; view.alreadySubmitted = false; return view", 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'],
+    ['view.alreadySubmitted = true; return view', 'Danke, ich habe alles! Du kannst es noch ändern, bis ich mit dem Malen beginne.'],
   ]
   for (const [patch, text] of cases) {
     await openPatched(page, 'frm-abs103', patch)
+    await expect(page.locator('#form-heading')).toHaveText('Deine Bestellung')
     await expect(lead).toHaveText(text)
   }
 })
@@ -446,6 +498,10 @@ test('expired mock link follows the real 30-day policy, invalid and locked state
 test('Austrian address uses the common grid, validates postcode and editable city, and preserves stored photos', async ({ page }) => {
   await openForm(page, 'de', 'frm-abs103')
   await expect(page.locator('#form-line1')).toHaveAttribute('autocomplete', 'address-line1')
+  // The address fields show examples too.
+  await expect(page.locator('#form-line1')).toHaveAttribute('placeholder', 'z. B. Hauptstraße 12')
+  await expect(page.locator('#form-line2')).toHaveAttribute('placeholder', 'z. B. Stiege 2, Tür 5')
+  await expect(page.locator('#form-postal')).toHaveAttribute('placeholder', '1070')
   await expect(page.locator('#form-city')).toHaveValue('Vienna')
   await expect(contactTask(page)).toHaveAttribute('data-done', 'true')
   await page.locator('#form-postal').fill('0123'); await page.locator('#form-city').fill('')
@@ -519,8 +575,8 @@ test('upload failures retain successful files and the six-photo limit', async ({
   await page.getByRole('button', { name: /^Foto .+ entfernen$/ }).last().click()
   await expect(page.locator('img[alt*="von Luna"]')).toHaveCount(5)
   await expect(page.locator('button[id^="photos-"]')).toBeFocused()
-  // With photos already there it is the plain plus tile, not the wide labelled button.
-  await expect(page.locator('button[id^="photos-"]')).not.toHaveAttribute('data-wide', /.*/)
+  // With photos already there the add tile is still the labelled square.
+  await expect(page.locator('button[id^="photos-"]')).toHaveAttribute('data-labelled', 'true')
   await upload.setInputFiles(photo)
   await expect(page.locator('img[alt*="von Luna"]')).toHaveCount(6)
   await expect(page.locator('button[id^="photos-"]')).toHaveCount(0)
@@ -545,9 +601,9 @@ test('two ornaments keep fixed variants, independent details and the bought name
   })
   await page.goto(`/form/${prepared.token}`)
   await loaded(page)
-  await expect(page.locator('#form-heading')).toHaveText('Deine Kugeln')
+  await expect(page.locator('#form-heading')).toHaveText('Deine Bestellung')
   // A web order arrives with its photos and contact: the lead says the details are saved.
-  await expect(page.locator('main header h1 + *')).toHaveText('Gespeichert. Du kannst alles ändern, bis ich mit dem Malen beginne.')
+  await expect(page.locator('main header h1 + *')).toHaveText('Danke, ich habe alles! Du kannst es noch ändern, bis ich mit dem Malen beginne.')
   // Nothing about the look is editable: each card shows its closed line.
   await expect(page.locator('[data-preview="live"]')).toHaveCount(0)
   await expect(chosenLine(page)).toHaveCount(2)
