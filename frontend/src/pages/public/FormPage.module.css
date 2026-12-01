@@ -6,28 +6,26 @@
 .item + .item { padding-top: var(--space-5); border-top: var(--border-thin) solid var(--color-border); }
 .contact { min-width: 0; padding-top: var(--space-5); border-top: var(--border-thin) solid var(--color-border); }
 .item { display: grid; gap: var(--space-5); min-width: 0; }
-.item h3 { margin: 0; font-family: var(--font-display); font-size: var(--type-h3-size); line-height: var(--type-h3-line); font-weight: var(--type-h3-weight); letter-spacing: var(--type-h3-tracking); }
-.item h3:focus { outline: none; box-shadow: none; }
+.item h2 { margin: 0; font-family: var(--font-display); font-size: var(--type-h3-size); line-height: var(--type-h3-line); font-weight: var(--type-h3-weight); letter-spacing: var(--type-h3-tracking); }
+.item h2:focus { outline: none; box-shadow: none; }
 .muted { text-wrap: pretty; margin: 0; color: var(--color-text-muted); font-size: var(--type-hint-size); line-height: var(--type-hint-line); }
 .error { margin: 0; color: var(--color-error); }
 .form :is(input, textarea, button, summary, [tabindex]) { scroll-margin-block: var(--space-5); }
 
-/* What was set at the stall: a small ornament and one line. It reads as a fact, never as a field. */
-.chosen { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+/* What was already chosen: a small ornament and one line inside its own quiet box, so it reads as a closed fact
+   and never as a field. The fields below have no box (owner, 2026-12-01). */
+.chosen { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-3) var(--space-4); border: var(--border-thin) solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-raised); }
 .chosenArt { flex: none; width: var(--size-review-art); }
 .chosenText { display: grid; gap: var(--space-1); min-width: 0; }
 .chosenFacts { margin: 0; font-weight: var(--type-label-weight); text-wrap: pretty; }
 .agreed { display: grid; gap: var(--space-1); min-width: 0; }
 
-/* What is still missing: a short list. Each entry carries a mark on its first line: a quiet dot while it is
-   missing (a ring looked like a checkbox to tap), a green check once it is filled in. */
+/* What is still missing: a short list with no indent (the owner found a marker column "horrible" on a phone).
+   A green check appears at the end of an entry's label line once that entry is filled in; nothing shows before. */
 .tasks { display: grid; gap: var(--space-5); margin: 0; padding: 0; list-style: none; min-width: 0; }
-.task { position: relative; min-width: 0; padding-inline-start: calc(var(--size-task-marker) + var(--space-3)); }
+.task { position: relative; min-width: 0; }
 .task > * { margin: 0; }
-.task::before, .task::after { content: ''; position: absolute; inset-inline-start: 0; inset-block-start: 0; box-sizing: border-box; width: var(--size-task-marker); height: var(--size-task-marker); border-radius: var(--radius-circle); pointer-events: none; }
-.task::before { background: radial-gradient(circle, var(--color-control-border) 0 var(--size-task-dot), transparent calc(var(--size-task-dot) + 0.5px)); }
-.task::after { background: var(--color-selected) var(--icon-check-on-primary) center / 60% no-repeat; opacity: 0; transform: scale(0.6); transition: opacity var(--dur-press) var(--ease-press), transform var(--dur-press) var(--ease-press); }
-.task[data-done='true']::before { opacity: 0; }
+.task::after { content: ''; position: absolute; inset-inline-end: 0; inset-block-start: 0; box-sizing: border-box; width: var(--size-task-marker); height: var(--size-task-marker); border-radius: var(--radius-circle); background: var(--color-selected) var(--icon-check-on-primary) center / 60% no-repeat; opacity: 0; transform: scale(0.6); transition: opacity var(--dur-press) var(--ease-press), transform var(--dur-press) var(--ease-press); pointer-events: none; }
 .task[data-done='true']::after { opacity: 1; transform: none; }
-.contact.task::before, .contact.task::after { inset-block-start: var(--space-5); }
+.contact.task::after { inset-block-start: var(--space-5); }
 @media (prefers-reduced-motion: reduce) { .task::after { transition: none; transform: none; } }

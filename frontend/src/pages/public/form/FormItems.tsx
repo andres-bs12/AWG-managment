@@ -41,8 +41,8 @@ export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, 
       const item = draft.find(row => row.orderItemId === source.id)
       // A ready-made piece has nothing to fill in.
       if (!item) return <section key={source.id} className={styles.item} data-form-ornament>
-        <h3>{source.petName || t('ornamentN', { n: index + 1 })}</h3>
-        <div className={styles.chosen}>
+        <h2>{source.petName || t('ornamentN', { n: index + 1 })}</h2>
+        <div className={styles.chosen} data-form-chosen>
           <div className={styles.chosenArt}><OrnamentPreview item={previewItem(source)} static /></div>
           <div className={styles.chosenText}><p className={styles.muted}>{t('finishedOrnament')}</p><p className={styles.chosenFacts}>{[look(source), source.withName ? source.backName : ''].filter(Boolean).join(' · ')}</p></div>
         </div>
@@ -51,12 +51,12 @@ export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, 
       // No box around an ornament (owner, 2026-12-01): on a phone its border and padding cost width the fields need.
       return <section key={id} className={styles.item} data-form-ornament onFocusCapture={() => setActiveId(id)}>
         {/* Same rule as /buy: "Kugel 1 von 2" only helps when there are several. */}
-        {items.length > 1 && <h3 id={`form-editor-${id}`} tabIndex={-1}>{`${t('multiEditorHeading', { n: index + 1, total: items.length })}${item.petName.trim() ? ` – ${item.petName.trim()}` : ''}`}</h3>}
-        <div className={styles.chosen}>
+        {items.length > 1 && <h2 id={`form-editor-${id}`} tabIndex={-1}>{`${t('multiEditorHeading', { n: index + 1, total: items.length })}${item.petName.trim() ? ` – ${item.petName.trim()}` : ''}`}</h2>}
+        <div className={styles.chosen} data-form-chosen>
           <div className={styles.chosenArt}><OrnamentPreview item={previewItem(source, item)} static /></div>
           <div className={styles.chosenText}><p className={styles.muted}>{t('formChosen')}</p><p className={styles.chosenFacts}>{look(source)}</p></div>
         </div>
-        {/* Each missing thing carries a mark that turns into a green check once it is filled in. */}
+        {/* Each missing thing gets a green check at the end of its label line once it is filled in. */}
         <ul className={styles.tasks}>
           <li className={styles.task} data-done={item.photos.length > 0}>
             <PhotoTiles wideAdd uid={id} petName={item.petName} photos={item.photos} needsReload={item.photosNeedReload} error={errors[`photos-${id}`]} fileError={photoErrors[id]} announceErrors={false} onAdd={files => addFiles(id, files)} onRemove={photoId => patch(id, { photos: item.photos.filter(photo => photo.id !== photoId) })} />

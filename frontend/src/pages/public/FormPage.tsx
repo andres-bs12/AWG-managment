@@ -229,11 +229,10 @@ function CustomerForm({ token }: { token: string }) {
   // One screen and one button that sends (owner, 2026-12-01): customers took "Weiter" for the end and left the
   // review step without sending. What was set at the stall is shown closed; what is missing is a short checklist.
   return <form data-public-page className={`${shell.page} ${styles.form}`} noValidate onFocus={keepFormFocusVisible} onSubmit={event => { event.preventDefault(); if (uploads.current.size) return; void submit() }}>
-    <PageHeader title={t(ornamentCount > 1 ? 'formTitleMany' : 'formTitle')}><p>{t(view.alreadySubmitted ? 'formLeadSaved' : `formLead${formItems.length > 1 ? 'Many' : ''}${anyName ? 'Name' : ''}`)}</p></PageHeader>
+    <PageHeader id="form-heading" title={t(ornamentCount > 1 ? 'formTitleMany' : 'formTitle')}><p>{t(view.alreadySubmitted ? 'formLeadSaved' : `formLead${formItems.length > 1 ? 'Many' : ''}${anyName ? 'Name' : ''}`)}</p></PageHeader>
     {storageError && <p className={styles.muted} role="status">{t('shopStorageError')}</p>}
     {issue != null && <p id="form-issue" tabIndex={-1} className={styles.error} role="alert">{apiError(issue, locale, t('formSaveError')).text}</p>}
     <section className={styles.step} aria-labelledby="form-heading">
-      <h2 id="form-heading" className="visually-hidden">{t(ornamentCount > 1 ? 'formOrnamentsMany' : 'formOrnamentsOne')}</h2>
       <ErrorSummary errors={summaryErrors} onFocus={id => { const control = document.getElementById(id) ?? document.getElementById(id.replace('photos-', 'photos-block-')); const details = control?.closest('details'); if (details) details.open = true; control?.focus() }} />
       <div className={styles.details}>
         <div className={styles.ornaments}><FormItems backNameMax={backNameMax} items={view.items ?? [view.item]} draft={draft.items} errors={displayedErrors} photoErrors={Object.fromEntries(Object.entries(photoErrors).map(([id, key]) => [id, key ? t(key) : '']))} patch={patchItem} addFiles={addFiles} validate={validateField} /></div>
