@@ -53,19 +53,20 @@ class FormTrackApiTests extends ApiTestSupport {
     @Test
     void rejectsLetteringThatExpandsBeyondTheLimitOnUppercase() throws Exception {
         Created c = customOrder(login(), "market", SAT, 14.0);
-        var res = submitNamed(c, "ßßß", new MockMultipartFile("photo-p1", "bella.jpg", "image/jpeg", JPEG));
+        // ß is painted as SS: five and a half pairs are eleven letters, one over the default limit of 10.
+        var res = submitNamed(c, "ßßßßßa", new MockMultipartFile("photo-p1", "bella.jpg", "image/jpeg", JPEG));
         assertEquals(400, res.getResponse().getStatus());
         assertEquals("VALIDATION", this.<String>read(res, "$.code"));
         assertEquals("items[0].backName", this.<String>read(res, "$.field"));
     }
 
     @Test
-    void acceptsFiveLettersAfterUppercaseExpansion() throws Exception {
+    void acceptsTenLettersAfterUppercaseExpansion() throws Exception {
         Created c = customOrder(login(), "market", SAT, 14.0);
-        var res = submitNamed(c, "ßßa", new MockMultipartFile("photo-p1", "bella.jpg", "image/jpeg", JPEG));
+        var res = submitNamed(c, "ßßßßß", new MockMultipartFile("photo-p1", "bella.jpg", "image/jpeg", JPEG));
         assertEquals(200, res.getResponse().getStatus());
         mvc.perform(withIp(get("/api/forms/" + c.formToken())))
-                .andExpect(jsonPath("$.items[0].backName").value("SSSSA"));
+                .andExpect(jsonPath("$.items[0].backName").value("SSSSSSSSSS"));
     }
 
     private void setBackNameMax(String token, int max) throws Exception {

@@ -7,7 +7,7 @@ import { formatEur } from '../../lib/money'
 import { OrnamentPreview } from './OrnamentPreview'
 import styles from './OrnamentOverview.module.css'
 
-type OverviewItem = Pick<BuyItem, 'uid' | 'petName' | 'color' | 'finish' | 'withName' | 'backName'> & Partial<Pick<BuyItem, 'size'>> & { price: number; editable?: boolean }
+type OverviewItem = Pick<BuyItem, 'uid' | 'petName' | 'color' | 'finish' | 'withName' | 'backName'> & Partial<Pick<BuyItem, 'size'>> & { /** Left out on the QR form: the price was settled at the stall. */ price?: number; editable?: boolean }
 
 type Props = {
   items: OverviewItem[]
@@ -46,7 +46,7 @@ export function OrnamentOverview({ items, activeUid, onEdit, onRemove, onAdd, ma
         const content = <>
           <span className={styles.art} aria-hidden="true"><OrnamentPreview item={item} static /></span>
           <span className={styles.name} data-label={name}><span>{name}</span></span>
-          <span className={styles.price}>{formatEur(item.price, locale)}</span>
+          {item.price != null && <span className={styles.price}>{formatEur(item.price, locale)}</span>}
           <span id={summaryId} className="visually-hidden">{summary}</span>
         </>
         return <li key={item.uid} data-ornament>

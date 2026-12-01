@@ -171,7 +171,8 @@ class ShopApiTests extends ApiTestSupport {
 
     @Test
     void rejectsLetteringThatExpandsBeyondTheLimitOnUppercase() throws Exception {
-        var res = checkoutNamed("1070", "2026-12-04", 1, "eva@example.com", freshIp(), "ßßß");
+        // ß is painted as SS: eleven letters, one over the default limit of 10.
+        var res = checkoutNamed("1070", "2026-12-04", 1, "eva@example.com", freshIp(), "ßßßßßa");
         assertThat(res.getResponse().getStatus()).isEqualTo(400);
         assertThat(this.<String>read(res, "$.code")).isEqualTo("VALIDATION");
         assertThat(this.<String>read(res, "$.field")).isEqualTo("items[0].backName");
@@ -179,11 +180,11 @@ class ShopApiTests extends ApiTestSupport {
     }
 
     @Test
-    void acceptsFiveLettersAfterUppercaseExpansion() throws Exception {
-        var res = checkoutNamed("1070", "2026-12-04", 1, "eva@example.com", freshIp(), "ßßa");
+    void acceptsTenLettersAfterUppercaseExpansion() throws Exception {
+        var res = checkoutNamed("1070", "2026-12-04", 1, "eva@example.com", freshIp(), "ßßßßß");
         assertThat(res.getResponse().getStatus()).isEqualTo(200);
         String code = read(res, "$.orderCode");
-        assertThat(orderRepository.findByCodeIgnoreCase(code).orElseThrow().getOrderItems().getFirst().getNameInOrnament()).isEqualTo("SSSSA");
+        assertThat(orderRepository.findByCodeIgnoreCase(code).orElseThrow().getOrderItems().getFirst().getNameInOrnament()).isEqualTo("SSSSSSSSSS");
     }
 
     private void webhook(String type, String paymentStatus, long amount) throws Exception {

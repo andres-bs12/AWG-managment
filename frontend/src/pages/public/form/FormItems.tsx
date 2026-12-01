@@ -21,7 +21,7 @@ export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, 
   const [activeId, setActiveId] = useState(draft[0]?.orderItemId ?? '')
   const overview = items.map(source => {
     const item = draft.find(row => row.orderItemId === source.id)
-    return { ...previewItem(source, item), uid: source.id, petName: item?.petName ?? source.petName, price: source.cost, editable: !!item }
+    return { ...previewItem(source, item), uid: source.id, petName: item?.petName ?? source.petName, editable: !!item }
   })
   // What was set at the stall, on one line: it is information, not something left to choose.
   const look = (source: OrderItem) => [
@@ -54,7 +54,7 @@ export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, 
         {items.length > 1 && <h3 id={`form-editor-${id}`} tabIndex={-1}>{`${t('multiEditorHeading', { n: index + 1, total: items.length })}${item.petName.trim() ? ` – ${item.petName.trim()}` : ''}`}</h3>}
         <div className={styles.chosen}>
           <div className={styles.chosenArt}><OrnamentPreview item={previewItem(source, item)} static /></div>
-          <div className={styles.chosenText}><p className={styles.muted}>{t('formChosenAtStall')}</p><p className={styles.chosenFacts}>{look(source)}</p></div>
+          <div className={styles.chosenText}><p className={styles.muted}>{t('formChosen')}</p><p className={styles.chosenFacts}>{look(source)}</p></div>
         </div>
         {/* Each missing thing carries a mark that turns into a green check once it is filled in. */}
         <ul className={styles.tasks}>

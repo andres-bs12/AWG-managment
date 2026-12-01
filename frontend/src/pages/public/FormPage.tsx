@@ -229,7 +229,7 @@ function CustomerForm({ token }: { token: string }) {
   // One screen and one button that sends (owner, 2026-12-01): customers took "Weiter" for the end and left the
   // review step without sending. What was set at the stall is shown closed; what is missing is a short checklist.
   return <form data-public-page className={`${shell.page} ${styles.form}`} noValidate onFocus={keepFormFocusVisible} onSubmit={event => { event.preventDefault(); if (uploads.current.size) return; void submit() }}>
-    <PageHeader title={t(ornamentCount > 1 ? 'formTitleMany' : 'formTitle')}><p>{t(`formLead${formItems.length > 1 ? 'Many' : ''}${anyName ? 'Name' : ''}`)}</p></PageHeader>
+    <PageHeader title={t(ornamentCount > 1 ? 'formTitleMany' : 'formTitle')}><p>{t(view.alreadySubmitted ? 'formLeadSaved' : `formLead${formItems.length > 1 ? 'Many' : ''}${anyName ? 'Name' : ''}`)}</p></PageHeader>
     {storageError && <p className={styles.muted} role="status">{t('shopStorageError')}</p>}
     {issue != null && <p id="form-issue" tabIndex={-1} className={styles.error} role="alert">{apiError(issue, locale, t('formSaveError')).text}</p>}
     <section className={styles.step} aria-labelledby="form-heading">
@@ -238,7 +238,7 @@ function CustomerForm({ token }: { token: string }) {
       <div className={styles.details}>
         <div className={styles.ornaments}><FormItems backNameMax={backNameMax} items={view.items ?? [view.item]} draft={draft.items} errors={displayedErrors} photoErrors={Object.fromEntries(Object.entries(photoErrors).map(([id, key]) => [id, key ? t(key) : '']))} patch={patchItem} addFiles={addFiles} validate={validateField} /></div>
         <div className={`${styles.contact} ${styles.task}`} data-done={contactDone}><ContactFields prefix="form" values={{ ...draft, ...draft.address, line2: draft.address.line2 ?? '' }} onChange={patchContact} error={id => displayedErrors[id]} onBlur={validateField} withAddress={view.needsAddress} announceErrors={false} validFields={validFields} deliveryPhone={view.needsAddress} /></div>
-        {handoffs.length > 0 && <div className={styles.agreed}><p className={styles.muted}>{t('formAgreedAtStall')}</p>{handoffs.map(line => <p key={line} className={styles.chosenFacts}>{line}</p>)}</div>}
+        {handoffs.length > 0 && <div className={styles.agreed}><p className={styles.muted}>{t('formAgreed')}</p>{handoffs.map(line => <p key={line} className={styles.chosenFacts}>{line}</p>)}</div>}
       </div>
     </section>
     <FormActions>
