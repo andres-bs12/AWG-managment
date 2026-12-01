@@ -425,7 +425,7 @@ Paths below are relative to `frontend/src/`. **Existing** is the current impleme
 | Contract | Rule |
 |---|---|
 | Anatomy/sizes | Visible group label, 4px→hint, 8px→wrapping tile list, 12px tile gap. Every thumbnail and trailing add tile 76×76px, 12px radius. Add tile: 2px dashed control border, raised surface, 24px plus icon; accessible “Add photo, 2 of 6”. Remove uses 24px close glyph in non-overlapping 44px button. |
-| States | Default empty list contains one add tile; hover/focus/pressed CMP0. No selected state unless a real reference-selection feature is introduced. During read, placeholder tile with `aria-busy` and visible localized status; preserve successes when another file fails. At six replace add tile with “6 von 6 Fotos”; disabled/busy is explained. Error under tiles at 8px, associated to group and picker. |
+| States | Default empty list contains one add tile (QR form, owner 2026-12-01: with no photo yet that tile spans the row, up to four tiles wide, and carries the words “Foto hinzufügen / Add photo”, because a lone “+” was not read as a button; from the first photo on it is the 76px tile again); hover/focus/pressed CMP0. No selected state unless a real reference-selection feature is introduced. During read, placeholder tile with `aria-busy` and visible localized status; preserve successes when another file fails. At six replace add tile with “6 von 6 Fotos”; disabled/busy is explained. Error under tiles at 8px, associated to group and picker. |
 | Do/don't | Meaningful alt “Foto 1 von Luna”; no camera filenames as primary alt. Hint “1–6 Fotos, hell und scharf.” Put actual accepted types/limits in associated help; do not promise unsupported HEIC handling. Gallery/camera uses platform picker, no forced capture in shared default. Reload warning appears once after files exist or restoration needs them. Uploaded images never appear on ornament artwork. |
 
 ### 7.13 Stepper and progress
@@ -436,7 +436,7 @@ Paths below are relative to `frontend/src/`. **Existing** is the current impleme
 |---|---|
 | Anatomy/sizes | Labelled nav + ordered list, equal columns, 32px number/check markers centred above captions, 8px label gap, 4px connectors; 24px before/after. Every viewport shows the section name under each marker (owner decision 2026-11-05); “Schritt 1 von 3” is only the nav’s accessible name, never a visible line repeating the stepper. Completed steps carry a visually hidden “(erledigt)”. |
 | States | Upcoming: neutral outline/text; current: selected green with number plus `aria-current=step`; complete: green check and accessible “completed”. These are progress states, not extra buttons. If completed steps are navigable, use real 44px targets with CMP0 focus/hover/pressed, explicit names; future steps are static. |
-| Steps/do/don't | `/buy` has Design, Delivery/contact and Review without mobile design substeps. Focus the new step heading and update document title. Non-interactive focused headings may suppress rings; controls never do. The same primitive supports `/form`'s necessary steps and the Track timeline, without forcing identical step counts. |
+| Steps/do/don't | `/buy` has Design, Delivery/contact and Review without mobile design substeps. `/form` has **no steps** since 2026-12-01 (see §12.2): one screen and one button that sends. Focus the new step heading and update document title. Non-interactive focused headings may suppress rings; controls never do. The same primitive supports `/form`'s necessary steps and the Track timeline, without forcing identical step counts. |
 
 ### 7.14 Sticky bottom bar
 
@@ -629,6 +629,17 @@ Use PageHeader/Field/Button inside a panel-radius modal, max `--layout-status-ma
 8. Review the diff: no unintended application/theme/legal changes, no secrets/PII in telemetry, no invented email success. Update the affected audit row only with verified evidence; leave unresolved rows open.
 
 ### 12.2 QR customer form reuse
+
+**One screen (owner decision, 2026-12-01).** Customers took the first button (“Weiter”) for the end and left the review step without sending; many did not see that colour, finish and size were already decided. So `/form` is one screen with one primary button that sends, and it says first what is still missing:
+
+| Part | Rule |
+|---|---|
+| Lead | One sentence under the h1: the ornament is already ordered and what is missing (photo, name if bought, contact). A form that was sent before says it is saved and can still be changed. |
+| Already chosen | One closed line per ornament: static 76px ornament + hint-role label “Schon gewählt / Already chosen” + one label-weight line “Groß 10 cm · Rot · Glänzend · Mit Namen”. Never label/value pairs that look like fields, no large configurator preview, no price. Neutral wording (not “am Stand”): staff can open the form for a web order too. |
+| Checklist | Photo first, then the name, then contact. Each entry carries a 24px mark (`--size-task-marker`) on its first line: a quiet 8px dot (`--size-task-dot` radius, control-border colour) while it is missing, a filled `--color-selected` circle with a white check (`--icon-check-on-primary`) once it is complete. The pending mark must not look like a control: an empty ring was read as a checkbox to tap. The mark is decoration; the state is the field's own validity and error text. |
+| Already agreed | Before the button, hint-role label “Schon vereinbart / Already agreed” and the pickup or Post line. No total, discount or payment state: Track and the e-mail show them. |
+| Action | One submit button (“An die Werkstatt senden / Send to the workshop”), in normal flow at the end of the card. No stepper, no review step, no Back. |
+
 
 `/form/:token` must use the same PublicPage/PageHeader, Field/FieldGroup, PhotoTiles, OrnamentPreview static variant, ReviewCard/rows, Price, ProgressSteps, ErrorSummary, StickyActions, Loading and PublicState as `/buy`. Extract shared pieces from current implementations; do not import a page's `BuyPage.module.css` as the permanent component library.
 
