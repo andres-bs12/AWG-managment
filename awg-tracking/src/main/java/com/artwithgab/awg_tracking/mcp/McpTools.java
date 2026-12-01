@@ -192,7 +192,7 @@ public class McpTools {
                 write("move_paint_session", "Move paint session",
                         "Moves the paint session of one personalised ornament to another day and/or time, with the same rules as the Agenda: painting hours, daily limit, "
                                 + "no overlap, not in the past, and finishing before its pickup or on/before its Post day. Only a not-started session moves; one being painted "
-                                + "only changes its end. If the new time would be after the current pickup or Post day, call change_delivery first. "
+                                + "only changes its end, unless it was left unfinished on a past day (then it moves too). If the new time would be after the current pickup or Post day, call change_delivery first. "
                                 + "itemId is needed only when the order has several unpainted personalised ornaments (the error lists them). "
                                 + "Without confirm=true it only returns a preview (from → to and the delivery); call again with confirm=true after the owner agrees.",
                         schema(Map.of(

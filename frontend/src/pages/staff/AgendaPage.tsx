@@ -12,7 +12,7 @@ import { agendaBounds, layoutAgendaSlots } from '../../lib/agendaLayout'
 import { StaffDialog } from '../../components/staff/StaffDialog'
 import { MakeRoomDialog, type MakeRoomDialogMove } from '../../components/staff/MakeRoomDialog'
 import { ChangeHandoffDialog } from '../../components/staff/ChangeHandoffDialog'
-import { nextFreeStart, overdueByDate, sessionOverdue } from '../../lib/agendaOverdue'
+import { nextFreeStart, overdueByDate, quarterUp, sessionOverdue } from '../../lib/agendaOverdue'
 import { Field } from '../../components/ui/Field'
 import { dayChipLabel } from '../../components/staff/DeliveryRow'
 import { DayStrip } from '../../components/staff/DayStrip'
@@ -263,6 +263,8 @@ export function AgendaPage() {
   const [moving, setMoving] = useState(false)
   // The pickup or Post day of the session being moved is changed without leaving the move.
   const [handoffEdit, setHandoffEdit] = useState(false)
+  // After that change the days are read again: until they arrive the move shows the old delivery, so it waits.
+  const [handoffRefreshing, setHandoffRefreshing] = useState(false)
   const [makeRoomResult, setMakeRoomResult] = useState<MakeRoomDialogMove[] | null>(null)
   const [makeRoomPlan, setMakeRoomPlan] = useState<{ slot: AgendaSlot; moved: MakeRoomDialogMove[]; error: string } | null>(null)
   // A second tap before the next render must not send a second move.
@@ -279,7 +281,8 @@ export function AgendaPage() {
       const today = list.find((d) => d.marketDay.isToday) ?? list[0]
       setDate(current => [dateParam, current, today?.marketDay.date].find(candidate => list.some(day => day.marketDay.date === candidate)) || '')
       setLoadError('')
-    }).catch((err: Error) => { if (active) setLoadError(err.message) })
+      setHandoffRefreshing(false)
+    }).catch((err: Error) => { if (active) { setLoadError(err.message); setHandoffRefreshing(false) } })
     return () => { active = false }
   }, [version, dateParam, retry])
 
@@ -298,6 +301,7 @@ export function AgendaPage() {
     setSelectedBlockId(null)
     setMoveProposal(null)
     setHandoffEdit(false)
+    setHandoffRefreshing(false)
     setNewProposal(null)
     setMoveError('')
     const query = new URLSearchParams(params)
@@ -360,6 +364,8 @@ export function AgendaPage() {
     return [...byId.values()]
   }, [days])
   const lateByDate = useMemo(() => overdueByDate(days, currentDay, nowHour), [days, currentDay, nowHour])
+  // A session started on a past day and never finished is re-planned like one that was never started.
+  const movesFreely = (slot: AgendaSlot) => canMove(slot) || (canResize(slot) && date < currentDay)
 
   useEffect(() => {
     const grid = gridRef.current
@@ -458,12 +464,21 @@ export function AgendaPage() {
     if (gabyAway || placeItem || !(canMove(slot) || canResize(slot))) return
     setMoveError('')
     setHandoffEdit(false)
+    setHandoffRefreshing(false)
     const duration = slot.block.endHour - slot.block.startHour
-    // A session left on a past day gets a new time from today on.
-    const target = date < currentDay && canMove(slot)
-      ? days.find(row => row.marketDay.date >= currentDay)?.marketDay.date ?? date
-      : date
-    const startHour = target !== date && target === currentDay ? nextFreeStart(slot.block.startHour, nowHour) : slot.block.startHour
+    // A session left on a past day gets a new time from today on, on the quarter-hour grid.
+    let target = date
+    let startHour = slot.block.startHour
+    if (date < currentDay && movesFreely(slot)) {
+      const ahead = days.map(row => row.marketDay.date).filter(option => option >= currentDay).sort()
+      target = ahead[0] ?? date
+      startHour = target === currentDay ? nextFreeStart(slot.block.startHour, nowHour) : target !== date ? quarterUp(slot.block.startHour) : startHour
+      // Late at night nothing is left of today: the session keeps its hour on the next day.
+      if (target === currentDay && startHour + duration > 24) {
+        startHour = quarterUp(slot.block.startHour)
+        target = ahead[1] ?? target
+      }
+    }
     setMoveProposal({ slot, date: target, startHour, endHour: startHour + duration })
   }
 
@@ -673,7 +688,7 @@ export function AgendaPage() {
   const moveItem = moveProposal
     ? days.flatMap(row => row.slots ?? []).find(slot => slot.block.id === moveProposal.slot.block.id)?.item ?? moveProposal.slot.item
     : undefined
-  const moveResizeOnly = Boolean(moveProposal && !canMove(moveProposal.slot))
+  const moveResizeOnly = Boolean(moveProposal && !movesFreely(moveProposal.slot))
   const moveHandoff = moveItem ? marketDays.find(row => row.id === moveItem.delivery.marketDayId)?.date ?? moveItem.delivery.deliveryDate : undefined
   // A session may move to any day from today on. A day after its pickup or Post day needs that day changed first.
   const moveDays = moveProposal ? days.map(row => row.marketDay.date)
@@ -685,6 +700,10 @@ export function AgendaPage() {
   // Another day always asks about the delivery; a time after it cannot be saved until the delivery changes.
   const moveAsksHandoff = Boolean(moveProposal && !moveResizeOnly && moveItem && moveHandoff
     && (moveAfterHandoff || (moveProposal.date !== day.marketDay.date && moveItem.delivery.kind !== 'vienna')))
+  const moveParcelOthers = moveProposal && moveItem
+    ? days.flatMap(row => row.slots ?? []).filter(slot => slot.item && slot.item.orderId === moveItem.orderId && slot.item.id !== moveItem.id
+      && slot.item.delivery.kind === 'post' && !(slot.item.handedOver ?? slot.order?.handedOver)).length
+    : 0
   const lateDays = [...lateByDate]
   const lateTotal = lateDays.reduce((sum, [, count]) => sum + count, 0)
   const shownPreview = preview ?? (newProposal ? { ...newProposal, problem: null } : null)
@@ -732,8 +751,8 @@ export function AgendaPage() {
         onChange={setAgendaDate}
       />
 
-      {lateTotal > 0 && <div className={styles.lateNotice} role="status" data-late-notice="true">
-        <p><strong>{lateTotal} {lateTotal === 1 ? 'session' : 'sessions'} not painted on time.</strong> Move each one to a new time.</p>
+      {lateTotal > 0 && <div className={styles.lateNotice} data-late-notice="true">
+        <p role="status"><strong>{lateTotal} {lateTotal === 1 ? 'session' : 'sessions'} not painted on time.</strong> Move each one to a new time.</p>
         <div className={styles.lateDays}>
           {lateDays.map(([lateDate, count]) => (
             <button key={lateDate} type="button" className={styles.lateDay} aria-pressed={lateDate === day.marketDay.date}
@@ -797,8 +816,10 @@ export function AgendaPage() {
           today={currentDay}
           nowHour={nowHour}
           notBefore={moveProposal.date}
+          notBeforeHour={moveProposal.endHour}
+          parcelOthers={moveParcelOthers}
           onClose={() => setHandoffEdit(false)}
-          onSaved={() => { setHandoffEdit(false); setMoveError(''); setRetry(value => value + 1) }}
+          onSaved={() => { setHandoffEdit(false); setHandoffRefreshing(true); setMoveError(''); setRetry(value => value + 1) }}
         />
       ) : moveProposal ? (
         <StaffDialog title="Confirm schedule change" busy={moving} onClose={() => { setMoveProposal(null); setMoveError('') }}>
@@ -812,7 +833,7 @@ export function AgendaPage() {
             {moveItem && <small><StaffText>{handoffLabel(moveItem, marketDays)}</StaffText></small>}
           </div>
           {moveResizeOnly ? <p className={styles.sideMeta}>Painting has started: only the end time can change.</p> : null}
-          {!moveResizeOnly && moveDays.length > 1 && <Field label="Day" htmlFor="move-day">
+          {!moveResizeOnly && (moveDays.length > 1 || moveProposal.date !== day.marketDay.date) && <Field label="Day" htmlFor="move-day">
             <select id="move-day" value={moveProposal.date} onChange={event => { setMoveError(''); setMoveProposal({ ...moveProposal, date: event.target.value }) }}>
               {moveDays.map(option => <option key={option} value={option}>{formatDateLabel(option)}</option>)}
             </select>
@@ -841,9 +862,10 @@ export function AgendaPage() {
               onChange={event => { setMoveError(''); setMoveProposal({ ...moveProposal, endHour: parseHour(event.target.value) }) }}
             />
           </Field>
-          {moveAsksHandoff && moveItem && moveHandoff ? (
-            <div className={styles.moveHandoff} role="status" data-blocked={moveAfterHandoff ? 'true' : undefined}>
-              <p><StaffText>{handoffQuestion(moveItem, moveHandoff, moveAfterHandoff)}</StaffText></p>
+          {handoffRefreshing ? <p className={styles.sideMeta} role="status">Updating the delivery…</p>
+          : moveAsksHandoff && moveItem && moveHandoff ? (
+            <div className={styles.moveHandoff} data-blocked={moveAfterHandoff ? 'true' : undefined}>
+              <p role="status"><StaffText>{handoffQuestion(moveItem, moveHandoff, moveAfterHandoff)}</StaffText></p>
               {moveItem.delivery.kind !== 'vienna' && (
                 <Button tone="staff" variant="secondary" size="lg" disabled={moving} onClick={() => { setMoveError(''); setHandoffEdit(true) }}>
                   {moveItem.delivery.kind === 'post' ? 'Change Post day' : 'Change pickup'}
@@ -853,7 +875,7 @@ export function AgendaPage() {
           ) : null}
           {moveError ? <p role="alert">{moveError}</p> : null}
           <div className={styles.moveActions}>
-            <Button tone="staff" size="lg" onClick={confirmMove} disabled={moving || moveAfterHandoff}>
+            <Button tone="staff" size="lg" onClick={confirmMove} disabled={moving || moveAfterHandoff || handoffRefreshing}>
               {moving ? 'Saving…' : 'Save move'}
             </Button>
             {moveProposal.slot.item && !moveResizeOnly && (

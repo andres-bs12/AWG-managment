@@ -496,7 +496,8 @@ public class AgendaService {
 
     /**
      * Staff place a session by hand: another day, another start, or another length ({@code endHour}).
-     * A session that is being painted keeps its day and start; only its end may change.
+     * A session that is being painted keeps its day and start; only its end may change. One that was started
+     * on an earlier day and never finished is re-planned like a session that never started.
      */
     @Transactional
     public void moveBlock(UUID blockId, LocalDate date, double startHour, Double endHour) {
@@ -513,7 +514,8 @@ public class AgendaService {
         // The session keeps its start (also one that is not on a quarter hour) when only its end changes.
         boolean keepsStart = date.equals(item.getPaintStart().toLocalDate()) && Math.abs(Hours.snap(startHour) - currentStart) < Hours.EPS;
         ProductionStatus status = item.getProductionStatus();
-        if (status == ProductionStatus.FINISHED || (status != ProductionStatus.NOT_STARTED && !keepsStart)) {
+        boolean leftBehind = status == ProductionStatus.IN_PROGRESS && item.getPaintStart().toLocalDate().isBefore(s.index().today());
+        if (status == ProductionStatus.FINISHED || (status != ProductionStatus.NOT_STARTED && !keepsStart && !leftBehind)) {
             throw new ConflictException("Only not started sessions can be moved");
         }
         s.assertPaintingLocation(item, date);

@@ -249,6 +249,27 @@ class ItemHandoffApiTests extends ApiTestSupport {
     }
 
     @Test
+    void aSessionStartedOnAPastDayAndNeverFinishedMovesToToday() throws Exception {
+        String token = login();
+        String order = saleOk(token, customPost(TUE, 10.0));
+        String item = firstItem(token, order);
+        var stored = orders.findById(java.util.UUID.fromString(order)).orElseThrow().getOrderItems().getFirst();
+        stored.setProductionStatus(com.artwithgab.awg_tracking.enums.ProductionStatus.IN_PROGRESS);
+        orders.flush();
+        // Being painted today: it keeps its day and start.
+        move(token, item, TUE, 11.0).andExpect(status().isConflict());
+
+        // Started on an earlier day and never marked Ready: it is re-planned like a session that never started.
+        stored.setPaintStart(java.time.LocalDateTime.parse("2026-11-21T10:00"));
+        stored.setPaintEnd(java.time.LocalDateTime.parse("2026-11-21T11:00"));
+        orders.flush();
+        move(token, item, TUE, 11.0).andExpect(status().isNoContent());
+        bundle(token, order)
+                .andExpect(jsonPath("$.blocks[0].startHour").value(11.0))
+                .andExpect(jsonPath("$.blocks[0].status").value("in_progress"));
+    }
+
+    @Test
     void aPostOrnamentBecomesAPickupAndTheRestOfTheParcelStaysPost() throws Exception {
         String token = login();
         String sat = dayId(token, SAT);

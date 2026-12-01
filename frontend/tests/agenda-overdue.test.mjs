@@ -9,7 +9,7 @@ const server = await createServer({
 })
 after(() => server.close())
 
-const { sessionOverdue, overdueByDate, nextFreeStart } = await server.ssrLoadModule('/src/lib/agendaOverdue.ts')
+const { sessionOverdue, overdueByDate, nextFreeStart, quarterUp } = await server.ssrLoadModule('/src/lib/agendaOverdue.ts')
 
 const TODAY = '2026-12-01'
 const slot = (overrides = {}, block = {}) => ({
@@ -60,4 +60,10 @@ test('a session moved to today starts at its own hour, or at the next quarter ho
   assert.equal(nextFreeStart(10, 10.5), 10.5)
   assert.equal(nextFreeStart(10, 10 + 8 / 60), 10.25)
   assert.equal(nextFreeStart(10, 10.25), 10.25)
+})
+
+test('a session cut to the minute lands on the quarter-hour grid the Agenda saves', () => {
+  assert.equal(quarterUp(11 + 7 / 60), 11.25)
+  assert.equal(quarterUp(11.25), 11.25)
+  assert.equal(nextFreeStart(11 + 7 / 60, 10), 11.25)
 })

@@ -1105,7 +1105,9 @@ export function moveBlock(blockId: string, date: string, requestedStart: number,
   if (!item) throw new Error('This session is not linked to an order')
   // A session being painted keeps its day and start; only its end may change.
   const keepsStart = marketDayDate(block.marketDayId) === date && Math.abs(requestedStart - block.startHour) < 0.001
-  if (item.productionStatus === 'finished' || block.status === 'finished' || (item.productionStatus !== 'not_started' && !keepsStart)) {
+  // One started on an earlier day and never finished is re-planned like one that never started.
+  const leftBehind = item.productionStatus === 'in_progress' && (marketDayDate(block.marketDayId) ?? '') < todayDay().date
+  if (item.productionStatus === 'finished' || block.status === 'finished' || (item.productionStatus !== 'not_started' && !keepsStart && !leftBehind)) {
     throw new Error('Only not started sessions can be moved')
   }
   const startHour = keepsStart ? block.startHour : requestedStart
@@ -1662,7 +1664,8 @@ export function changeItemHandoff(orderId: string, itemId: string, input: { mark
         throw Object.assign(new Error('Finished ornaments can only ship with a personalised ornament in the same parcel. Change their delivery first.'), { status: 409, code: 'SHIPPING_NEEDS_CUSTOM' })
       }
     }
-    item.delivery = { kind: 'market', marketId: day.marketId, marketName: market.name, marketDayId: day.id, pickupHour: hour ?? null, deliveryDate: day.date, arrivalFrom: null, arrivalTo: null }
+    // The shipping address belongs to the order: it stays, so the ornament can go back to Post.
+    item.delivery = { kind: 'market', marketId: day.marketId, marketName: market.name, marketDayId: day.id, pickupHour: hour ?? null, deliveryDate: day.date, arrivalFrom: null, arrivalTo: null, address: item.delivery.address }
   } else {
     const date = input.postDate
     if (!date) throw invalidField('Choose a Post day.', 'postDate')
@@ -1680,8 +1683,9 @@ export function changeItemHandoff(orderId: string, itemId: string, input: { mark
       if (block && paintDate && paintDate > date) throw paintedLater('An ornament of this parcel is', block, paintDate, 'Post day')
     }
     const window = arrivalFor(date, postConfig())
+    const address = parcel.find(row => row.delivery.address)?.delivery.address
     for (const row of parcel) {
-      row.delivery = { kind: 'post', address: row.delivery.address, pickupHour: null, deliveryDate: date, arrivalFrom: window.arrivalFrom, arrivalTo: window.arrivalTo }
+      row.delivery = { kind: 'post', address: row.delivery.address ?? address, pickupHour: null, deliveryDate: date, arrivalFrom: window.arrivalFrom, arrivalTo: window.arrivalTo }
     }
   }
   emit()

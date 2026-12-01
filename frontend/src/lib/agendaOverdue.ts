@@ -27,7 +27,12 @@ export function overdueByDate(days: readonly AgendaDay[], today: string, nowHour
   return out
 }
 
+/** A start on the quarter-hour grid the Agenda saves: an old session may have been cut to the minute. */
+export function quarterUp(hour: number): number {
+  return Math.ceil(hour * 4 - 0.001) / 4
+}
+
 /** Start of a session moved to today: its own start, or the next quarter hour when that has passed. */
 export function nextFreeStart(startHour: number, nowHour: number): number {
-  return Math.max(startHour, Math.ceil(nowHour * 4 - 0.001) / 4)
+  return Math.max(quarterUp(startHour), quarterUp(nowHour))
 }
