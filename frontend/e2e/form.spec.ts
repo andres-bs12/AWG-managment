@@ -766,6 +766,19 @@ test('works at 200% text size without horizontal scroll or overlapping controls'
   await openForm(page)
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
   await noOverflow(page)
+  // No long word (the title's "Bestellung", a fact in the chosen box) may widen the form: nothing inside it reaches
+  // past its edge, also on the narrowest phone.
+  const spill = () => page.evaluate(() => {
+    const form = document.querySelector('main form')!
+    const edge = form.getBoundingClientRect().right
+    return { form: form.scrollWidth - form.clientWidth, past: [...form.querySelectorAll('h1, p, label, input:not([type=file]), textarea, button, [data-form-chosen]')].filter(node => (node as HTMLElement).checkVisibility() && node.getBoundingClientRect().right > edge + 1).length }
+  })
+  expect(await spill()).toEqual({ form: 0, past: 0 })
+  const viewport = page.viewportSize()!
+  await page.setViewportSize({ width: 320, height: viewport.height })
+  expect(await spill()).toEqual({ form: 0, past: 0 })
+  await noOverflow(page)
+  await page.setViewportSize(viewport)
   await fillForm(page)
   await noOverflow(page)
   const overlaps = await page.evaluate(() => {

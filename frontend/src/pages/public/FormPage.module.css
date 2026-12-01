@@ -23,7 +23,7 @@
    and never as a field. The fields below have no box (owner, 2026-12-01). */
 .chosen { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-3) var(--space-4); border: var(--border-thin) solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-raised); }
 .chosenArt { flex: none; width: var(--size-review-art); }
-.chosenText { display: grid; gap: var(--space-1); min-width: 0; }
+.chosenText { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
 .chosenFacts { margin: 0; font-weight: var(--type-label-weight); text-wrap: pretty; }
 .agreed { display: grid; gap: var(--space-1); min-width: 0; }
 .notes { display: grid; gap: var(--space-5); min-width: 0; }
@@ -46,3 +46,7 @@
 /* The postcode field is too narrow for four digits plus a tick: it turns green without one. */
 .form.form input[id$='-postal'][data-valid='true'] { padding-inline-end: var(--space-3); }
 .form.form :global([data-field-control]):has(input[id$='-postal'][data-valid='true'])::after { content: none; }
+/* At 200% text on a narrow phone one long word in the title ("Bestellung") was wider than the card and pushed every
+   field past the edge. No child may widen the column, and the title breaks (with a hyphen where the browser can). */
+.form > * { min-width: 0; }
+.form h1 { overflow-wrap: break-word; hyphens: auto; }
