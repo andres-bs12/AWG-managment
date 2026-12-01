@@ -11,6 +11,8 @@ import { useStaffMarket, STAFF_MARKET_KEY } from '../../lib/staffMarket'
 import { agendaBounds, layoutAgendaSlots } from '../../lib/agendaLayout'
 import { StaffDialog } from '../../components/staff/StaffDialog'
 import { MakeRoomDialog, type MakeRoomDialogMove } from '../../components/staff/MakeRoomDialog'
+import { ChangeHandoffDialog } from '../../components/staff/ChangeHandoffDialog'
+import { nextFreeStart, overdueByDate, sessionOverdue } from '../../lib/agendaOverdue'
 import { Field } from '../../components/ui/Field'
 import { dayChipLabel } from '../../components/staff/DeliveryRow'
 import { DayStrip } from '../../components/staff/DayStrip'
@@ -50,8 +52,26 @@ const STATUS_LABELS = {
   shipped: 'Shipped',
 }
 
-function StatusTag({ status }: { status: ProductionStatus | 'delivered' | 'shipped' }) {
-  return <span className={styles.statusTag} data-status={status}>{STATUS_LABELS[status]}</span>
+const LATE_LABELS: Partial<Record<ProductionStatus, string>> = {
+  not_started: 'Not painted',
+  in_progress: 'Not finished',
+}
+
+function StatusTag({ status, late = false }: { status: ProductionStatus | 'delivered' | 'shipped'; late?: boolean }) {
+  const lateLabel = late ? LATE_LABELS[status as ProductionStatus] : undefined
+  return <span className={styles.statusTag} data-status={status} data-late={lateLabel ? 'true' : undefined}>{lateLabel ?? STATUS_LABELS[status]}</span>
+}
+
+/**
+ * Moving a session asks about its delivery. `blocked`: the new time is after the pickup or Post day,
+ * so that has to change first; otherwise the delivery stays and staff may change it too.
+ */
+function handoffQuestion(item: OrderItem, handoff: string, blocked: boolean) {
+  const day = formatStaffShortDate(handoff)
+  if (item.delivery.kind === 'post') return blocked ? `Post day is ${day}, before this day. Change the Post day?` : `Post day stays ${day}. Change it too?`
+  if (item.delivery.kind === 'vienna') return `Vienna delivery is ${day}. Paint it before that day.`
+  const hour = item.delivery.pickupHour != null ? ` · ${formatHour(item.delivery.pickupHour)}` : ''
+  return blocked ? `Pickup is ${day}${hour}, before this session ends. Change the pickup?` : `Pickup stays ${day}${hour}. Change it too?`
 }
 
 function dayMarkets(day: AgendaDay) {
@@ -241,6 +261,8 @@ export function AgendaPage() {
   const pending = useRef<PendingDrag | null>(null)
   const [moveError, setMoveError] = useState('')
   const [moving, setMoving] = useState(false)
+  // The pickup or Post day of the session being moved is changed without leaving the move.
+  const [handoffEdit, setHandoffEdit] = useState(false)
   const [makeRoomResult, setMakeRoomResult] = useState<MakeRoomDialogMove[] | null>(null)
   const [makeRoomPlan, setMakeRoomPlan] = useState<{ slot: AgendaSlot; moved: MakeRoomDialogMove[]; error: string } | null>(null)
   // A second tap before the next render must not send a second move.
@@ -275,6 +297,7 @@ export function AgendaPage() {
     setPaintingEditor(false)
     setSelectedBlockId(null)
     setMoveProposal(null)
+    setHandoffEdit(false)
     setNewProposal(null)
     setMoveError('')
     const query = new URLSearchParams(params)
@@ -307,7 +330,9 @@ export function AgendaPage() {
         ? (markets.find(market => market.id === explicitPaintId) ?? (explicitPaintName ? { id: explicitPaintId, name: explicitPaintName } : null))
         : (day.market.kind === 'market' ? day.market : null))
     : null
-  const gabyAway = Boolean(markets.length > 1 && stallToday && paintsAtMarket && paintsAtMarket.id !== stallToday.id)
+  // A past day is nobody's stall day any more: its unpainted sessions stay visible and movable from either stall.
+  const gabyAway = Boolean(markets.length > 1 && stallToday && paintsAtMarket && paintsAtMarket.id !== stallToday.id
+    && day && day.marketDay.date >= currentDay)
   const awayKey = `${day?.marketDay.date ?? ''}:${stallToday?.id ?? ''}:${paintsAtMarket?.id ?? ''}`
   const awayExpanded = gabyAway && expandedAwayKey === awayKey
   const effectiveMax = rule ? maxPaintingsFromHours(rule.openHour, rule.closeHour) : null
@@ -329,6 +354,12 @@ export function AgendaPage() {
   const paintRanges = slots.flatMap(slot => bookedPaintRange(slot.block, slot.held ? Infinity : elapsedUntil) ?? [])
   const marketDays = useMemo(() => days.flatMap(row =>
     [row.marketDay, ...(row.marketDays ?? []).filter(day => day.id !== row.marketDay.id)]), [days])
+  const allMarkets = useMemo(() => {
+    const byId = new Map<string, Market>()
+    for (const row of days) for (const market of [row.market, ...dayMarkets(row)]) byId.set(market.id, market)
+    return [...byId.values()]
+  }, [days])
+  const lateByDate = useMemo(() => overdueByDate(days, currentDay, nowHour), [days, currentDay, nowHour])
 
   useEffect(() => {
     const grid = gridRef.current
@@ -426,7 +457,14 @@ export function AgendaPage() {
   function openMoveDialog(slot: AgendaSlot) {
     if (gabyAway || placeItem || !(canMove(slot) || canResize(slot))) return
     setMoveError('')
-    setMoveProposal({ slot, date, startHour: slot.block.startHour, endHour: slot.block.endHour })
+    setHandoffEdit(false)
+    const duration = slot.block.endHour - slot.block.startHour
+    // A session left on a past day gets a new time from today on.
+    const target = date < currentDay && canMove(slot)
+      ? days.find(row => row.marketDay.date >= currentDay)?.marketDay.date ?? date
+      : date
+    const startHour = target !== date && target === currentDay ? nextFreeStart(slot.block.startHour, nowHour) : slot.block.startHour
+    setMoveProposal({ slot, date: target, startHour, endHour: startHour + duration })
   }
 
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
@@ -601,7 +639,9 @@ export function AgendaPage() {
       return
     }
     // Another day's hours and sessions are not on screen: the server checks them and its answer shows here.
-    const problem = otherDay ? null : timeProblem(moveProposal.startHour, moveProposal.endHour, moveProposal.slot, keepsStart)
+    // Its pickup or Post day may have just changed from this dialog: check against the item as it is now.
+    const liveItem = days.flatMap(row => row.slots ?? []).find(slot => slot.block.id === block.id)?.item ?? moveProposal.slot.item
+    const problem = otherDay ? null : timeProblem(moveProposal.startHour, moveProposal.endHour, { ...moveProposal.slot, item: liveItem }, keepsStart)
     if (problem || (!keepsStart && !Number.isInteger(moveProposal.startHour * 4))) {
       setMoveError(problem ?? 'Choose a start time in 15-minute steps.')
       return
@@ -616,6 +656,7 @@ export function AgendaPage() {
       if (otherDay) setAgendaDate(moveProposal.date)
       setSelectedBlockId(movedId)
       setMoveProposal(null)
+      setHandoffEdit(false)
       setRetry(value => value + 1)
     } catch (err) {
       setMoveError(err instanceof Error ? err.message : 'Could not move the session')
@@ -628,12 +669,24 @@ export function AgendaPage() {
   if (!day) return <p role="status">{date ? 'No days scheduled.' : 'Loading agenda…'}</p>
 
   const height = (boardEnd - boardStart) * HOUR_H
-  // Days a session may move to: from today up to its handoff day.
-  const moveItem = moveProposal?.slot.item
+  // The item as it is now: its pickup or Post day may have just been changed from the move dialog.
+  const moveItem = moveProposal
+    ? days.flatMap(row => row.slots ?? []).find(slot => slot.block.id === moveProposal.slot.block.id)?.item ?? moveProposal.slot.item
+    : undefined
   const moveResizeOnly = Boolean(moveProposal && !canMove(moveProposal.slot))
   const moveHandoff = moveItem ? marketDays.find(row => row.id === moveItem.delivery.marketDayId)?.date ?? moveItem.delivery.deliveryDate : undefined
-  const moveDays = moveProposal ? days.map(row => row.marketDay.date).filter(option => option === moveProposal.date
-    || (option >= currentDay && (!moveHandoff || (moveItem?.delivery.kind === 'vienna' ? option < moveHandoff : option <= moveHandoff)))) : []
+  // A session may move to any day from today on. A day after its pickup or Post day needs that day changed first.
+  const moveDays = moveProposal ? days.map(row => row.marketDay.date)
+    .filter(option => option === moveProposal.date || option >= currentDay) : []
+  const moveAfterHandoff = Boolean(moveProposal && !moveResizeOnly && moveItem && moveHandoff && (
+    moveItem.delivery.kind === 'vienna' ? moveProposal.date >= moveHandoff
+      : moveProposal.date > moveHandoff
+        || (moveProposal.date === moveHandoff && moveItem.delivery.pickupHour != null && moveProposal.endHour > moveItem.delivery.pickupHour + 0.001)))
+  // Another day always asks about the delivery; a time after it cannot be saved until the delivery changes.
+  const moveAsksHandoff = Boolean(moveProposal && !moveResizeOnly && moveItem && moveHandoff
+    && (moveAfterHandoff || (moveProposal.date !== day.marketDay.date && moveItem.delivery.kind !== 'vienna')))
+  const lateDays = [...lateByDate]
+  const lateTotal = lateDays.reduce((sum, [, count]) => sum + count, 0)
   const shownPreview = preview ?? (newProposal ? { ...newProposal, problem: null } : null)
   const proposalMinutes = newProposal ? Math.round((newProposal.end - newProposal.start) * 60) : 0
   const deliveries = (day.deliveries ?? []).filter(row => !isHandedOverAtSale(row))
@@ -660,6 +713,7 @@ export function AgendaPage() {
     value: row.marketDay.date,
     label: dayChipLabel(row),
     markets: dayMarkets(row).map(market => market.name).join(' · ') || undefined,
+    late: lateByDate.get(row.marketDay.date),
   }))
 
   return (
@@ -678,6 +732,17 @@ export function AgendaPage() {
         onChange={setAgendaDate}
       />
 
+      {lateTotal > 0 && <div className={styles.lateNotice} role="status" data-late-notice="true">
+        <p><strong>{lateTotal} {lateTotal === 1 ? 'session' : 'sessions'} not painted on time.</strong> Move each one to a new time.</p>
+        <div className={styles.lateDays}>
+          {lateDays.map(([lateDate, count]) => (
+            <button key={lateDate} type="button" className={styles.lateDay} aria-pressed={lateDate === day.marketDay.date}
+              onClick={() => { if (lateDate !== day.marketDay.date) setAgendaDate(lateDate) }}>
+              {`${formatStaffShortDate(lateDate)} · ${count}`}
+            </button>
+          ))}
+        </div>
+      </div>}
       {paintingError && <div role="alert"><p>{paintingError}</p><Button tone="staff" variant="secondary" onClick={() => setRetry(value => value + 1)}>Retry</Button></div>}
       <LostSaves onSaved={() => setRetry(value => value + 1)} />
       {rule && effectiveMax !== null && rule.booked > (rule.open ? effectiveMax : 0) && <p className={styles.capacityWarning} role="status">Over painting limit. Review painting hours.</p>}
@@ -724,7 +789,18 @@ export function AgendaPage() {
         />
       ) : null}
 
-      {moveProposal ? (
+      {moveProposal && handoffEdit && moveItem ? (
+        <ChangeHandoffDialog
+          item={moveItem}
+          days={marketDays}
+          markets={allMarkets}
+          today={currentDay}
+          nowHour={nowHour}
+          notBefore={moveProposal.date}
+          onClose={() => setHandoffEdit(false)}
+          onSaved={() => { setHandoffEdit(false); setMoveError(''); setRetry(value => value + 1) }}
+        />
+      ) : moveProposal ? (
         <StaffDialog title="Confirm schedule change" busy={moving} onClose={() => { setMoveProposal(null); setMoveError('') }}>
           <div>
             <strong>Move {moveProposal.slot.order?.code || 'session'}?</strong>
@@ -733,7 +809,7 @@ export function AgendaPage() {
               <span aria-hidden="true"> → </span>
               <strong>{formatHour(moveProposal.startHour)}–{formatHour(moveProposal.endHour)}</strong>
             </p>
-            {moveProposal.slot.item && <small><StaffText>{handoffLabel(moveProposal.slot.item, marketDays)}</StaffText></small>}
+            {moveItem && <small><StaffText>{handoffLabel(moveItem, marketDays)}</StaffText></small>}
           </div>
           {moveResizeOnly ? <p className={styles.sideMeta}>Painting has started: only the end time can change.</p> : null}
           {!moveResizeOnly && moveDays.length > 1 && <Field label="Day" htmlFor="move-day">
@@ -765,9 +841,19 @@ export function AgendaPage() {
               onChange={event => { setMoveError(''); setMoveProposal({ ...moveProposal, endHour: parseHour(event.target.value) }) }}
             />
           </Field>
+          {moveAsksHandoff && moveItem && moveHandoff ? (
+            <div className={styles.moveHandoff} role="status" data-blocked={moveAfterHandoff ? 'true' : undefined}>
+              <p><StaffText>{handoffQuestion(moveItem, moveHandoff, moveAfterHandoff)}</StaffText></p>
+              {moveItem.delivery.kind !== 'vienna' && (
+                <Button tone="staff" variant="secondary" size="lg" disabled={moving} onClick={() => { setMoveError(''); setHandoffEdit(true) }}>
+                  {moveItem.delivery.kind === 'post' ? 'Change Post day' : 'Change pickup'}
+                </Button>
+              )}
+            </div>
+          ) : null}
           {moveError ? <p role="alert">{moveError}</p> : null}
           <div className={styles.moveActions}>
-            <Button tone="staff" size="lg" onClick={confirmMove} disabled={moving}>
+            <Button tone="staff" size="lg" onClick={confirmMove} disabled={moving || moveAfterHandoff}>
               {moving ? 'Saving…' : 'Save move'}
             </Button>
             {moveProposal.slot.item && !moveResizeOnly && (
@@ -865,6 +951,7 @@ export function AgendaPage() {
                     const height = (slot.block.endHour - slot.block.startHour) * HOUR_H
                     const density = height >= 4.75 * REM ? 'full' : height >= 3.5 * REM ? 'compact' : 'short'
                     const slotHeight = density === 'short' ? height : height - 4
+                    const late = sessionOverdue(slot, day.marketDay.date, currentDay, nowHour)
                     const movable = !gabyAway && !placeItem && canMove(slot)
                     // One visible button per session opens the dialog with day, start, end and Make room.
                     const changeable = movable || (!gabyAway && !placeItem && canResize(slot))
@@ -882,6 +969,7 @@ export function AgendaPage() {
                           className={styles.slot}
                           data-slot="true"
                           data-held={slot.held || undefined}
+                          data-late={late ? 'true' : undefined}
                           disabled={slot.held}
                           data-slot-id={slot.block.id}
                           data-movable={movable}
@@ -890,7 +978,7 @@ export function AgendaPage() {
                           data-density={density}
                           data-selected={selectedBlockId === slot.block.id ? 'true' : 'false'}
                           aria-pressed={selectedBlockId === slot.block.id}
-                          aria-label={[baseTitle, !slot.held && slot.item?.kind === 'custom' && slot.item.size ? sizeLabel(slot.item.size) : null, customer, handoffShort, `paint ${range}`, slot.held ? holdUntil : STATUS_LABELS[status]].filter(Boolean).join(', ')}
+                          aria-label={[baseTitle, !slot.held && slot.item?.kind === 'custom' && slot.item.size ? sizeLabel(slot.item.size) : null, customer, handoffShort, `paint ${range}`, slot.held ? holdUntil : late ? LATE_LABELS[status] ?? STATUS_LABELS[status] : STATUS_LABELS[status]].filter(Boolean).join(', ')}
                           style={{
                             left: slotLeft,
                             width: `calc(${100 / lanes}% - var(--space-2))`,
@@ -910,7 +998,7 @@ export function AgendaPage() {
                               density !== 'short' && holdUntil && <span className={styles.handoff}>{holdUntil}</span>
                             ) : (
                               <>
-                                <StatusTag status={status} />
+                                <StatusTag status={status} late={late} />
                                 {density === 'full' && customer && <span className={styles.customerName}>{customer}</span>}
                                 {density !== 'short' && handoffShort && <span className={styles.handoff}>{handoffShort}</span>}
                               </>

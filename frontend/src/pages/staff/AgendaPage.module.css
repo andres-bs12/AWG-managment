@@ -19,6 +19,73 @@
   font-weight: 600;
 }
 
+/* Sessions whose time is over and are still not painted: one line and a jump to each day. */
+.lateNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-left: var(--space-1) solid var(--staff-danger);
+  background: var(--color-error-surface);
+  color: var(--staff-ink);
+}
+
+.lateNotice p {
+  margin: 0;
+}
+
+.lateDays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.lateDay {
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+  border: var(--border-thin) solid var(--staff-danger);
+  border-radius: var(--radius-pill);
+  background: var(--staff-surface);
+  color: var(--staff-ink);
+  font-size: var(--type-staff-body-size);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lateDay[aria-pressed='true'] {
+  background: var(--staff-danger);
+  color: var(--color-on-primary);
+}
+
+.lateDay:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+/* The delivery of the session being moved: a question, and a warning when the new time is after it. */
+.moveHandoff {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-3) var(--space-4);
+  border-left: var(--space-1) solid var(--staff-line);
+  background: var(--staff-surface);
+}
+
+.moveHandoff[data-blocked='true'] {
+  border-left-color: var(--staff-warn);
+  background: var(--color-warning-surface);
+}
+
+.moveHandoff p {
+  margin: 0;
+  font-weight: 600;
+}
+
 .moveActions {
   display: flex;
   gap: var(--space-2);
@@ -321,6 +388,16 @@
 .statusTag[data-status='shipped'] {
   background: var(--staff-slot-done);
   color: var(--staff-slot-done-ink);
+}
+
+.statusTag[data-late='true'] {
+  background: var(--staff-danger);
+  color: var(--color-on-primary);
+}
+
+.slot[data-late='true'] {
+  border-color: var(--staff-danger);
+  background: var(--color-error-surface);
 }
 
 .slot[data-density='short'] {

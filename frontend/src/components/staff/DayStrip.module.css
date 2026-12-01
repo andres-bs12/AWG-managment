@@ -82,6 +82,18 @@
   pointer-events: none;
 }
 
+/* A day with sessions that were not painted on time. The stall icon keeps the other corner. */
+.late {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-start: var(--space-1);
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--staff-danger);
+  pointer-events: none;
+}
+
 .marketHint {
   margin: var(--space-1) 0 0;
   text-align: center;
