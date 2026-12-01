@@ -80,12 +80,14 @@ function CustomerForm({ token }: { token: string }) {
     .then(config => { if (alive.current && config.backNameMax) setBackNameMax(config.backNameMax); return true })
     .catch(() => false), [])
   // On a weak connection the first read can fail: without the saved limit the hint and the green state would promise
-  // more letters than the server accepts, so it is read again a few times.
+  // more letters than the server accepts, so it is read again.
+  // Two more tries at most, spread out with a random delay: many phones at a busy stall must not hit a struggling
+  // server in step (security review, 2026-12-01).
   useEffect(() => {
-    let timer = 0, tries = 0
-    const read = () => { void loadLimit().then(ok => { if (!ok && alive.current && ++tries < 4) timer = window.setTimeout(read, 1500 * tries) }) }
+    let cancelled = false, timer = 0, tries = 0
+    const read = () => { void loadLimit().then(ok => { if (!ok && !cancelled && ++tries < 3) timer = window.setTimeout(read, 2000 * tries + Math.random() * 2000) }) }
     read()
-    return () => window.clearTimeout(timer)
+    return () => { cancelled = true; window.clearTimeout(timer) }
   }, [loadLimit])
   const uploads = useRef(new Set<string>())
   // One screen: nothing takes the focus on load. A failed check or send asks for the field or the message.
