@@ -639,6 +639,7 @@ Use PageHeader/Field/Button inside a panel-radius modal, max `--layout-status-ma
 | Checklist | Photo first, then the name, then contact. Each entry carries a 24px mark (`--size-task-marker`) on its first line: a quiet 8px dot (`--size-task-dot` radius, control-border colour) while it is missing, a filled `--color-selected` circle with a white check (`--icon-check-on-primary`) once it is complete. The pending mark must not look like a control: an empty ring was read as a checkbox to tap. The mark is decoration; the state is the field's own validity and error text. |
 | Already agreed | Before the button, hint-role label “Schon vereinbart / Already agreed” and the pickup or Post line. No total, discount or payment state: Track and the e-mail show them. |
 | Action | One submit button (“An die Werkstatt senden / Send to the workshop”), in normal flow at the end of the card. No stepper, no review step, no Back. |
+| No inner box | An ornament and its fields sit straight on the page card (owner, 2026-12-01: an inner card's border and padding cost 34px of width on a phone). Several ornaments are separated by the section divider and their “Kugel 1 von 2” heading. |
 
 
 `/form/:token` must use the same PublicPage/PageHeader, Field/FieldGroup, PhotoTiles, OrnamentPreview static variant, ReviewCard/rows, Price, ProgressSteps, ErrorSummary, StickyActions, Loading and PublicState as `/buy`. Extract shared pieces from current implementations; do not import a page's `BuyPage.module.css` as the permanent component library.

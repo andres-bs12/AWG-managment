@@ -8,7 +8,6 @@ import { previewItem, colorKeys } from '../../../lib/ornamentPresentation'
 import { sizeKey } from '../../../lib/ornamentSize'
 import { OrnamentPreview } from '../../../components/public/OrnamentPreview'
 import { PhotoTiles } from '../../../components/public/PhotoTiles'
-import { Card } from '../../../components/public/PublicForm'
 import { BackNameField } from '../../../components/public/BackNameField'
 import { paintedNameValid } from '../../../lib/paintedName'
 import styles from '../FormPage.module.css'
@@ -41,15 +40,16 @@ export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, 
     {items.map((source, index) => {
       const item = draft.find(row => row.orderItemId === source.id)
       // A ready-made piece has nothing to fill in.
-      if (!item) return <Card key={source.id}><div className={styles.item}>
+      if (!item) return <section key={source.id} className={styles.item} data-form-ornament>
         <h3>{source.petName || t('ornamentN', { n: index + 1 })}</h3>
         <div className={styles.chosen}>
           <div className={styles.chosenArt}><OrnamentPreview item={previewItem(source)} static /></div>
           <div className={styles.chosenText}><p className={styles.muted}>{t('finishedOrnament')}</p><p className={styles.chosenFacts}>{[look(source), source.withName ? source.backName : ''].filter(Boolean).join(' · ')}</p></div>
         </div>
-      </div></Card>
+      </section>
       const id = source.id
-      return <Card key={id}><div className={styles.item} onFocusCapture={() => setActiveId(id)}>
+      // No box around an ornament (owner, 2026-12-01): on a phone its border and padding cost width the fields need.
+      return <section key={id} className={styles.item} data-form-ornament onFocusCapture={() => setActiveId(id)}>
         {/* Same rule as /buy: "Kugel 1 von 2" only helps when there are several. */}
         {items.length > 1 && <h3 id={`form-editor-${id}`} tabIndex={-1}>{`${t('multiEditorHeading', { n: index + 1, total: items.length })}${item.petName.trim() ? ` – ${item.petName.trim()}` : ''}`}</h3>}
         <div className={styles.chosen}>
@@ -66,6 +66,6 @@ export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, 
           </li>}
         </ul>
         <OptionalNote id={`note-${id}`} value={item.note} onChange={note => patch(id, { note })} error={errors[`note-${id}`]} announceError={false} />
-      </div></Card>
+      </section>
     })}</>
 }

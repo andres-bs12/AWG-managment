@@ -1,7 +1,9 @@
 .form { display: grid; gap: var(--space-5); }
 .step { display: grid; gap: var(--space-5); min-width: 0; }
 .details { display: grid; gap: var(--space-6); min-width: 0; }
-.ornaments { display: grid; gap: var(--space-5); min-width: 0; }
+/* Ornaments sit straight on the page card, separated by the same divider as the contact section. */
+.ornaments { display: grid; gap: var(--space-6); min-width: 0; }
+.item + .item { padding-top: var(--space-5); border-top: var(--border-thin) solid var(--color-border); }
 .contact { min-width: 0; padding-top: var(--space-5); border-top: var(--border-thin) solid var(--color-border); }
 .item { display: grid; gap: var(--space-5); min-width: 0; }
 .item h3 { margin: 0; font-family: var(--font-display); font-size: var(--type-h3-size); line-height: var(--type-h3-line); font-weight: var(--type-h3-weight); letter-spacing: var(--type-h3-tracking); }
