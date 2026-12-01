@@ -1634,7 +1634,7 @@ export function changeItemHandoff(orderId: string, itemId: string, input: { mark
   if (item.delivery.kind === 'vienna') {
     throw Object.assign(new Error('Vienna deliveries cannot be changed here.'), { status: 409, code: 'HANDOFF_FIXED' })
   }
-  if (input.postDate != null && input.marketDayId != null) throw invalidField('Choose a pickup day or a Post day, not both.', 'postDate')
+  if (input.postDate != null && input.marketDayId != null) throw invalidField('Choose either a market day or a Post day, not both.', 'postDate')
   // The fields sent decide the kind: a pickup ornament can go by Post and a Post ornament can be picked up.
   const toPost = input.postDate != null ? true : input.marketDayId != null ? false : item.delivery.kind === 'post'
   if (!toPost) {
@@ -1655,6 +1655,13 @@ export function changeItemHandoff(orderId: string, itemId: string, input: { mark
       // A new same-day promise still needs Gaby at that stall; changing only the hour of an agreed pickup does not.
       if (item.delivery.kind !== 'market' || pickupDayForItem(item)?.id !== day.id) assertPaintingLocation(paintDate, day)
     }
+    if (item.delivery.kind === 'post') {
+      // The rest of the parcel stays Post; finished pieces may only travel with a personalised one.
+      const rest = state.items.filter(row => row.orderId === orderId && row.id !== item.id && row.delivery.kind === 'post' && !row.handedOver)
+      if (rest.length && !rest.some(row => row.kind === 'custom')) {
+        throw Object.assign(new Error('Finished ornaments can only ship with a personalised ornament in the same parcel. Change their delivery first.'), { status: 409, code: 'SHIPPING_NEEDS_CUSTOM' })
+      }
+    }
     item.delivery = { kind: 'market', marketId: day.marketId, marketName: market.name, marketDayId: day.id, pickupHour: hour ?? null, deliveryDate: day.date, arrivalFrom: null, arrivalTo: null }
   } else {
     const date = input.postDate
@@ -1664,6 +1671,9 @@ export function changeItemHandoff(orderId: string, itemId: string, input: { mark
     if (!isWorkingDay(date) && !isCollectionOn(date, postConfig())) throw invalidField('The Post does not take parcels on that day.', 'postDate')
     // One parcel per order: this ornament and every other Post ornament of the order leave on the same day.
     const parcel = state.items.filter(row => row.orderId === orderId && !row.handedOver && (row.id === item.id || row.delivery.kind === 'post'))
+    if (item.delivery.kind === 'market' && item.kind !== 'custom' && !parcel.some(row => row.kind === 'custom')) {
+      throw Object.assign(new Error('A finished ornament can only go by Post together with a personalised Post ornament of the same order.'), { status: 409, code: 'SHIPPING_NEEDS_CUSTOM' })
+    }
     for (const row of parcel) {
       const block = openBlock(row)
       const paintDate = block ? marketDayDate(block.marketDayId) : null
