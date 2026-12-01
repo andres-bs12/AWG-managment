@@ -10,6 +10,8 @@ import { useItemStatus } from '../../components/staff/useItemStatus'
 import { useHandover } from '../../components/staff/useHandover'
 import { InsetNote } from '../../components/public/PublicForm'
 import { OrderItemCard } from '../../components/staff/OrderItemCard'
+import { ChangeHandoffDialog } from '../../components/staff/ChangeHandoffDialog'
+import { useStaffClock } from '../../lib/staffClock'
 import { ChangePriceDialog } from '../../components/staff/ChangePriceDialog'
 import { OrderPaymentPanel } from '../../components/staff/OrderPaymentPanel'
 import { QrCode } from '../../components/staff/QrCode'
@@ -55,6 +57,8 @@ function OrderDetail({ id }: { id: string }) {
   const [addressCopied, setAddressCopied] = useState(false)
   const [trackingDraft, setTrackingDraft] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
+  const [handoffItemId, setHandoffItemId] = useState<string | null>(null)
+  const clock = useStaffClock()
 
   useEffect(() => {
     let cancelled = false
@@ -115,6 +119,8 @@ function OrderDetail({ id }: { id: string }) {
   ].filter(Boolean).join(' · ') : ''
   const arrivalText = postItem ? handoffArrivalLabel(postItem) : null
   const postItems = items.filter(item => item.delivery.kind === 'post')
+  const handoffItem = handoffItemId ? items.find(item => item.id === handoffItemId) : undefined
+  const openPostItem = postItems.find(item => !(item.handedOver ?? order.handedOver))
   const postShipped = postItems.length > 0 && postItems.every(item => item.handedOver ?? order.handedOver)
   const trackingValue = trackingDraft ?? order.trackingNumber ?? ''
   const trimmedTracking = trackingValue.trim()
@@ -257,7 +263,7 @@ function OrderDetail({ id }: { id: string }) {
           // Ready-made pieces all go together at the stall, and once the whole order is handed over the single undo
           // lives in the order panel: in both cases the cards repeat no handover button.
           const canItemHandover = items.length > 1 && !onlyReadyMade && !order.handedOver && !(allPostOrder && !(item.handedOver ?? order.handedOver))
-          return <OrderItemCard key={item.id} item={{ ...item, handedOver: item.handedOver ?? order.handedOver }} onHandover={canItemHandover ? () => { void handover.request(id, !(item.handedOver ?? order.handedOver), item.id) } : undefined} block={blocks.find(block => block.orderItemId === item.id)} days={days} selected={item.id === navigationState?.itemId} navigationState={navigationState} busy={busy || itemStatus.unconfirmed} held={paymentHeld} orderDone={order.handedOver} sharedHandoff={handoffs.length === 1} onStatus={status => { void itemStatus.setStatus(item.id, status) }} />
+          return <OrderItemCard key={item.id} item={{ ...item, handedOver: item.handedOver ?? order.handedOver }} onHandover={canItemHandover ? () => { void handover.request(id, !(item.handedOver ?? order.handedOver), item.id) } : undefined} block={blocks.find(block => block.orderItemId === item.id)} days={days} selected={item.id === navigationState?.itemId} navigationState={navigationState} busy={busy || itemStatus.unconfirmed} held={paymentHeld} orderDone={order.handedOver} sharedHandoff={handoffs.length === 1} onChangeHandoff={!paymentHeld && !(item.handedOver ?? order.handedOver) && item.delivery.kind === 'market' ? () => setHandoffItemId(item.id) : undefined} onStatus={status => { void itemStatus.setStatus(item.id, status) }} />
         })}
       </section>
       <aside className={styles.support} aria-label="Order management">
@@ -266,6 +272,8 @@ function OrderDetail({ id }: { id: string }) {
           <h2 id="handoff-heading">{postItem ? 'Post shipping' : deliveryItem ? 'Delivery' : 'Pickup'}</h2>
           {arrivalText ? <p className={styles.arrivalMeta}>{arrivalText}</p> : null}
           {order.handedOver ? <p className={styles.muted}>{postItem ? 'Handed to Austrian Post.' : deliveryItem ? 'Delivered to the customer.' : 'Picked up at the stall.'}</p> : allFinished ? null : <p className={styles.muted}>{`${items.filter(item => item.productionStatus !== 'finished').length} still to finish.`}</p>}
+          {/* One parcel, one Post day: the change lives here once, not on every ornament. */}
+          {openPostItem && !paymentHeld ? <Button tone="staff" variant="ghost" disabled={busy} onClick={() => setHandoffItemId(openPostItem.id)}>Change Post day</Button> : null}
           {postItem && !paymentHeld ? (
             <div className={styles.trackingBox}>
               {order.trackingUrl && order.trackingNumber ? (
@@ -337,6 +345,9 @@ function OrderDetail({ id }: { id: string }) {
       </aside>
     </div>
     {cancelOpen && <CancelOrderDialog busy={busy} order={order} items={items} onClose={() => setCancelOpen(false)} onConfirm={(reason) => { void cancelOrder(reason) }} />}
+    {handoffItem && <ChangeHandoffDialog item={handoffItem} days={days} markets={markets} today={clock.date} nowHour={clock.hour}
+      onClose={() => setHandoffItemId(null)}
+      onSaved={() => { setHandoffItemId(null); setActionError(''); setNotice(handoffItem.delivery.kind === 'post' ? 'Post day changed.' : 'Pickup changed.'); setRetry(value => value + 1) }} />}
     {itemStatus.dialog}{handover.dialog}
   </article>
 }

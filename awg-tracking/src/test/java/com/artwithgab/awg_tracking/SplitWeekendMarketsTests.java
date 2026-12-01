@@ -94,9 +94,12 @@ class SplitWeekendMarketsTests extends SplitWeekendSupport {
         org.assertj.core.api.Assertions.assertThat(walkIn.getResponse().getStatus())
                 .as(walkIn.getResponse().getContentAsString()).isEqualTo(201);
 
-        // Once a pickup at FRANCIS is booked, nobody can switch Friday back to Baden by mistake.
+        // Switching Friday back to Baden is never blocked by that booking, and its pickup stays at FRANCIS.
         mvc.perform(patch("/api/painting-days/" + FRI).header("Authorization", bearer(staff))
                         .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("paintingMarketId", baden.marketId()))))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAINT_NOT_AT_THIS_MARKET"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paintingMarketId").value(baden.marketId()));
+        mvc.perform(get("/api/orders/" + read(francisSameDay, "$.id") + "/bundle").header("Authorization", bearer(staff)))
+                .andExpect(jsonPath("$.items[0].delivery.marketDayId").value(francis.dayIds().get(FRI)))
+                .andExpect(jsonPath("$.items[0].delivery.pickupHour").value(19.0));
     }
 }

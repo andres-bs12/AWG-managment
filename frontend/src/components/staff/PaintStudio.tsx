@@ -44,8 +44,12 @@ export function PaintStudio({ photos, alt }: Props) {
     resetKey: photo?.id ?? 'empty',
   })
 
+  // Keyed on the photo itself: the page refreshes its order every minute with new objects for the same
+  // photo, and reloading it then would blank the reference and reset the zoom while Gaby paints.
+  const photoId = photo?.id
+  const photoSrc = photo?.dataUrl
   useEffect(() => {
-    if (!photo) {
+    if (!photoSrc) {
       setBitmap(null)
       setStatus('No photos uploaded')
       return
@@ -53,12 +57,12 @@ export function PaintStudio({ photos, alt }: Props) {
     let cancelled = false
     setStatus('Loading photo…')
     setBitmap(null)
-    loadPaintImage(photo.dataUrl)
+    loadPaintImage(photoSrc)
       .then(({ image }) => {
         if (cancelled) return
         const raster = rasterizePhoto(image)
         setBitmap({
-          src: photo.dataUrl,
+          src: photoSrc,
           width: raster.width,
           height: raster.height,
           pixels: raster.pixels,
@@ -72,7 +76,7 @@ export function PaintStudio({ photos, alt }: Props) {
     return () => {
       cancelled = true
     }
-  }, [photo])
+  }, [photoId, photoSrc])
 
   useEffect(() => {
     const canvas = canvasRef.current

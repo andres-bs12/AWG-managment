@@ -31,6 +31,7 @@ import type {
 import { itemCost } from '../../lib/money'
 import { DEFAULT_BACK_NAME_MAX, paintedNameValid } from '../../lib/paintedName'
 import {
+  arrivalFor,
   AUSTRIAN_POSTAL_REGEX,
   isCollectionOn,
   isWorkingDay,
@@ -253,36 +254,11 @@ function assertPaintingLocation(date: string, pickup: MarketDay | undefined) {
   if (message) throw paintingLocationConflict(message)
 }
 
-/** Ornaments still to paint on this date whose same-day pickup is at a stall other than the next painting stall. */
-function pickupsLeftBehind(date: string, nextMarketId?: string): OrderItem[] {
-  return blocksForDate(date).flatMap(block => {
-    const item = state.items.find(row => row.id === block.orderItemId)
-    if (item?.kind !== 'custom' || item.delivery.kind !== 'market') return []
-    const order = requireOrder(item.orderId)
-    // A painted or handed-over ornament no longer depends on where Gaby paints.
-    if (order.status === 'CANCELLED' || order.handedOver || item.handedOver || item.productionStatus === 'finished') return []
-    const pickup = pickupDayForItem(item)
-    return pickup?.date === date && pickup.marketId !== nextMarketId ? [item] : []
-  })
-}
-
-function assertPaintingLocationChange(date: string, previousMarketId?: string, nextMarketId?: string, movePickups = false) {
-  if (previousMarketId === nextMarketId) return
-  const left = pickupsLeftBehind(date, nextMarketId)
-  if (!left.length) return
-  const target = movePickups ? marketDaysOn(date).find(day => day.marketId === nextMarketId) : undefined
-  if (!target) {
-    throw paintingLocationConflict(`Changing where Gaby paints would leave ${left.length} same-day pickup${left.length === 1 ? '' : 's'} at another market.`)
-  }
-  const late = left.find(item => item.delivery.pickupHour != null && item.delivery.pickupHour > target.closeHour)
-  if (late) {
-    const name = state.markets.find(market => market.id === target.marketId)?.name ?? 'the market'
-    throw Object.assign(new Error(`A pickup at ${formatHour(late.delivery.pickupHour!)} is after ${name} closes. Change it first.`), { status: 409, code: 'CONFLICT' })
-  }
-  for (const item of left) {
-    const hour = item.delivery.pickupHour
-    item.delivery = { ...item.delivery, marketId: target.marketId, marketDayId: target.id, pickupHour: hour == null ? hour : Math.max(hour, target.openHour) }
-  }
+/** A session that stays on its day keeps the pickup it was sold with: the ornament is carried to that stall. */
+function movePickupFor(item: OrderItem, date: string): MarketDay | undefined {
+  const block = state.blocks.find(row => row.orderItemId === item.id)
+  if (item.delivery.kind !== 'market' || (block && marketDayDate(block.marketDayId) === date)) return undefined
+  return pickupDayForItem(item)
 }
 
 function dayByDate(date: string, marketId?: string): MarketDay | undefined {
@@ -472,8 +448,8 @@ export function paintingDay(date: string): PaintingDay {
   return { date, open: settings.open, maxPaintings: derivedMaxPaintings(openHour, closeHour), booked, openHour, closeHour,
     paintingMarketId: market?.id ?? null, paintingMarketName: market?.name ?? null }
 }
-export function updatePaintingDay(date: string, open: boolean | undefined, settings?: { openHour?: number; closeHour?: number; paintingMarketId?: string | null; movePickups?: boolean }): PaintingDay {
-  const { openHour, closeHour, paintingMarketId, movePickups } = settings ?? {}
+export function updatePaintingDay(date: string, open: boolean | undefined, settings?: { openHour?: number; closeHour?: number; paintingMarketId?: string | null }): PaintingDay {
+  const { openHour, closeHour, paintingMarketId } = settings ?? {}
   if ((openHour != null || closeHour != null) && (openHour == null || closeHour == null || openHour < 0 || closeHour >= 24
     || openHour >= closeHour || !Number.isInteger(openHour * 4) || !Number.isInteger(closeHour * 4))) {
     throw new Error('Choose painting hours from 00:00 to 23:45 in 15-minute steps, with end after start.')
@@ -482,13 +458,8 @@ export function updatePaintingDay(date: string, open: boolean | undefined, setti
     throw invalidField('Choose a market open on this date.', 'paintingMarketId')
   }
   const previous = state.paintingDays?.[date]
-  if (paintingMarketId !== undefined) {
-    const stalls = marketDaysOn(date)
-    assertPaintingLocationChange(date, effectivePaintingStall(stalls, previous?.paintingMarketId)?.marketId,
-      effectivePaintingStall(stalls, paintingMarketId)?.marketId, movePickups)
-  }
   state.paintingDays ??= {}
-  // movePickups is a one-off command, never a stored setting.
+  // Pickups already agreed stay at their stall wherever Gaby paints.
   state.paintingDays[date] = { ...previous, ...(openHour !== undefined ? { openHour } : {}), ...(closeHour !== undefined ? { closeHour } : {}), ...(paintingMarketId !== undefined ? { paintingMarketId } : {}), open: open ?? previous?.open ?? true }
   emit()
   return paintingDay(date)
@@ -795,9 +766,6 @@ function paintingConflict(date: string, postChangeStalls: MarketDay[], markets =
       return `${label}: a paint session sits outside ${span}`
     }
   }
-  const override = state.paintingDays?.[date]?.paintingMarketId
-  assertPaintingLocationChange(date, effectivePaintingStall(marketDaysOn(date), override)?.marketId,
-    effectivePaintingStall(postChangeStalls, override, markets)?.marketId)
   return null
 }
 
@@ -1137,7 +1105,7 @@ export function moveBlock(blockId: string, date: string, startHour: number) {
   const day = dayByDate(date)
   if (!day) throw new Error('No market day')
   const pickup = item.delivery.kind === 'market' ? pickupDayForItem(item) : undefined
-  assertPaintingLocation(date, pickup)
+  assertPaintingLocation(date, movePickupFor(item, date))
   const hours = paintingDay(date)
   const end = startHour + duration
   const booked = hours.booked + (marketDayDate(block.marketDayId) === date ? 0 : 1)
@@ -1160,16 +1128,15 @@ export function moveBlock(blockId: string, date: string, startHour: number) {
   if (item.delivery.kind === 'vienna' && day.date >= deliveryDay.date) {
     throw new Error('Vienna orders must be painted before the handoff day')
   }
-  if (item.delivery.kind === 'post' && day.date >= deliveryDay.date) {
-    throw new Error('Post orders must be painted before the collection day')
-  }
+  // Placed by hand: a Post ornament may be painted on the day its parcel leaves, and a pickup session may
+  // run right up to the pickup hour. The automatic plan keeps a day and the handling time.
   if (
     item.delivery.kind === 'market' &&
     day.date === deliveryDay.date &&
     item.delivery.pickupHour != null &&
-    end + 0.25 > item.delivery.pickupHour + 0.001
+    end > item.delivery.pickupHour + 0.001
   ) {
-    throw new Error(`This session must finish before pickup at ${formatHour(item.delivery.pickupHour)}`)
+    throw new Error(`This session must finish by pickup at ${formatHour(item.delivery.pickupHour)}`)
   }
   if (!state.marketDays.some(row => row.id === day.id)) state.marketDays.push(day)
   block.marketDayId = day.id
@@ -1216,7 +1183,7 @@ function blockSpan(block: TimeBlock) {
 }
 
 /** Mock of `POST /api/agenda/blocks/{itemId}/make-room`. */
-export function makeRoomForBlock(itemId: string): MakeRoomResult {
+export function makeRoomForBlock(itemId: string, preview = false): MakeRoomResult {
   const block = state.blocks.find(row => row.orderItemId === itemId)
   const item = block ? movableSession(block) : null
   if (!block || !item) throw makeRoomError('SESSION_NOT_MOVABLE', 'This session cannot be moved: it is handed over the day it is painted.')
@@ -1227,8 +1194,7 @@ export function makeRoomForBlock(itemId: string): MakeRoomResult {
     const after = date === from.date ? minuteFloor(date, from.endHour) : minuteFloor(date)
     const result = findFreeSlot(date, duration, after || undefined, undefined, [], block.id)
     if (result.ok && result.slot) {
-      placeBlock(block, date, result.slot.startHour, result.slot.endHour)
-      emit()
+      if (!preview) { placeBlock(block, date, result.slot.startHour, result.slot.endHour); emit() }
       const order = state.orders.find(row => row.id === item.orderId)
       return { moved: [{ itemId, orderCode: order?.code ?? '', from, to: { date, startHour: result.slot.startHour, endHour: result.slot.endHour } }] }
     }
@@ -1236,8 +1202,7 @@ export function makeRoomForBlock(itemId: string): MakeRoomResult {
   if (targets.includes(from.date)) {
     const earlier = findFreeSlot(from.date, duration, minuteFloor(from.date) || undefined, undefined, [], block.id, from.startHour)
     if (earlier.ok && earlier.slot) {
-      placeBlock(block, from.date, earlier.slot.startHour, earlier.slot.endHour)
-      emit()
+      if (!preview) { placeBlock(block, from.date, earlier.slot.startHour, earlier.slot.endHour); emit() }
       const order = state.orders.find(row => row.id === item.orderId)
       return { moved: [{ itemId, orderCode: order?.code ?? '', from, to: { date: from.date, startHour: earlier.slot.startHour, endHour: earlier.slot.endHour } }] }
     }
@@ -1387,7 +1352,7 @@ function createSaleOrder(input: CreateSaleInput, orderId: string, code: string):
     const pickup = movedIntoSlot?.deliveryKind === 'market' ? deliveryDay : undefined
     assertPaintingLocation(move.freedSlot.date, pickup)
     const movingItem = state.items.find(item => item.id === moving?.orderItemId)
-    if (movingItem?.delivery.kind === 'market') assertPaintingLocation(move.to.date, pickupDayForItem(movingItem))
+    if (movingItem) assertPaintingLocation(move.to.date, movePickupFor(movingItem, move.to.date))
     const fresh = findMoveSuggestion({
       date: move.from.date,
       durationHours: move.freedSlot.endHour - move.freedSlot.startHour,
@@ -1618,6 +1583,60 @@ export function setOrderPrice(orderId: string, chargedTotal: number) {
   }
   emit()
   return order
+}
+
+/** Staff change one ornament's handoff (mirrors `OrderService.changeItemHandoff`). The paint session is not touched. */
+export function changeItemHandoff(orderId: string, itemId: string, input: { marketDayId?: string; pickupHour?: number; postDate?: string }) {
+  const order = requireOrder(orderId)
+  if (order.status === 'CANCELLED') throw new Error('This order is cancelled.')
+  if (order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || order.paymentReview) {
+    throw Object.assign(new Error('This web order is waiting for its online payment.'), { status: 409, code: 'PAYMENT_PENDING' })
+  }
+  const item = state.items.find(row => row.id === itemId && row.orderId === orderId)
+  if (!item) throw Object.assign(new Error('Item not found'), { status: 404 })
+  if (item.handedOver || order.handedOver) throw Object.assign(new Error('This ornament is already handed over.'), { status: 409, code: 'ALREADY_HANDED_OVER' })
+  const today = todayDay().date
+  const paintedLater = (subject: string, block: TimeBlock, date: string, handoff: string) => Object.assign(
+    new Error(`${subject} painted on ${formatDateLabel(date)} until ${formatHour(block.endHour)}. Move its paint session first, or choose a later ${handoff}.`),
+    { status: 409, code: 'PAINT_AFTER_HANDOFF' })
+  const openBlock = (row: OrderItem) => row.kind === 'custom' && row.productionStatus !== 'finished'
+    ? state.blocks.find(block => block.orderItemId === row.id) : undefined
+  if (item.delivery.kind === 'market') {
+    const day = state.marketDays.find(row => row.id === input.marketDayId)
+    const market = day ? state.markets.find(row => row.id === day.marketId) : undefined
+    if (!day || market?.kind !== 'market') throw invalidField(input.marketDayId ? 'Choose a market day for the pickup.' : 'Choose a pickup day.', 'marketDayId')
+    if (day.date < today) throw invalidField('That pickup day has already passed.', 'marketDayId')
+    const hour = input.pickupHour
+    if (item.kind === 'custom' && hour == null) throw invalidField('Choose a pickup hour.', 'pickupHour')
+    if (hour != null) {
+      if (hour < day.openHour || hour >= day.closeHour) throw invalidField('Pickup hour is outside market hours.', 'pickupHour')
+      if (day.date === today && hour < DEMO_NOW_HOUR) throw invalidField('That pickup hour has already passed.', 'pickupHour')
+    }
+    const block = openBlock(item)
+    const paintDate = block ? marketDayDate(block.marketDayId) : null
+    if (block && paintDate) {
+      if (paintDate > day.date || (paintDate === day.date && hour != null && block.endHour > hour + 0.001)) throw paintedLater('This ornament is', block, paintDate, 'pickup')
+      // A new same-day promise still needs Gaby at that stall; changing only the hour of an agreed pickup does not.
+      if (pickupDayForItem(item)?.id !== day.id) assertPaintingLocation(paintDate, day)
+    }
+    item.delivery = { ...item.delivery, marketId: day.marketId, marketDayId: day.id, pickupHour: hour ?? null, deliveryDate: day.date }
+  } else if (item.delivery.kind === 'post') {
+    const date = input.postDate
+    if (!date) throw invalidField('Choose a Post day.', 'postDate')
+    if (date < today) throw invalidField('That day has already passed.', 'postDate')
+    if (!isCollectionOn(date, postConfig())) throw invalidField('The Post does not collect on that day.', 'postDate')
+    const parcel = state.items.filter(row => row.orderId === orderId && row.delivery.kind === 'post' && !row.handedOver)
+    for (const row of parcel) {
+      const block = openBlock(row)
+      const paintDate = block ? marketDayDate(block.marketDayId) : null
+      if (block && paintDate && paintDate > date) throw paintedLater('An ornament of this parcel is', block, paintDate, 'Post day')
+    }
+    const window = arrivalFor(date, postConfig())
+    for (const row of parcel) row.delivery = { ...row.delivery, deliveryDate: date, arrivalFrom: window.arrivalFrom, arrivalTo: window.arrivalTo }
+  } else {
+    throw Object.assign(new Error('Vienna deliveries cannot be changed here.'), { status: 409, code: 'HANDOFF_FIXED' })
+  }
+  emit()
 }
 
 export function setSaleMarket(orderId: string, marketDayId: string) {
@@ -1936,11 +1955,10 @@ export function findMoveSuggestion(input: {
     const handoff = item ? deliveryDateForItem(item) : null
     if (!item || !order || !handoff || item.productionStatus !== 'not_started') continue
     if (order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || order.paymentReview) continue
-    const itemPickup = item.delivery.kind === 'market' ? pickupDayForItem(item) : undefined
 
     const alternativeDates = paintDatesToTry(handoff, todayDay().date)
     for (const date of alternativeDates) {
-      if (paintingLocationMessage(date, itemPickup)) continue
+      if (paintingLocationMessage(date, movePickupFor(item, date))) continue
       const freedSlot = {
         date: targetDay.date,
         startHour: block.startHour,

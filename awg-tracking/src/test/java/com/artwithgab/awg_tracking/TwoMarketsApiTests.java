@@ -175,7 +175,7 @@ class TwoMarketsApiTests extends ApiTestSupport {
     }
 
     @Test
-    void sameDaySaleUsesThePickupStallAndChangingPaintingLocationProtectsTheBooking() throws Exception {
+    void sameDaySaleUsesThePickupStallAndChangingPaintingLocationKeepsThePickup() throws Exception {
         String staff = login();
         Stall gaby = openStall(staff, "Rathausplatz Annex", 12, 19);
         Stall other = openStall(staff, "Spittelberg", 13, 20);
@@ -191,16 +191,9 @@ class TwoMarketsApiTests extends ApiTestSupport {
                 .andExpect(jsonPath("$.message").value("Gaby is painting at Rathausplatz Annex that day. Pick another day."));
 
         var local = customItem(false, WED, 13.0, 14.0, "market", gaby.dayId(), 16.0);
-        mvc.perform(post("/api/orders").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
+        String booked = read(mvc.perform(post("/api/orders").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("soldOnMarketDayId", other.dayId(), "items", List.of(local)))))
-                .andExpect(status().isCreated());
-
-        mvc.perform(patch(rule).header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("paintingMarketId", other.marketId()))))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("1 same-day pickup")));
-        mvc.perform(get("/api/agenda/days/" + WED).header("Authorization", bearer(staff)))
-                .andExpect(jsonPath("$.paintingMarketId").value(gaby.marketId()));
+                .andExpect(status().isCreated()).andReturn(), "$.id");
 
         mvc.perform(post("/api/agenda/capacity").header("Authorization", bearer(staff))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -210,6 +203,14 @@ class TwoMarketsApiTests extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("date", WED, "handoffDate", WED, "durationHours", 1, "handoffMarketDayId", other.dayId()))))
                 .andExpect(status().isNoContent());
+
+        // Gaby moves to the other stall: the switch goes through and the booked pickup stays where it was agreed.
+        mvc.perform(patch(rule).header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("paintingMarketId", other.marketId()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paintingMarketId").value(other.marketId()));
+        mvc.perform(get("/api/orders/" + booked + "/bundle").header("Authorization", bearer(staff)))
+                .andExpect(jsonPath("$.items[0].delivery.marketDayId").value(gaby.dayId()))
+                .andExpect(jsonPath("$.items[0].delivery.pickupHour").value(16.0));
     }
 
     @Test

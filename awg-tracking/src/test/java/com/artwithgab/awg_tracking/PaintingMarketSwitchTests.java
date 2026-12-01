@@ -14,8 +14,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Sunday 29 Nov 2026, as it happened: the day was planned at FRANCIS, then Gaby painted at Kurpark Baden.
- * Switching "Gaby paints at" was impossible because an ornament already handed over the day before still
- * counted as a same-day pickup at the other stall, and nothing could move the pickups that were still open.
+ * Switching "Gaby paints at" was impossible because pickups at the other stall blocked it. Owner's rule since
+ * that day: a pickup already agreed never depends on where Gaby paints (the ornament is carried to its stall),
+ * so the switch always goes through and moves nothing unless it is asked to.
  */
 @TestPropertySource(properties = {
         "awg.test.clock=2026-11-29T09:00:00Z", // Sun 29 Nov, 10:00 Vienna
@@ -58,7 +59,7 @@ class PaintingMarketSwitchTests extends SplitWeekendSupport {
     }
 
     @Test
-    void finishedAndHandedOverOrnamentsDoNotBlockTheSwitchAndOpenPickupsCanFollowGaby() throws Exception {
+    void theSwitchNeverDependsOnAgreedPickupsAndMovesThemOnlyWhenAsked() throws Exception {
         String staff = login();
         Stall[] stalls = prodWeekend(staff);
         Stall baden = stalls[0];
@@ -85,16 +86,31 @@ class PaintingMarketSwitchTests extends SplitWeekendSupport {
         String early = sellOk(staff, francisSun, piece("green", "shiny", 11.0, 12.0, francisSun, 12.25));
         String late = sellOk(staff, francisSun, piece("green", "matte", 13.25, 14.25, francisSun, 17.0));
 
-        paintsAt(staff, baden.marketId(), false).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PAINT_NOT_AT_THIS_MARKET"))
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("2 same-day pickups")));
-        mvc.perform(get("/api/agenda/days/" + SUN).header("Authorization", bearer(staff)))
-                .andExpect(jsonPath("$.paintingMarketId").value(francis.marketId()));
+        // Gaby moves to Baden: the switch goes through and both pickups stay at FRANCIS, as the customers were told.
+        paintsAt(staff, baden.marketId(), false).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paintingMarketId").value(baden.marketId()));
+        mvc.perform(get("/api/orders/" + early + "/bundle").header("Authorization", bearer(staff)))
+                .andExpect(jsonPath("$.items[0].delivery.marketDayId").value(francisSun))
+                .andExpect(jsonPath("$.items[0].delivery.pickupHour").value(12.25));
+        mvc.perform(get("/api/orders/" + late + "/bundle").header("Authorization", bearer(staff)))
+                .andExpect(jsonPath("$.items[0].delivery.marketDayId").value(francisSun))
+                .andExpect(jsonPath("$.items[0].delivery.pickupHour").value(17.0));
+        // Their sessions can still be rearranged within the day, wherever she paints.
+        mvc.perform(patch("/api/agenda/blocks/" + firstItem(staff, late)).header("Authorization", bearer(staff))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("date", SUN, "startHour", 14.0))))
+                .andExpect(status().isNoContent());
+        // A new same-day promise at FRANCIS is still refused while she paints at Baden.
+        mvc.perform(post("/api/orders").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("soldOnMarketDayId", francisSun,
+                                "items", List.of(piece("beige", "matte", 16.0, 17.0, francisSun, 17.5))))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAINT_NOT_AT_THIS_MARKET"));
 
+        // Only an explicit request moves the open pickups along with her.
+        paintsAt(staff, francis.marketId(), false).andExpect(status().isOk());
         paintsAt(staff, baden.marketId(), true).andExpect(status().isOk())
                 .andExpect(jsonPath("$.paintingMarketId").value(baden.marketId()));
 
-        // The open pickups follow Gaby; the early one moves to Baden's opening hour, the late one keeps its hour.
+        // Asked to, the open pickups follow Gaby; the early one moves to Baden's opening hour, the late one keeps its hour.
         mvc.perform(get("/api/orders/" + early + "/bundle").header("Authorization", bearer(staff)))
                 .andExpect(jsonPath("$.items[0].delivery.marketId").value(baden.marketId()))
                 .andExpect(jsonPath("$.items[0].delivery.marketDayId").value(badenSun))

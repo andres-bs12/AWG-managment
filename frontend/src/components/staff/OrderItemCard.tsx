@@ -28,10 +28,12 @@ type Props = {
   /** Every ornament shares one pickup/delivery, already shown in the order summary: do not repeat it per card. */
   sharedHandoff?: boolean
   onHandover?: () => void
+  /** Opens the pickup change for this ornament (market pickups that are not handed over). */
+  onChangeHandoff?: () => void
   onStatus: (status: ProductionStatus) => void
 }
 
-export function OrderItemCard({ item, block, days, selected, navigationState, busy, held = false, orderDone = false, sharedHandoff = false, onHandover, onStatus }: Props) {
+export function OrderItemCard({ item, block, days, selected, navigationState, busy, held = false, orderDone = false, sharedHandoff = false, onHandover, onChangeHandoff, onStatus }: Props) {
   const marketId = item.kind === 'finished' ? item.marketOrnamentId : null
   const marketParts = marketId ? marketOrnamentParts(marketId) : null
   const title = marketId
@@ -93,7 +95,7 @@ export function OrderItemCard({ item, block, days, selected, navigationState, bu
       </div>}
       </section> : null}
       {/* The block exists only for what the summary does not already say: a different pickup, a blocker, or this ornament's own button. */}
-      {!sharedHandoff || (!item.handedOver && blocker) || onHandover ? <section className={styles.handover} aria-label="Handover">
+      {!sharedHandoff || (!item.handedOver && blocker) || onHandover || onChangeHandoff ? <section className={styles.handover} aria-label="Handover">
         {sharedHandoff ? null : <div>
           <h4>Handover</h4>
           <p><StaffText>{[handoffLabel(item, days), handoffArrivalLabel(item)].filter(Boolean).join(' · ')}</StaffText></p>
@@ -101,6 +103,7 @@ export function OrderItemCard({ item, block, days, selected, navigationState, bu
         {!item.handedOver && blocker ? <p className={styles.blocked}>{`Can't hand over yet: ${blocker.toLowerCase()}.`}</p> : null}
         {/* With one ornament, or once the whole order is handed over, the order panel owns the handover: one control, not two. */}
         {onHandover ? <Button tone="staff" variant="secondary" disabled={busy || held || (!item.handedOver && item.productionStatus !== 'finished')} onClick={onHandover}>{item.handedOver ? 'Undo handover' : item.delivery.kind === 'post' ? 'Handed to Post' : 'Hand over this one'}</Button> : null}
+        {onChangeHandoff ? <Button tone="staff" variant="secondary" disabled={busy} onClick={onChangeHandoff}>Change pickup</Button> : null}
       </section> : null}
       </>}
     </article>

@@ -1,5 +1,6 @@
 import { buyMetricForHttp } from '../../lib/buyMetrics'
 import { validatePhoto } from '../../lib/photoValidation'
+import { jpegName, normalizePhoto } from '../../lib/photoPrepare'
 import type { Api } from '../contracts'
 import { forgetFormToken, readFormToken, rememberFormToken } from '../formTokens'
 import type {
@@ -153,13 +154,16 @@ function dataUrlToBlob(dataUrl: string): Blob {
 
 async function fileToPhoto(file: File): Promise<Photo> {
   const type = await validatePhoto(file)
+  const original = file.slice(0, file.size, type)
+  // Send a small, plain JPEG whenever the browser can draw the photo; otherwise the file as it is.
+  const prepared = await normalizePhoto(original)
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
     reader.onerror = () => reject(new Error('Could not read photo'))
-    reader.readAsDataURL(file.slice(0, file.size, type))
+    reader.readAsDataURL(prepared ?? original)
   })
-  return { id: `pho-${Math.random().toString(36).slice(2, 9)}`, name: file.name, dataUrl }
+  return { id: `pho-${Math.random().toString(36).slice(2, 9)}`, name: prepared ? jpegName(file.name) : file.name, dataUrl }
 }
 
 /** Multipart body shared by the customer form and the shop checkout: JSON payload plus new photos as files. */
@@ -228,7 +232,7 @@ export const httpApi: Api = {
     checkCapacity: (input) => request('/api/agenda/capacity', jsonInit('POST', input), { ...staff, notify: false }),
     findMoveSuggestion: async (input) =>
       (await request('/api/agenda/move-suggestion', jsonInit('POST', input), { ...staff, notify: false })) ?? null,
-    makeRoomForBlock: (itemId) => request(`/api/agenda/blocks/${enc(itemId)}/make-room`, { method: 'POST' }, staff),
+    makeRoomForBlock: (itemId, preview) => request(`/api/agenda/blocks/${enc(itemId)}/make-room${preview ? '?preview=true' : ''}`, { method: 'POST' }, staff),
     makeRoom: (input, key) => request('/api/agenda/make-room', { ...jsonInit('POST', input), headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key } }, staff),
   },
   orders: {
@@ -264,6 +268,7 @@ export const httpApi: Api = {
     },
     createSale: (input, key) => request('/api/orders', { ...jsonInit('POST', input), headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key } }, staff),
     cancelOrder: (id, reason) => request(`/api/orders/${enc(id)}/cancel`, jsonInit('POST', { reason }), staff),
+    changeItemHandoff: (orderId, itemId, input) => request(`/api/orders/${enc(orderId)}/items/${enc(itemId)}/handoff`, jsonInit('PATCH', input), staff),
     setItemStatus: (orderId, itemId, status) =>
       request(
         `/api/orders/${enc(orderId)}/items/${enc(itemId)}/status`,

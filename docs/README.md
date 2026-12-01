@@ -50,7 +50,7 @@ Cada adorno tiene hasta tres momentos, y cada uno se guarda en campos separados.
 
 - Para CUSTOM y MARKET, la pintura acaba antes de la hora de recogida. Si ambos ocurren el mismo día, la recogida debe ser en el puesto donde pinta Gaby.
 - Las fechas y horas son de reloj en Viena (`LocalDateTime`/`LocalDate`/`LocalTime`, no `Instant`).
-- El servidor valida estas reglas al vender y al cambiar la agenda. Una incompatibilidad de puesto devuelve 409 `PAINT_NOT_AT_THIS_MARKET`.
+- El servidor valida estas reglas al vender y al llevar una sesión a otro día. Una incompatibilidad de puesto devuelve 409 `PAINT_NOT_AT_THIS_MARKET`. Una recogida ya acordada se queda en su mercado aunque cambie dónde pinta Gaby: el adorno se lleva allí.
 - No hay entidad `TimeBlock`: el bloque de pintura que pide el front se arma desde `paintStart`/`paintEnd` del ítem.
 
 Tipos UI de referencia: `frontend/src/domain/types.ts` (la UI mock aún guarda address por ítem; el esquema canónico es address en Order).

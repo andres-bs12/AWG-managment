@@ -67,7 +67,7 @@ test('staff remembers a stall, changes it from More and sees its own pickups', a
   await expect(page.getByRole('button', { name: 'Change market, currently at Rathausplatz' })).toBeVisible()
 })
 
-test('changing where Gaby paints offers to move same-day pickups; painted ornaments never block it', async ({ page }) => {
+test('changing where Gaby paints never asks about pickups and leaves each one at its market', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-28T14:10:00Z'))
   await page.addInitScript(() => localStorage.setItem('awg-active-market-id', 'mkt-rathaus'))
   await page.goto('/staff/agenda')
@@ -79,43 +79,27 @@ test('changing where Gaby paints offers to move same-day pickups; painted orname
   const paintMarket = painting.getByLabel('Gaby paints at')
   await expect(paintMarket.locator('option:checked')).toHaveText('Automatic · Rathausplatz')
 
-  // Six sessions are painted today with pickup at Rathausplatz; three are already painted and do not count.
-  await paintMarket.selectOption('mkt-spittelberg')
-  const move = page.getByRole('dialog', { name: 'Move the pickups too?', exact: true })
-  await expect(move).toContainText('Changing where Gaby paints would leave 3 same-day pickups at another market.')
-  await expect(move).toContainText('Christkindlmarkt Spittelberg')
-  await move.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(move).toHaveCount(0)
-  await expect(paintMarket.locator('option:checked')).toHaveText('Automatic · Rathausplatz')
-
   const pickupDays = () => page.evaluate(async () => {
     const entry = '/src/api/client.ts'
     const { api } = await import(entry)
     const bundles = await Promise.all(['ord-100', 'ord-101', 'ord-106', 'ord-107'].map(id => api.orders.getOrderBundle(id)))
     return Object.fromEntries(bundles.flatMap(bundle => bundle.items.map((item: { id: string; delivery: { marketDayId?: string } }) => [item.id, item.delivery.marketDayId])))
   })
-  expect(await pickupDays()).toMatchObject({ 'orn-100': 'md-28', 'orn-106': 'md-28', 'orn-107a': 'md-28' })
+  const agreed = { 'orn-100': 'md-28', 'orn-106': 'md-28', 'orn-107a': 'md-28', 'orn-101': 'md-28', 'orn-107b': 'md-28' }
+  expect(await pickupDays()).toMatchObject(agreed)
 
+  // Three sessions are still to paint today with pickup at Rathausplatz: the switch goes through at once,
+  // with no question, and every pickup stays where the customer was told (the ornaments are carried there).
   await paintMarket.selectOption('mkt-spittelberg')
-  await move.getByRole('button', { name: 'Move pickups & switch', exact: true }).click()
-  await expect(move).toHaveCount(0)
   await expect(paintMarket).toHaveValue('mkt-spittelberg')
-  // Only the ornaments still to paint follow Gaby; painted ones stay where they are.
-  expect(await pickupDays()).toMatchObject({
-    'orn-100': 'md-spittelberg-28', 'orn-106': 'md-spittelberg-28', 'orn-107a': 'md-spittelberg-28',
-    'orn-101': 'md-28', 'orn-107b': 'md-28',
-  })
+  await expect(page.getByRole('dialog', { name: 'Move the pickups too?' })).toHaveCount(0)
+  await expect(painting.getByRole('alert')).toHaveCount(0)
+  expect(await pickupDays()).toMatchObject(agreed)
 
-  // Once they are painted, nothing holds Gaby at Spittelberg: the switch back needs no question.
-  await page.evaluate(async () => {
-    const entry = '/src/api/client.ts'
-    const { api } = await import(entry)
-    for (const [orderId, itemId] of [['ord-100', 'orn-100'], ['ord-106', 'orn-106'], ['ord-107', 'orn-107a']]) await api.orders.setItemStatus(orderId, itemId, 'finished')
-  })
   await paintMarket.selectOption('mkt-rathaus')
   await expect(paintMarket).toHaveValue('mkt-rathaus')
-  await expect(move).toHaveCount(0)
   await expect(painting.getByRole('alert')).toHaveCount(0)
+  expect(await pickupDays()).toMatchObject(agreed)
 })
 
 async function setupOverlapHttp(page: Page) {

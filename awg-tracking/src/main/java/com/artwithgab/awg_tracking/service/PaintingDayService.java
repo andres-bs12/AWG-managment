@@ -57,10 +57,10 @@ public class PaintingDayService {
             var previous = current.paintingMarketDay(date).map(d -> d.getMarket().getId()).orElse(null);
             var next = current.index().paintingDayOn(date, marketId, current.primaryPickupMarketId())
                     .map(d -> d.getMarket().getId()).orElse(null);
+            // A pickup already agreed stays at its stall wherever Gaby paints: the ornament is carried there.
+            // It only moves on an explicit request.
             if (Boolean.TRUE.equals(input.getMovePickups()) && next != null && !next.equals(previous)) {
                 movePickups(current, date, next);
-            } else {
-                AgendaService.assertPaintingLocationChange(current.index(), current.items(), date, previous, next);
             }
             day.setPaintingMarket(market);
         }

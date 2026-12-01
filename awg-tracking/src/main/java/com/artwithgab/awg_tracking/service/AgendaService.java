@@ -123,6 +123,22 @@ public class AgendaService {
             });
         }
 
+        /**
+         * The painting market when moving {@code item}'s session to {@code date} would newly promise a same-day
+         * pickup at another stall. A session that stays on its day keeps the pickup it was sold with: the
+         * ornament is carried to that stall, wherever Gaby paints.
+         */
+        Optional<Market> paintingMarketMismatch(OrderItem item, LocalDate date) {
+            if (item.getPaintStart() != null && date.equals(item.getPaintStart().toLocalDate())) return Optional.empty();
+            return paintingMarketMismatch(date, marketPickup(item).orElse(null));
+        }
+
+        void assertPaintingLocation(OrderItem item, LocalDate date) {
+            paintingMarketMismatch(item, date).ifPresent(market -> {
+                throw new ConflictException(paintingLocationMessage(market)).code(PAINT_NOT_AT_THIS_MARKET);
+            });
+        }
+
         Optional<MarketDay> marketPickup(OrderItem item) {
             return item.getDeliveryKind() == DeliveryKind.MARKET ? index.pickupDay(item) : Optional.empty();
         }
@@ -288,17 +304,6 @@ public class AgendaService {
                 .toList();
     }
 
-    static void assertPaintingLocationChange(CalendarIndex index, List<OrderItem> items, LocalDate date,
-                                             UUID previousMarketId, UUID nextMarketId) {
-        if (Objects.equals(previousMarketId, nextMarketId)) return;
-        long pickups = pickupsAwayFromPainting(index, items, date, nextMarketId).size();
-        if (pickups > 0) {
-            throw new ConflictException("Changing where Gaby paints would leave " + pickups
-                    + (pickups == 1 ? " same-day pickup" : " same-day pickups") + " at another market.")
-                    .code(PAINT_NOT_AT_THIS_MARKET);
-        }
-    }
-
     private static String paintingLocationMessage(Market market) {
         return "Gaby is painting at " + market.getName() + " that day. Pick another day.";
     }
@@ -401,9 +406,8 @@ public class AgendaService {
             if (index.isToday(targetDay) && start < index.nowHour()) continue;
             LocalDate handoff = item.getHandoffDate();
 
-            MarketDay itemPickup = s.marketPickup(item).orElse(null);
             for (LocalDate alt : CalendarRules.paintDatesToTry(handoff, todayDate)) {
-                if (s.paintingMarketMismatch(alt, itemPickup).isPresent()) continue;
+                if (s.paintingMarketMismatch(item, alt).isPresent()) continue;
                 HourSpanDto freed = new HourSpanDto(targetDay.getDate().toString(), start, start + duration);
                 boolean sameDay = alt.equals(targetDay.getDate());
                 CapacityResultDto alternative = findFreeSlot(s, alt, blockDuration, null, null,
@@ -432,7 +436,7 @@ public class AgendaService {
         if (item.getProductionStatus() != ProductionStatus.NOT_STARTED) {
             throw new ConflictException("Only not started sessions can be moved");
         }
-        s.assertPaintingLocation(date, s.marketPickup(item).orElse(null));
+        s.assertPaintingLocation(item, date);
         double duration = Hours.of(item.getPaintEnd().toLocalTime()) - Hours.of(item.getPaintStart().toLocalTime());
         CalendarIndex index = s.index();
         MarketDay day = index.dayByDate(date).orElseThrow(() -> new BadRequestException("No market day"));
@@ -457,9 +461,11 @@ public class AgendaService {
         item.setPaintEnd(date.atTime(Hours.toTime(end)));
     }
 
+    /** Moves one session to the next free time that keeps its handoff; a preview only answers where it would go. */
     @Transactional
-    public MakeRoomResultDto makeRoom(UUID itemId) {
-        calendarService.lockSchedule();
+    public MakeRoomResultDto makeRoom(UUID itemId, boolean preview) {
+        // A preview only reads: it must not queue behind sales for the schedule lock.
+        if (!preview) calendarService.lockSchedule();
         Snapshot s = snapshot();
         OrderItem item = s.items().stream().filter(i -> i.getId().equals(itemId)).findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("Block not found"));
@@ -470,7 +476,9 @@ public class AgendaService {
         MakeRoomResultDto.Move move = new MakeRoomPlanner(s).moveOne(item)
                 .orElseThrow(() -> new ConflictException("No free painting slot keeps the promised handoff.")
                         .code("NO_SLOT_KEEPS_PROMISE"));
-        applyMove(s, item, move.to());
+        // The same refusal for the preview and for the move, so staff never confirm a plan that then fails.
+        if (preview) s.assertPaintingLocation(item, LocalDate.parse(move.to().date()));
+        else applyMove(s, item, move.to());
         return new MakeRoomResultDto(null, List.of(move));
     }
 
@@ -513,7 +521,7 @@ public class AgendaService {
 
     private static void applyMove(Snapshot snapshot, OrderItem item, HourSpanDto slot) {
         LocalDate date = LocalDate.parse(slot.date());
-        snapshot.assertPaintingLocation(date, snapshot.marketPickup(item).orElse(null));
+        snapshot.assertPaintingLocation(item, date);
         item.setPaintStart(date.atTime(Hours.toTime(slot.startHour())));
         item.setPaintEnd(date.atTime(Hours.toTime(slot.endHour())));
     }
@@ -523,15 +531,18 @@ public class AgendaService {
         if (paintDate.isAfter(handoff)) {
             throw new BadRequestException(moving ? "Painting must stay before pickup" : "Choose a paint time before pickup, within working hours.");
         }
-        if (kind != DeliveryKind.MARKET && paintDate.equals(handoff)) {
+        // Gaby may paint a Post ornament on the day the parcel leaves; the automatic plan still finishes a day earlier.
+        if (kind != DeliveryKind.MARKET && paintDate.equals(handoff) && !(moving && kind == DeliveryKind.POST)) {
             throw new BadRequestException(kind == DeliveryKind.POST
                     ? "Post orders must be painted before collection day"
                     : "Vienna orders must be painted before the handoff day");
         }
+        // A session placed by hand may run right up to the pickup hour; the automatic plan keeps the handling buffer.
+        double handling = moving ? 0 : PAINT_HANDLING_HOURS;
         if (kind == DeliveryKind.MARKET && paintDate.equals(handoff) && pickupHour != null
-                && paintEnd + PAINT_HANDLING_HOURS > pickupHour + Hours.EPS) {
+                && paintEnd + handling > pickupHour + Hours.EPS) {
             throw new BadRequestException(moving
-                    ? "This session must finish before pickup at " + Hours.format(pickupHour)
+                    ? "This session must finish by pickup at " + Hours.format(pickupHour)
                     : "Choose a paint time before pickup, within working hours.");
         }
     }

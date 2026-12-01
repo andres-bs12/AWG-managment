@@ -648,6 +648,35 @@ test('last ornament completion uses the same confirmation in the paint workspace
   await axe(page)
 })
 
+test('the reference photo and its zoom survive the background refresh while painting', async ({ page }) => {
+  const fixture = await httpFixture(page)
+  const ornament = fixture.items.get(fixture.original.id)!
+  ornament.photos = [{ id: 'ref', name: 'ref.svg', dataUrl: '/api/photos/ref' }]
+  await page.route('**/api/photos/ref', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200"><rect width="1600" height="1200" fill="#a33"/></svg>',
+  }))
+  await signedIn(page, `/staff/orders/${fixture.original.id}/paint/${fixture.original.itemIds[0]}`)
+  const studio = page.getByRole('region', { name: 'Painting reference photo', exact: true })
+  const picture = studio.getByRole('img')
+  await expect(picture).toBeVisible()
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+  const zoom = await page.getByRole('slider', { name: 'Zoom', exact: true }).inputValue()
+
+  // Every refresh answers with new objects for the same photo: the picture must stay mounted and keep its zoom.
+  await picture.evaluate(node => { (node as HTMLElement).dataset.kept = 'yes' })
+  for (let round = 0; round < 2; round += 1) {
+    const refreshed = page.waitForResponse(response => response.url().includes(`/api/orders/${fixture.original.id}/bundle`))
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await refreshed
+    await page.waitForTimeout(300)
+  }
+  await expect(studio.getByRole('status')).toHaveCount(0)
+  await expect(picture).toHaveAttribute('data-kept', 'yes')
+  await expect(page.getByRole('slider', { name: 'Zoom', exact: true })).toHaveValue(zoom)
+})
+
 test('customer handoff removes staff access before opening the public form', async ({ page }) => {
   const fixture = await httpFixture(page, { missingForm: true })
   await signedIn(page, `/staff/orders/${fixture.original.id}`)

@@ -174,23 +174,22 @@ test.describe('Agenda iPad', () => {
     await expect(block).not.toContainText('12:00–13:00')
   })
 
-  test('a future Ready session leaves the time interactive and links to its order above the grid', async ({ page }) => {
+  test('a painted session leaves Paint sessions and frees its time', async ({ page }) => {
     await page.setViewportSize({ width: 820, height: 1180 })
     await httpFixture(page, { finished: true })
     await signedIn(page, `/staff/agenda?date=${today}`)
     const calendar = page.locator('[data-calendar]')
+    await expect(calendar).toBeVisible()
+    // Painted means done here: no card on the board and no marker above it. Its handover lives in the pickups.
     await expect(calendar.locator('[data-slot-id="block-review"]')).toHaveCount(0)
-    const trace = page.getByRole('button', { name: 'AWGREVIEW painted, recorded at 12:00', exact: true })
-    await expect(trace).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Painted sessions' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /AWGREVIEW painted/ })).toHaveCount(0)
     const grid = (await calendar.boundingBox())!
     const hourHeight = grid.height / (marketDay.closeHour - marketDay.openHour)
     await page.mouse.click(grid.x + grid.width / 2, grid.y + 2 * hourHeight + 2)
     const proposal = page.getByRole('dialog', { name: 'New paint session' })
     await expect(proposal.getByLabel('Paint start', { exact: true })).toHaveValue('12:00')
     await expect(proposal.getByLabel('Paint end', { exact: true })).toHaveValue('13:00')
-    await proposal.getByRole('button', { name: 'Close', exact: true }).click()
-    await trace.click()
-    await expect(page).toHaveURL(/\/staff\/orders\/order-review$/)
   })
 
   test('Gaby away card replaces calendar at other stall, expands read-only, and restores normal calendar at Gaby stall', async ({ page }, testInfo) => {
@@ -235,10 +234,11 @@ test.describe('Agenda iPad', () => {
     await expect(page.getByRole('button', { name: 'Choose a painting time' })).toHaveCount(0)
     await expect(page.locator('[data-slot-move]')).toHaveCount(0)
     await expect(page.locator('[data-movable="true"]')).toHaveCount(0)
-    const traces = page.getByRole('list', { name: 'Painted sessions' })
-    await expect(traces.getByRole('button', { name: /AWG0102 painted/ })).toBeVisible()
+    // Painted sessions are gone from the board; only what is still to paint remains.
+    await expect(page.getByRole('list', { name: 'Painted sessions' })).toHaveCount(0)
     await expect(calendar.locator('[data-slot-id="blk-102"]')).toHaveCount(0)
-    await expect(calendar.locator('[data-slot-id="blk-101"] [data-status="finished"]')).toHaveText('Ready')
+    await expect(calendar.locator('[data-slot-id="blk-101"]')).toHaveCount(0)
+    await expect(calendar.locator('[data-slot-id="blk-106"]')).toBeVisible()
 
     // Attempting a drag on a movable-looking slot or free time does not open move or new-sale dialog.
     const slot = page.locator('[data-slot-id="blk-106"]')
@@ -521,7 +521,9 @@ test.describe('Agenda iPad', () => {
     await page.route('**/api/photos/pet-1', route => route.fulfill({ contentType: 'image/gif', body: PET_GIF }))
 
     let mode: 'no_slot' | 'not_movable' | 'ok' = 'no_slot'
-    await page.route('**/api/agenda/blocks/*/make-room', route => {
+    const calls: string[] = []
+    await page.route('**/api/agenda/blocks/*/make-room*', route => {
+      calls.push(new URL(route.request().url()).search)
       if (mode === 'no_slot') {
         return route.fulfill({ status: 409, json: { code: 'NO_SLOT_KEEPS_PROMISE', message: 'No free slot before the handoff day. Move the session by hand.' } })
       }
@@ -554,16 +556,27 @@ test.describe('Agenda iPad', () => {
     await makeRoomBtn.click()
     await expect(page.getByRole('alert')).toContainText('cannot be moved')
 
-    // 200 success popup
+    // The first tap only asks: it shows where the session would go and moves nothing.
     mode = 'ok'
+    calls.length = 0
     await makeRoomBtn.click()
-    const popup = page.getByRole('dialog', { name: 'Session moved', exact: true })
+    const popup = page.getByRole('dialog', { name: 'Move this session?', exact: true })
     await expect(popup).toBeVisible()
     await expect(popup).toContainText('AWGREVIEW')
     await expect(popup).toContainText('Fri 12:00')
     await expect(popup).toContainText('Mon 10:00')
-    await popup.getByRole('button', { name: 'OK', exact: true }).click()
-    await expect(popup).toHaveCount(0)
+    expect(calls).toEqual(['?preview=true'])
     await axe(page)
+    // Closing it leaves the session where it was.
+    await popup.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(popup).toHaveCount(0)
+    expect(calls).toEqual(['?preview=true'])
+
+    // Only "Move session" makes the move.
+    await makeRoomBtn.click()
+    await popup.getByRole('button', { name: 'Move session', exact: true }).click()
+    await expect(popup).toHaveCount(0)
+    expect(calls).toEqual(['?preview=true', '?preview=true', ''])
+    await expect(page.getByRole('dialog', { name: 'Session moved' })).toHaveCount(0)
   })
 })

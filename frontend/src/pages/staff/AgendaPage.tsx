@@ -3,7 +3,6 @@ import { sizeLabel, sizeShort } from '../../lib/ornamentSize'
 import { DayRow, LostSaves } from './PaintingDaysPage'
 import { agendaCapacitySummary, maxPaintingsFromHours } from './PaintingDaysHelpers'
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import { useStaffRefresh } from '../../lib/useStaffRefresh'
@@ -37,6 +36,8 @@ type DragPreview = { start: number; end: number; problem: string | null }
 
 type MoveProposal = {
   slot: AgendaSlot
+  /** Day the session moves to; the day on screen unless staff pick another one. */
+  date: string
   startHour: number
   endHour: number
 }
@@ -138,25 +139,18 @@ function PaintingMarketField({ day, markets, automaticMarket, onSaved }: {
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  // The server refused because same-day pickups would stay at the other stall: offer to move them along.
-  const [pickups, setPickups] = useState<{ marketId: string; message: string; error: string } | null>(null)
-  async function save(marketId: string | null, movePickups = false) {
+  async function save(marketId: string | null) {
     setBusy(true)
     setError('')
     try {
-      onSaved(await api.paintingDays.update(day.date, undefined, { paintingMarketId: marketId, ...(movePickups ? { movePickups: true } : {}) }))
-      setPickups(null)
+      onSaved(await api.paintingDays.update(day.date, undefined, { paintingMarketId: marketId }))
     } catch (err) {
-      const message = err instanceof Error && err.message ? err.message : 'Could not save the painting location.'
-      if (movePickups) setPickups(current => current && { ...current, error: message })
-      else if (marketId && (err as { code?: string } | null)?.code === 'PAINT_NOT_AT_THIS_MARKET') setPickups({ marketId, message, error: '' })
-      else setError(message)
+      setError(err instanceof Error && err.message ? err.message : 'Could not save the painting location.')
     } finally {
       setBusy(false)
     }
   }
-  const target = pickups ? markets.find(market => market.id === pickups.marketId)?.name : undefined
-  return <>
+  return (
     <Field label="Gaby paints at" htmlFor="agenda-paint-market" error={error}>
       <select id="agenda-paint-market" value={day.paintingMarketId ?? ''} disabled={busy}
         onChange={event => void save(event.target.value || null)}>
@@ -164,13 +158,7 @@ function PaintingMarketField({ day, markets, automaticMarket, onSaved }: {
         {markets.map(market => <option key={market.id} value={market.id}>{market.name}</option>)}
       </select>
     </Field>
-    {/* Its own modal, outside the settings grid: as a grid child it was pinned to the bottom edge. */}
-    {pickups && createPortal(<StaffDialog title="Move the pickups too?" busy={busy} onClose={() => setPickups(null)}>
-      <p>{pickups.message}{target ? ` Moving them makes ${target} their pickup place.` : ''}</p>
-      <Button tone="staff" disabled={busy} onClick={() => void save(pickups.marketId, true)}>{busy ? 'Saving…' : 'Move pickups & switch'}</Button>
-      {pickups.error && <p role="alert">{pickups.error}</p>}
-    </StaffDialog>, document.body)}
-  </>
+  )
 }
 
 function rememberedMarketId(): string | null {
@@ -258,6 +246,9 @@ export function AgendaPage() {
   const [moveError, setMoveError] = useState('')
   const [moving, setMoving] = useState(false)
   const [makeRoomResult, setMakeRoomResult] = useState<MakeRoomDialogMove[] | null>(null)
+  const [makeRoomPlan, setMakeRoomPlan] = useState<{ slot: AgendaSlot; moved: MakeRoomDialogMove[]; error: string } | null>(null)
+  // A second tap before the next render must not send a second move.
+  const makeRoomLock = useRef(false)
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
   const currentDay = days.find(row => row.marketDay.isToday)?.marketDay.date ?? clockDate
@@ -327,10 +318,9 @@ export function AgendaPage() {
   const paintOpen = rule?.openHour ?? day?.marketDay.openHour ?? 0
   const paintClose = rule?.closeHour ?? day?.marketDay.closeHour ?? 0
   const slots = day?.slots ?? []
-  const completedThrough = day?.marketDay.isToday ? nowHour : date > currentDay ? 0 : Infinity
-  const isPaintedTrace = (slot: AgendaSlot) => !slot.held && slot.block.status === 'finished' && slot.block.endHour > completedThrough
-  const paintedTraces = slots.filter(isPaintedTrace)
-  const boardSlots = slots.filter(slot => !isPaintedTrace(slot))
+  // Paint sessions lists only what is still to paint: a painted or handed-over ornament lives on in the pickups beside it.
+  const boardSlots = slots.filter(slot => slot.held
+    || (slot.block.status !== 'finished' && !(slot.item?.handedOver ?? slot.order?.handedOver)))
   const slotLayout = layoutAgendaSlots(boardSlots)
   const { start: boardStart, end: boardEnd } = agendaBounds(boardSlots, paintOpen, paintClose)
   const hours = useMemo(() => {
@@ -375,9 +365,10 @@ export function AgendaPage() {
     if (!item) return null
     const { delivery } = item
     const handoffDate = marketDays.find(row => row.id === delivery.marketDayId)?.date ?? delivery.deliveryDate
+    // Placed by hand, a Post ornament may be painted on the day its parcel leaves and a pickup session may end at the pickup hour.
     if (!handoffDate || date > handoffDate ||
-      ((delivery.kind === 'vienna' || delivery.kind === 'post') && date === handoffDate) ||
-      (date === handoffDate && delivery.pickupHour != null && end > delivery.pickupHour)) {
+      (delivery.kind === 'vienna' && date === handoffDate) ||
+      (date === handoffDate && delivery.pickupHour != null && end > delivery.pickupHour + 0.001)) {
       return `This session must stay before ${handoffLabel(item, marketDays)}.`
     }
     return null
@@ -438,7 +429,7 @@ export function AgendaPage() {
   function openMoveDialog(slot: AgendaSlot) {
     if (gabyAway || placeItem || !canMove(slot)) return
     setMoveError('')
-    setMoveProposal({ slot, startHour: slot.block.startHour, endHour: slot.block.endHour })
+    setMoveProposal({ slot, date, startHour: slot.block.startHour, endHour: slot.block.endHour })
   }
 
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
@@ -493,7 +484,7 @@ export function AgendaPage() {
       setNewProposal({ start, end })
     } else {
       const slot = boardSlots.find(row => row.block.id === active.blockId)
-      if (slot) setMoveProposal({ slot, startHour: start, endHour: end })
+      if (slot) setMoveProposal({ slot, date, startHour: start, endHour: end })
     }
   }
 
@@ -552,38 +543,62 @@ export function AgendaPage() {
     navigate(`/staff/orders/${slot.order.id}`, { state: { from: `/staff/agenda?${backQuery}`, itemId: slot.item?.id } })
   }
 
+  function makeRoomRows(slot: AgendaSlot, moved: MakeRoomDialogMove[]): MakeRoomDialogMove[] {
+    const slotIndex = new Map(days.flatMap(d => d.slots).filter(s => s.item).map(s => [s.item!.id, s]))
+    return moved.map(move => {
+      const match = slotIndex.get(move.itemId) ?? (slot.item?.id === move.itemId ? slot : undefined)
+      return { ...move, photoUrl: match?.photoUrl ?? null, color: match?.item?.color ?? null }
+    })
+  }
+
+  // Make room never moves anything on the first tap: it shows where the session would go and waits for a confirmation.
   async function runMakeRoomForBlock(slot: AgendaSlot) {
-    if (moving || !slot.item) return
+    if (makeRoomLock.current || moving || !slot.item) return
+    makeRoomLock.current = true
     setMoving(true)
     setMoveError('')
     try {
-      const result = await api.agenda.makeRoomForBlock(slot.item.id)
-      const slotIndex = new Map(days.flatMap(d => d.slots).filter(s => s.item).map(s => [s.item!.id, s]))
-      const rows: MakeRoomDialogMove[] = result.moved.map(move => {
-        const match = slotIndex.get(move.itemId) ?? (slot.item?.id === move.itemId ? slot : undefined)
-        return {
-          ...move,
-          photoUrl: match?.photoUrl ?? null,
-          color: match?.item?.color ?? null,
-        }
-      })
+      const plan = await api.agenda.makeRoomForBlock(slot.item.id, true)
       setMoveProposal(null)
-      setMakeRoomResult(rows)
-      setRetry(value => value + 1)
+      setMakeRoomPlan({ slot, moved: makeRoomRows(slot, plan.moved), error: '' })
     } catch (err) {
       setMoveError(makeRoomBlockError(err))
     } finally {
+      makeRoomLock.current = false
+      setMoving(false)
+    }
+  }
+
+  async function confirmMakeRoom() {
+    const plan = makeRoomPlan
+    if (makeRoomLock.current || moving || !plan?.slot.item) return
+    makeRoomLock.current = true
+    setMoving(true)
+    try {
+      const result = await api.agenda.makeRoomForBlock(plan.slot.item.id)
+      const same = result.moved.length === plan.moved.length && result.moved.every((move, index) =>
+        move.to.date === plan.moved[index].to.date && move.to.startHour === plan.moved[index].to.startHour)
+      setMakeRoomPlan(null)
+      // Another device changed the schedule in between: say where the session really went.
+      if (!same) setMakeRoomResult(makeRoomRows(plan.slot, result.moved))
+      setRetry(value => value + 1)
+    } catch (err) {
+      setMakeRoomPlan({ ...plan, error: makeRoomBlockError(err) })
+    } finally {
+      makeRoomLock.current = false
       setMoving(false)
     }
   }
 
   async function confirmMove() {
     if (!moveProposal) return
-    if (moveProposal.startHour === moveProposal.slot.block.startHour) {
+    const otherDay = moveProposal.date !== day.marketDay.date
+    if (!otherDay && moveProposal.startHour === moveProposal.slot.block.startHour) {
       setMoveError('Choose a different start time.')
       return
     }
-    const problem = timeProblem(moveProposal.startHour, moveProposal.endHour, moveProposal.slot)
+    // Another day's hours and sessions are not on screen: the server checks them and its answer shows here.
+    const problem = otherDay ? null : timeProblem(moveProposal.startHour, moveProposal.endHour, moveProposal.slot)
     if (problem || !Number.isInteger(moveProposal.startHour * 4)) {
       setMoveError(problem ?? 'Choose times in 15-minute steps.')
       return
@@ -591,8 +606,10 @@ export function AgendaPage() {
     setMoving(true)
     setMoveError('')
     try {
-      await api.agenda.moveBlock(moveProposal.slot.block.id, day.marketDay.date, moveProposal.startHour)
-      setSelectedBlockId(moveProposal.slot.block.id)
+      await api.agenda.moveBlock(moveProposal.slot.block.id, moveProposal.date, moveProposal.startHour)
+      const movedId = moveProposal.slot.block.id
+      if (otherDay) setAgendaDate(moveProposal.date)
+      setSelectedBlockId(movedId)
       setMoveProposal(null)
       setRetry(value => value + 1)
     } catch (err) {
@@ -606,6 +623,11 @@ export function AgendaPage() {
   if (!day) return <p role="status">{date ? 'No days scheduled.' : 'Loading agenda…'}</p>
 
   const height = (boardEnd - boardStart) * HOUR_H
+  // Days a session may move to: from today up to its handoff day.
+  const moveItem = moveProposal?.slot.item
+  const moveHandoff = moveItem ? marketDays.find(row => row.id === moveItem.delivery.marketDayId)?.date ?? moveItem.delivery.deliveryDate : undefined
+  const moveDays = moveProposal ? days.map(row => row.marketDay.date).filter(option => option === moveProposal.date
+    || (option >= currentDay && (!moveHandoff || (moveItem?.delivery.kind === 'vienna' ? option < moveHandoff : option <= moveHandoff)))) : []
   const shownPreview = preview ?? (newProposal ? { ...newProposal, problem: null } : null)
   const proposalMinutes = newProposal ? Math.round((newProposal.end - newProposal.start) * 60) : 0
   const deliveries = (day.deliveries ?? []).filter(row => !isHandedOverAtSale(row))
@@ -679,7 +701,16 @@ export function AgendaPage() {
       )}
 
       {moveError && !moveProposal ? <p className={styles.moveError} role="alert">{moveError}</p> : null}
-      {makeRoomResult ? (
+      {makeRoomPlan ? (
+        <MakeRoomDialog
+          moved={makeRoomPlan.moved}
+          todayDate={currentDay}
+          busy={moving}
+          error={makeRoomPlan.error}
+          onConfirm={() => void confirmMakeRoom()}
+          onClose={() => setMakeRoomPlan(null)}
+        />
+      ) : makeRoomResult ? (
         <MakeRoomDialog
           moved={makeRoomResult}
           todayDate={currentDay}
@@ -698,6 +729,11 @@ export function AgendaPage() {
             </p>
             {moveProposal.slot.item && <small><StaffText>{handoffLabel(moveProposal.slot.item, marketDays)}</StaffText></small>}
           </div>
+          {moveDays.length > 1 && <Field label="Day" htmlFor="move-day">
+            <select id="move-day" value={moveProposal.date} onChange={event => { setMoveError(''); setMoveProposal({ ...moveProposal, date: event.target.value }) }}>
+              {moveDays.map(option => <option key={option} value={option}>{formatDateLabel(option)}</option>)}
+            </select>
+          </Field>}
           <Field label="New start time" htmlFor="move-start">
             <input
               id="move-start"
@@ -751,17 +787,6 @@ export function AgendaPage() {
           ) : null}
           {(!gabyAway || awayExpanded) ? (
             <>
-              {paintedTraces.length > 0 && <ul className={styles.traces} aria-label="Painted sessions">
-                {paintedTraces.map(slot => (
-                  <li key={slot.block.id}>
-                    <button type="button" className={styles.trace} onClick={() => openOrder(slot)} disabled={Boolean(placeItem)}
-                      aria-label={`${slot.order?.code ?? 'Session'} painted, recorded at ${formatHour(slot.block.startHour)}`}>
-                      <span aria-hidden="true">✓</span> {slot.order?.code ?? 'Session'} painted
-                      <span className={styles.traceTime}>{formatHour(slot.block.startHour)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>}
               <div className={styles.board}>
                 <div className={styles.hours}>
                   {hours.map((h) => (
@@ -818,7 +843,7 @@ export function AgendaPage() {
                     const title = !slot.held && slot.item?.kind === 'custom' && slot.item.size ? `${baseTitle} · ${sizeShort(slot.item.size)}` : baseTitle
                     const range = `${formatHour(slot.block.startHour)}–${formatHour(slot.block.endHour)}`
                     const handoffShort = !slot.held && slot.item ? compactHandoff(slot.item, marketDays) : null
-                    const status = (slot.item?.handedOver ?? slot.order?.handedOver) ? 'delivered' : slot.block.status
+                    const status = slot.block.status
                     const customer = slot.held ? null : slot.customer?.name
                     const height = (slot.block.endHour - slot.block.startHour) * HOUR_H
                     const density = height >= 4.75 * REM ? 'full' : height >= 3.5 * REM ? 'compact' : 'short'

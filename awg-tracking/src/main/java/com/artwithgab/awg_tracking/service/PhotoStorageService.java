@@ -147,8 +147,10 @@ public class PhotoStorageService {
             javax.imageio.ImageReader reader = readers.next();
             try {
                 reader.setInput(iis, true, true);
-                // The JDK decoders "recover" from truncated data with a warning: treat any warning as unreadable.
+                // The JDK decoders "recover" from truncated data with a warning: treat a warning as unreadable,
+                // except the one for padding before a marker. Many phone cameras write it and the picture is whole.
                 reader.addIIOReadWarningListener((source, warning) -> {
+                    if (warning != null && warning.contains("extraneous bytes before marker")) return;
                     throw new BadRequestException("A photo could not be read. Add it again.").code("PHOTO_INVALID").field("photos");
                 });
                 int w = reader.getWidth(0);

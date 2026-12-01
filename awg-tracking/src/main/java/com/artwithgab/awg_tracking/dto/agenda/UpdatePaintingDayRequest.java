@@ -17,7 +17,7 @@ public class UpdatePaintingDayRequest {
     private Double openHour;
     private Double closeHour;
     private UUID paintingMarketId;
-    /** With a painting market change: same-day pickups still to paint follow Gaby to the new stall. */
+    /** With a painting market change, on request only: same-day pickups still to paint move to the new stall. Without it they stay. */
     private Boolean movePickups;
     @JsonIgnore
     @Setter(AccessLevel.NONE)
