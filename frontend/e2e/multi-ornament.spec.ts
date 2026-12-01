@@ -31,6 +31,9 @@ for (const locale of ['de', 'en']) test(`only the second ornament has a back nam
   await expect(rows).toHaveCount(2)
   await expect(rows.nth(0)).toContainText(locale === 'de' ? 'Ohne Namen' : 'No name')
   await expect(rows.nth(1)).toContainText('Name: MAX')
+  // The shop overview prices each ornament (the QR form's overview does not).
+  await expect(rows.nth(0)).toContainText(/50[,.]00/)
+  await expect(rows.nth(1)).toContainText(/62[,.]99/)
   await expect(rows.nth(1)).toContainText(locale === 'de' ? 'In Bearbeitung' : 'Editing')
   await rows.nth(0).getByRole('button', { name: /bearbeiten|Edit/ }).click()
   await expect(no).toBeChecked()

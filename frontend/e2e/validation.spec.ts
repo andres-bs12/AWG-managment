@@ -85,9 +85,10 @@ for (const field of ['petName', 'backName']) test(`server ${field} rejection foc
 test('paid lettering is checked after uppercase expansion before leaving design', async ({ page }) => {
   await open(page, 'en'); await choose(page)
   await page.getByRole('radio', { name: /^Yes,/ }).check()
-  await page.locator('input[id^="back-"]').fill('ßßß')
+  // Six ß become twelve letters in upper case: over the default limit of 10.
+  await page.locator('input[id^="back-"]').fill('ßßßßßß')
   await pet(page)
   await next(page).click()
   await expect(page.locator('input[id^="back-"]')).toBeFocused()
-  await expect(page.locator('[id^="back-"][id$="-error"]')).toContainText('1–5')
+  await expect(page.locator('[id^="back-"][id$="-error"]')).toContainText('1–10')
 })

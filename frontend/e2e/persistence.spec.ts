@@ -14,7 +14,7 @@ test('reload restores text and asks for photos again', async ({ page }) => {
   await open(page); await choose(page); await pet(page); await next(page).click()
   await page.locator('#buy-name').fill('Alex Example'); await page.reload()
   await expect(page.locator('fieldset[id^="color-"]')).toBeVisible()
-  await expect(page.getByText(/Fotos können nach dem Neuladen/)).toBeVisible()
+  await expect(page.getByText('Bitte füge die Fotos noch einmal hinzu.')).toBeVisible()
   await page.locator('input[type=file]').setInputFiles(photo); await expect(page.locator('img[alt^="Foto 1"]')).toBeVisible(); await next(page).click()
   await expect(page.locator('#buy-name')).toHaveValue('Alex Example')
 })

@@ -3,22 +3,33 @@ import type { CustomerFormView, OrderItem } from '../src/domain/types'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { axe, photo } from './helpers'
 
-// Real seed token: seed.ts ord-wait / orn-wait. Every browser context starts isolated.
+// Real seed token: seed.ts ord-wait / orn-wait (big red shiny, name bought, no photo, pickup Sat 28 Nov 18:00).
+// Every browser context starts isolated.
 const token = 'frm-wait'
-const next = (page: Page) => page.locator('form button[type="submit"]')
+// One screen and one button: it sends straight away.
+const send = (page: Page) => page.locator('form button[type="submit"]')
+const sendName = { de: 'An die Werkstatt senden', en: 'Send to the workshop' } as const
+const saved = { de: 'Danke! Deine Angaben sind gespeichert.', en: 'Thank you! Your details are saved.' } as const
+const reloadNote = 'Bitte füge die Fotos noch einmal hinzu.'
 
 async function openForm(page: Page, locale: 'de' | 'en' = 'de', formToken = token) {
   await page.clock.setFixedTime(new Date('2026-11-05T12:00:00Z'))
   await page.addInitScript(lang => localStorage.setItem('awg-locale', lang), locale)
   await page.goto(`/form/${formToken}`)
+  await loaded(page)
+}
+/** The form is on screen: its title (the form heading) and the send button. */
+async function loaded(page: Page) {
   await expect(page.locator('#form-heading')).toBeVisible()
+  await expect(send(page)).toBeVisible()
 }
 async function fillForm(page: Page) {
-  await page.locator('input[id^="back-"]').fill('Luna')
   await page.locator('input[type="file"]').setInputFiles(photo)
+  await expect(page.getByRole('img', { name: /(?:Foto|Photo) 1 (?:von|of)/ })).toBeVisible()
+  await page.locator('input[id^="back-"]').fill('Luna')
   await expect(page.getByRole('img', { name: /(?:Foto|Photo) 1 (?:von|of) Luna/ })).toBeVisible()
-  await page.locator('#form-name').fill('Alex Example')
-  await page.locator('#form-email').fill('alex@example.com')
+  await page.locator('#form-name').fill('Test Customer')
+  await page.locator('#form-email').fill('test@example.com')
   await page.locator('#form-phone').fill('+43 660 1234567')
 }
 async function noOverflow(page: Page) {
@@ -45,11 +56,51 @@ async function tabTo(page: Page, target: Locator) {
   }
   throw new Error('Could not reach the form control by keyboard')
 }
+async function savedOnTrack(page: Page, locale: 'de' | 'en' = 'de', code = 'AWG0000') {
+  await expect(page).toHaveURL(new RegExp(`/track/${code}(\\?staff=1)?$`))
+  await expect(page.getByRole('status').filter({ hasText: saved[locale] })).toBeVisible()
+}
+/** Swap the mock form source for one that edits the view, then open another token without reloading the module. */
+async function openPatched(page: Page, formToken: string, patch: string) {
+  await page.evaluate(async ({ formToken, patch }) => {
+    const path = '/src/api/client.ts'; const { api } = await import(path)
+    // Keep the real source once, so a second patch replaces the first instead of stacking on it.
+    const store = window as unknown as { realGetForm?: typeof api.forms.getForm }
+    store.realGetForm ??= api.forms.getForm
+    const original = store.realGetForm!
+    // Leave the form first so the next one mounts fresh, even for the same link.
+    history.pushState({}, '', '/impressum')
+    dispatchEvent(new PopStateEvent('popstate'))
+    while (document.getElementById('form-heading')) await new Promise(resolve => setTimeout(resolve, 20))
+    const edit = new Function('view', patch) as (view: CustomerFormView) => CustomerFormView
+    api.forms.getForm = async (value: string) => edit(structuredClone(await original(value)))
+    history.pushState({}, '', `/form/${formToken}`)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, { formToken, patch })
+  await expect(page).toHaveURL(new RegExp(`/form/${formToken}$`))
+  await loaded(page)
+}
+const checklist = (page: Page) => page.locator('form li[data-done]')
+const photoTask = (page: Page) => checklist(page).filter({ has: page.locator('[id^="photos-block-"]') })
+const nameTask = (page: Page) => checklist(page).filter({ has: page.locator('input[id^="back-"]') })
+const contactTask = (page: Page) => page.locator('form [data-done]').filter({ has: page.locator('#form-name') })
+/** The closed line: the small ornament with its label ("Schon gewählt") and the facts below it. */
+const chosenLine = (page: Page, label = /^(Schon gewählt|Already chosen)$/) => page.locator('[data-form-chosen]').filter({ has: page.getByText(label) })
+const agreedBlock = (page: Page) => page.getByText('Schon vereinbart', { exact: true }).locator('..')
 
 for (const locale of ['de', 'en'] as const) {
-  test(`mock QR happy path, exact saved details and axe on every screen (${locale})`, async ({ page }) => {
+  test(`mock QR happy path on one screen, exact saved details and axe (${locale})`, async ({ page }) => {
     await openForm(page, locale)
     expect(await page.evaluate(() => localStorage.getItem('awg-form-token:AWG0000'))).toBeNull()
+    // Nothing takes the focus on load: the customer starts reading at the top.
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+    // The short visible title is the form's heading and names the browser tab.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveAttribute('id', 'form-heading')
+    await expect(page.locator('#form-heading')).toHaveText(locale === 'de' ? 'Deine Kugel' : 'Your ornament')
+    await expect(page).toHaveTitle(locale === 'de' ? 'Deine Kugel · ArtWithGab' : 'Your ornament · ArtWithGab')
+    await expect(page.locator('main header h1 + *')).toHaveText(locale === 'de'
+      ? 'Es fehlen nur noch ein Foto, der Name und deine Kontaktdaten.'
+      : 'Only a photo, the name and your contact details are missing.')
     await axe(page); await noOverflow(page)
     const before = await page.evaluate(async formToken => {
       const path = '/src/api/client.ts'; const { api } = await import(path)
@@ -58,20 +109,14 @@ for (const locale of ['de', 'en'] as const) {
     await fillForm(page)
     await page.getByText(locale === 'de' ? 'Notiz für Gaby (optional)' : 'Note for Gaby (optional)', { exact: true }).click()
     await page.locator('textarea').fill('Please keep the white patch.')
-    await next(page).click()
-    await expect(page.locator('#form-heading')).toHaveText(locale === 'de' ? 'Prüfen & absenden' : 'Review & send')
     await expect(page.locator('[data-preview="static"]')).toHaveCount(1)
     await expect(page.locator('[data-preview] image')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Stripe|bezahlen|pay/i })).toHaveCount(0)
+    await expect(send(page)).toHaveText(sendName[locale])
     await axe(page); await noOverflow(page)
-    await page.getByRole('button', { name: locale === 'de' ? 'Kugel Luna ändern' : 'Change ornament Luna', exact: true }).click()
-    await expect(page.locator('input[id^="back-"]')).toBeFocused()
-    await expect(page.locator('input[id^="back-"]')).toHaveValue('Luna')
-    await expect(page.locator('textarea')).toHaveValue('Please keep the white patch.')
-    await next(page).click(); await next(page).click()
-    // A successful send goes straight to Track, which confirms the save once.
-    await expect(page).toHaveURL(/\/track\/AWG0000$/)
-    await expect(page.getByRole('status').filter({ hasText: locale === 'de' ? 'Danke! Deine Angaben sind gespeichert.' : 'Thank you! Your details are saved.' })).toBeVisible()
+    // The single button sends straight away and Track confirms the save once.
+    await send(page).click()
+    await savedOnTrack(page, locale)
     // Let the Track card finish its entrance before checking contrast.
     await page.locator('section[aria-live]').evaluate(card => Promise.all(card.getAnimations().map(animation => animation.finished)))
     await axe(page); await noOverflow(page)
@@ -81,43 +126,221 @@ for (const locale of ['de', 'en'] as const) {
     }, token)
     expect(after.draft).toBeNull()
     expect(after.saved).toEqual({ token, savedAt: Date.parse('2026-11-05T12:00:00Z') })
-    expect(after.view.customer).toMatchObject({ name: 'Alex Example', email: 'alex@example.com', phone: '+43 660 1234567' })
+    expect(after.view.customer).toMatchObject({ name: 'Test Customer', email: 'test@example.com', phone: '+43 660 1234567' })
     expect(after.view.item).toMatchObject({ id: before.item.id, petName: 'Luna', backName: 'LUNA', withName: before.item.withName, note: 'Please keep the white patch.', formComplete: true })
     expect(after.view.item.photos).toHaveLength(1)
     expect([after.view.item.color, after.view.item.finish, after.view.total, after.view.paymentState, after.view.handoffs]).toEqual([before.item.color, before.item.finish, before.total, before.paymentState, before.handoffs])
   })
 
-  test(`validation summary links to associated errors and preserves input (${locale})`, async ({ page }) => {
+  test(`validation summary lists the photo first, links to associated errors and preserves input (${locale})`, async ({ page }) => {
     await openForm(page, locale)
     for (const id of ['form-name', 'form-email', 'form-phone']) await page.locator(`#${id}`).fill('')
-    await next(page).click()
-    await expect(page.locator('input[id^="back-"]')).toBeFocused()
-    await expect(page.getByRole('alert')).toContainText(locale === 'de' ? 'Bitte prüfe die markierten Felder.' : 'Please check the highlighted fields.')
-    await expect(page.getByRole('alert').getByRole('link')).toHaveCount(5)
+    await send(page).click()
+    // Photos come before the name on screen, so the photo problem is reported and focused first.
+    await expect(page.locator('button[id^="photos-"]')).toBeFocused()
+    await expect(page).toHaveURL(new RegExp(`/form/${token}$`))
+    const summary = page.getByRole('alert')
+    await expect(summary).toContainText(locale === 'de' ? 'Bitte prüfe die markierten Felder.' : 'Please check the highlighted fields.')
+    await expect(summary.getByRole('link')).toHaveCount(5)
+    await expect(summary.getByRole('link').first()).toHaveText(locale === 'de' ? 'Füge mindestens ein Foto hinzu.' : 'Add at least one photo.')
+    await expect(summary.getByRole('link').nth(1)).toHaveText(locale === 'de' ? 'Gib den Namen für die Rückseite ein.' : 'Enter the name for the back.')
+    await expect(page.locator('[id^="photos-"][id$="-error"]')).toBeVisible()
+    await expect(page.locator('[id^="back-"][id$="-error"]')).toBeVisible()
     await axe(page); await noOverflow(page)
-    await page.getByRole('alert').getByRole('link').filter({ hasText: /e-?mail/i }).click()
+    await summary.getByRole('link').filter({ hasText: /e-?mail/i }).click()
     await expect(page.locator('#form-email')).toBeFocused()
     await expect(page.locator('#form-email')).toHaveAttribute('aria-describedby', /form-email-error/)
     await page.locator('#form-email').fill('incorrect'); await page.locator('#form-email').blur()
     await expect(page.locator('#form-email-error')).toBeVisible()
     await expect(page.locator('#form-email')).toHaveValue('incorrect')
-    await fillForm(page); await next(page).click()
-    await expect(page.locator('#form-heading')).toHaveText(locale === 'de' ? 'Prüfen & absenden' : 'Review & send')
+    await fillForm(page); await send(page).click()
+    await savedOnTrack(page, locale)
+  })
+
+  test(`the add-photo button is inside the first screen of a 375x812 phone (${locale})`, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await openForm(page, locale)
+    const add = page.locator('button[id^="photos-"]')
+    await expect(add).toHaveAttribute('data-wide', 'true')
+    const geometry = await add.evaluate(node => ({ scroll: window.scrollY, top: node.getBoundingClientRect().top, height: innerHeight }))
+    expect(geometry.scroll).toBe(0)
+    expect(geometry.top).toBeGreaterThanOrEqual(0)
+    expect(geometry.top).toBeLessThan(geometry.height)
+    // No box and no checklist indent around the ornament: its controls and the contact fields get the width.
+    for (const control of [add, page.locator('input[id^="back-"]'), page.locator('#form-name'), page.locator('#form-email'), page.locator('#form-phone')]) {
+      expect((await control.boundingBox())!.width).toBeGreaterThanOrEqual(305)
+    }
+    await noOverflow(page)
   })
 }
 
+test('the closed "already chosen" line: label and facts on one line, nothing to choose', async ({ page }) => {
+  await openForm(page)
+  const line = chosenLine(page)
+  await expect(line).toHaveCount(1)
+  await expect(line).toBeVisible()
+  await expect(line.locator('[data-preview="static"]')).toHaveCount(1)
+  // Size first because this order has one, then colour, finish and the bought name, on one line.
+  await expect(line.getByText(/^Groß 10 cm · Rot · Glänzend · Mit Namen$/)).toHaveCount(1)
+  await expect(line.locator('input, select, textarea, button, [role="radio"], [role="radiogroup"]')).toHaveCount(0)
+  await expect(page.locator('input[value="red"], input[value="shiny"], input[type="radio"]')).toHaveCount(0)
+  // It is the only box on the page: the line has a border, the ornament section around it does not.
+  expect(await line.evaluate(node => parseFloat(getComputedStyle(node).borderTopWidth))).toBeGreaterThan(0)
+  expect(await page.locator('[data-form-ornament]').evaluate(node => ['Top', 'Right', 'Bottom', 'Left'].map(side => parseFloat(getComputedStyle(node).getPropertyValue(`border-${side.toLowerCase()}-width`))))).toEqual([0, 0, 0, 0])
+  // One ornament: one section straight on the page, with no heading of its own.
+  await expect(page.locator('[data-form-ornament]')).toHaveCount(1)
+  await expect(page.locator('form h2')).toHaveCount(0)
+  // An order without a size says only what it has.
+  await openPatched(page, 'frm-abs103', 'view.item = { ...view.item, size: undefined }; if (view.items) view.items = view.items.map(item => ({ ...item, size: undefined })); return view')
+  await expect(chosenLine(page).getByText(/^Rot · Glänzend · Mit Namen$/)).toHaveCount(1)
+  await expect(chosenLine(page)).not.toContainText(/10 cm|8 cm/)
+  await axe(page); await noOverflow(page)
+})
+
+test('"Already agreed" shows the pickup or Post line, never a price, discount, total or payment state', async ({ page }) => {
+  await openForm(page)
+  const agreed = agreedBlock(page)
+  await expect(agreed).toBeVisible()
+  await expect(agreed).toContainText('Rathausplatz')
+  await expect(agreed).toContainText(/Sa\.?,? 28\. Nov/)
+  await expect(agreed).toContainText('18:00')
+  // It sits after the contact block, near the end of the form.
+  expect(await agreed.evaluate(node => !!(document.getElementById('form-phone')!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
+  await expect(page.locator('form')).not.toContainText('€')
+  await expect(page.locator('form')).not.toContainText(/Gesamtbetrag|Rabatt|Zahlung|Bezahlt|Anzahlung/)
+  // A Post order with a stall discount shows the Post line with its estimated arrival, and still no money.
+  await openPatched(page, 'frm-abs103', "view.handoffs = [{ kind: 'post', arrivalFrom: '2026-12-09', arrivalTo: '2026-12-10' }]; view.discount = 10; return view")
+  await expect(agreedBlock(page)).toContainText('Versand per Post')
+  await expect(agreedBlock(page)).toContainText('Zustellung voraussichtlich')
+  await expect(agreedBlock(page)).toContainText(/9\./)
+  await expect(page.locator('form')).not.toContainText(/€|Rabatt|Gesamtbetrag|Zahlung/)
+  await axe(page); await noOverflow(page)
+})
+
+test('the checklist marks turn done as the photo, the name and the contact are filled in, and back when emptied', async ({ page }) => {
+  await openForm(page)
+  // Photos first, then the bought name; contact is its own block.
+  await expect(checklist(page)).toHaveCount(2)
+  await expect(checklist(page).first().locator('[id^="photos-block-"]')).toHaveCount(1)
+  await expect(photoTask(page)).toHaveAttribute('data-done', 'false')
+  await expect(nameTask(page)).toHaveAttribute('data-done', 'false')
+  await expect(contactTask(page)).toHaveAttribute('data-done', 'false')
+  // No indent and no pending mark: only a done task draws its green check, at the end of its label line.
+  const mark = (task: Locator) => task.evaluate(node => ({ indent: getComputedStyle(node).paddingInlineStart, before: getComputedStyle(node, '::before').content, check: getComputedStyle(node, '::after').opacity }))
+  for (const task of [photoTask(page), nameTask(page), contactTask(page)]) await expect.poll(() => mark(task)).toEqual({ indent: '0px', before: 'none', check: '0' })
+  await page.locator('input[type="file"]').setInputFiles(photo)
+  await expect(photoTask(page)).toHaveAttribute('data-done', 'true')
+  await expect.poll(() => mark(photoTask(page))).toEqual({ indent: '0px', before: 'none', check: '1' })
+  // The default letter limit is 10: a ten-letter name is complete.
+  const back = page.locator('input[id^="back-"]')
+  await expect(back).toHaveAttribute('maxlength', '10')
+  await expect(page.locator('form')).toContainText('Max. 10 Buchstaben')
+  await back.fill('Maximilian')
+  await expect(nameTask(page)).toHaveAttribute('data-done', 'true')
+  await back.fill('')
+  await expect(nameTask(page)).toHaveAttribute('data-done', 'false')
+  await back.fill('Luna')
+  await expect(nameTask(page)).toHaveAttribute('data-done', 'true')
+  // The seeded walk-in has email and phone but no name yet.
+  await page.locator('#form-name').fill('Test Customer')
+  await expect(contactTask(page)).toHaveAttribute('data-done', 'true')
+  await page.locator('#form-email').fill('')
+  await expect(contactTask(page)).toHaveAttribute('data-done', 'false')
+  await page.locator('#form-email').fill('not-an-email')
+  await expect(contactTask(page)).toHaveAttribute('data-done', 'false')
+  await page.locator('#form-email').fill('test@example.com')
+  await expect(contactTask(page)).toHaveAttribute('data-done', 'true')
+  await page.getByRole('button', { name: /^Foto .+ entfernen$/ }).click()
+  await expect(photoTask(page)).toHaveAttribute('data-done', 'false')
+  await axe(page)
+})
+
+test('the first add-photo button says so in words and becomes the plus tile after the first photo', async ({ page }) => {
+  await openForm(page)
+  const add = page.locator('button[id^="photos-"]')
+  await expect(add).toHaveAccessibleName('Foto hinzufügen, 0 von 6')
+  await expect(add).toHaveAttribute('data-wide', 'true')
+  await expect(add).toContainText('Foto hinzufügen')
+  // It spans the row instead of sitting as a lone 76 px tile (on wide screens up to the width of four tiles).
+  const wide = await add.evaluate(node => ({ width: node.getBoundingClientRect().width, row: node.parentElement!.getBoundingClientRect().width, max: parseFloat(getComputedStyle(node).maxWidth) }))
+  expect(wide.max).toBeGreaterThanOrEqual(4 * 76)
+  expect(wide.width).toBeGreaterThanOrEqual(Math.min(wide.row, wide.max) - 1)
+  await page.locator('input[type="file"]').setInputFiles(photo)
+  await expect(page.getByRole('img', { name: /^Foto 1 von/ })).toBeVisible()
+  await expect(add).toHaveAccessibleName('Foto hinzufügen, 1 von 6')
+  await expect(add).not.toHaveAttribute('data-wide', /.*/)
+  await expect(add).toHaveText('+')
+  const tile = await add.boundingBox()
+  expect(Math.round(tile!.width)).toBe(76)
+  await axe(page); await noOverflow(page)
+})
+
+for (const locale of ['de', 'en'] as const) test(`the lead names what is missing, and says the details are saved once the form was sent (${locale})`, async ({ page }) => {
+  await openForm(page, locale)
+  const lead = page.locator('main header h1 + *')
+  await expect(lead).toHaveText(locale === 'de'
+    ? 'Es fehlen nur noch ein Foto, der Name und deine Kontaktdaten.'
+    : 'Only a photo, the name and your contact details are missing.')
+  await fillForm(page)
+  await send(page).click()
+  await savedOnTrack(page, locale)
+  // Opening the same link again: the details are saved and can still be changed before painting starts.
+  await page.goto(`/form/${token}`)
+  await loaded(page)
+  await expect(lead).toHaveText(locale === 'de'
+    ? 'Gespeichert. Du kannst alles ändern, bis ich mit dem Malen beginne.'
+    : 'Saved. You can change it until I start painting.')
+  await expect(page.locator('input[id^="back-"]')).toHaveValue('LUNA')
+  await expect(photoTask(page)).toHaveAttribute('data-done', 'true')
+  await expect(page.locator('main')).not.toContainText(locale === 'de' ? 'Es fehlen nur noch' : 'are missing')
+})
+
+test('the lead names exactly what is still missing: one or several ornaments, with or without a name', async ({ page }) => {
+  await openForm(page)
+  const lead = page.locator('main header h1 + *')
+  const cases: [string, string][] = [
+    ['view.item = { ...view.item, withName: false }; view.items = [view.item]; view.alreadySubmitted = false; return view', 'Es fehlen nur noch ein Foto und deine Kontaktdaten.'],
+    ['view.items = [view.item]; view.alreadySubmitted = false; return view', 'Es fehlen nur noch ein Foto, der Name und deine Kontaktdaten.'],
+    ["view.item = { ...view.item, withName: false }; view.items = [view.item, { ...view.item, id: 'orn-second' }]; view.alreadySubmitted = false; return view", 'Es fehlen nur noch die Fotos und deine Kontaktdaten.'],
+    ["view.items = [view.item, { ...view.item, id: 'orn-second', withName: false }]; view.alreadySubmitted = false; return view", 'Es fehlen nur noch die Fotos, die Namen und deine Kontaktdaten.'],
+    ['view.alreadySubmitted = true; return view', 'Gespeichert. Du kannst alles ändern, bis ich mit dem Malen beginne.'],
+  ]
+  for (const [patch, text] of cases) {
+    await openPatched(page, 'frm-abs103', patch)
+    await expect(lead).toHaveText(text)
+  }
+})
+
+test('one screen, one button: no stepper, no Weiter or Zurück, and a valid form sends', async ({ page }) => {
+  await openForm(page)
+  await expect(page.locator('form button[type="submit"], form input[type="submit"]')).toHaveCount(1)
+  await expect(send(page)).toHaveText('An die Werkstatt senden')
+  await expect(page.getByRole('navigation', { name: /Schritt|Step/ })).toHaveCount(0)
+  await expect(page.locator('form nav, form ol')).toHaveCount(0)
+  await expect(page.locator('form').getByRole('button', { name: /^(Weiter|Continue|Zurück|Back|Ändern|Change)$/ })).toHaveCount(0)
+  await expect(page.getByText(/^(Prüfen & absenden|Review & send)$/)).toHaveCount(0)
+  await expect(page.getByText(/Schritt \d von \d/)).toHaveCount(0)
+  await fillForm(page)
+  await send(page).click()
+  await savedOnTrack(page)
+})
+
 test('reload restores text, omits local bytes, and requests photos again', async ({ page }) => {
   await openForm(page); await fillForm(page)
-  await next(page).click(); await page.reload()
-  await expect(page.locator('#form-heading')).toHaveText(/^Deine Kugeln?$/)
+  await page.reload()
+  await loaded(page)
   await expect(page.locator('input[id^="back-"]')).toHaveValue('Luna')
-  await expect(page.locator('#form-email')).toHaveValue('alex@example.com')
-  await expect(page.getByRole('status').filter({ hasText: /Fotos können nach dem Neuladen/ })).toBeVisible()
+  await expect(page.locator('#form-email')).toHaveValue('test@example.com')
+  await expect(page.locator('#form-name')).toHaveValue('Test Customer')
+  await expect(page.getByRole('status').filter({ hasText: reloadNote })).toBeVisible()
+  await expect(photoTask(page)).toHaveAttribute('data-done', 'false')
+  await expect(nameTask(page)).toHaveAttribute('data-done', 'true')
   expect(await page.evaluate(formToken => sessionStorage.getItem(`awg-form-draft:${formToken}`)?.includes('data:image'), token)).toBe(false)
-  await next(page).click(); await expect(page.locator('button[id^="photos-"]')).toBeFocused()
+  await send(page).click(); await expect(page.locator('button[id^="photos-"]')).toBeFocused()
   await axe(page); await noOverflow(page)
   await page.locator('input[type=file]').setInputFiles(photo)
-  await expect(page.getByRole('status').filter({ hasText: /Fotos können nach dem Neuladen/ })).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: reloadNote })).toHaveCount(0)
+  await expect(photoTask(page)).toHaveAttribute('data-done', 'true')
 })
 
 for (const transport of ['http', 'mock'] as const) {
@@ -137,7 +360,7 @@ for (const transport of ['http', 'mock'] as const) {
       await page.route(new RegExp(`/api/track/${view.orderCode}$`), route => {
         const supplied = route.request().headers()['x-form-token']
         headers.push(supplied)
-        return route.fulfill({ json: { code: view.orderCode, customerName: supplied === view.token ? 'Alex' : '', items: [], delivery: { kind: 'vienna', address: supplied === view.token ? view.address : null } } })
+        return route.fulfill({ json: { code: view.orderCode, customerName: supplied === view.token ? 'Test' : '', items: [], delivery: { kind: 'vienna', address: supplied === view.token ? view.address : null } } })
       })
       await page.evaluate(async () => {
         const clientPath = '/src/api/client.ts', httpPath = '/src/api/http/services.ts'
@@ -155,7 +378,7 @@ for (const transport of ['http', 'mock'] as const) {
     expect(initial.stored).toBeNull()
     expect(initial.track.customerName).toBe('')
     expect(initial.track.delivery.address ?? null).toBeNull()
-    const payload = { customerName: 'Alex Example', email: 'alex@example.com', phone: '+43 660 1234567', address: view.address!, items: (view.items ?? [view.item]).map(item => ({ orderItemId: item.id, petName: 'Luna', backName: 'Luna', note: '', photos: item.photos })) }
+    const payload = { customerName: 'Test Customer', email: 'test@example.com', phone: '+43 660 1234567', address: view.address!, items: (view.items ?? [view.item]).map(item => ({ orderItemId: item.id, petName: 'Luna', backName: 'Luna', note: '', photos: item.photos })) }
     const submit = (rememberToken: boolean, invalid = false) => page.evaluate(async ({ token, payload, rememberToken }) => {
       const path = '/src/api/client.ts'; const { api } = await import(path)
       try { await api.forms.submitForm(token, payload, { rememberToken }); return true } catch { return false }
@@ -166,10 +389,11 @@ for (const transport of ['http', 'mock'] as const) {
     expect(await submit(false)).toBe(true)
     expect((await inspect()).stored).toBeNull()
     expect(await submit(true)).toBe(true)
-    const saved = await inspect()
-    expect(JSON.parse(saved.stored!)).toEqual({ token: view.token, savedAt: Date.parse('2026-11-05T12:00:00Z') })
-    expect(saved.track.customerName).toBe('Alex')
-    expect(saved.track.delivery.address).toEqual(view.address)
+    const stored = await inspect()
+    expect(JSON.parse(stored.stored!)).toEqual({ token: view.token, savedAt: Date.parse('2026-11-05T12:00:00Z') })
+    // Track greets the customer by first name.
+    expect(stored.track.customerName).toBe('Test')
+    expect(stored.track.delivery.address).toEqual(view.address)
     await page.clock.setFixedTime(new Date('2026-12-20T12:00:00Z'))
     const expired = await inspect()
     expect(expired.track.delivery.address ?? null).toBeNull()
@@ -182,12 +406,13 @@ for (const transport of ['http', 'mock'] as const) {
 test('staff-marked form stays non-persistent through reload and submission on the shared iPad', async ({ page }) => {
   await openForm(page, 'en', 'frm-abs103?staff=1')
   await page.reload()
-  await expect(page.locator('#form-heading')).toBeVisible()
+  await loaded(page)
   expect(await page.evaluate(() => localStorage.getItem('awg-form-token:AWG0103'))).toBeNull()
-  await next(page).click(); await axe(page)
-  await next(page).click()
+  await axe(page)
+  // This seeded order already has its details: one press sends it.
+  await send(page).click()
   await expect(page).toHaveURL(/\/track\/AWG0103\?staff=1$/)
-  await expect(page.getByRole('status').filter({ hasText: 'Thank you! Your details are saved.' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: saved.en })).toBeVisible()
   expect(await page.evaluate(() => ({ stored: localStorage.getItem('awg-form-token:AWG0103'), draft: sessionStorage.getItem('awg-form-draft:frm-abs103') }))).toEqual({ stored: null, draft: null })
   await page.locator('section[aria-live]').evaluate(card => Promise.all(card.getAnimations().map(animation => animation.finished)))
   await expect(page.getByRole('button', { name: 'Change delivery address', exact: true })).toHaveCount(0)
@@ -204,6 +429,8 @@ test('expired mock link follows the real 30-day policy, invalid and locked state
   await page.clock.setFixedTime(new Date('2026-12-06T12:00:00Z'))
   await page.reload()
   await expect(page.getByRole('heading', { level: 1, name: 'Dieser Link ist abgelaufen' })).toBeVisible()
+  // A terminal state focuses its title, unlike the form itself.
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
   await expect(page.locator('form')).toHaveCount(0)
   await axe(page); await noOverflow(page)
   await page.goto('/form/not-a-valid-token')
@@ -220,8 +447,12 @@ test('Austrian address uses the common grid, validates postcode and editable cit
   await openForm(page, 'de', 'frm-abs103')
   await expect(page.locator('#form-line1')).toHaveAttribute('autocomplete', 'address-line1')
   await expect(page.locator('#form-city')).toHaveValue('Vienna')
-  await page.locator('#form-postal').fill('0123'); await page.locator('#form-city').fill(''); await next(page).click()
+  await expect(contactTask(page)).toHaveAttribute('data-done', 'true')
+  await page.locator('#form-postal').fill('0123'); await page.locator('#form-city').fill('')
+  await expect(contactTask(page)).toHaveAttribute('data-done', 'false')
+  await send(page).click()
   await expect(page.locator('#form-postal')).toBeFocused()
+  await expect(page).toHaveURL(/\/form\/frm-abs103$/)
   await expect(page.getByRole('alert').getByRole('link', { name: /Postleitzahl/ })).toBeVisible()
   await expect(page.getByRole('alert').getByRole('link', { name: /Ort/ })).toBeVisible()
   await expect(page.locator('#form-postal')).toHaveAttribute('aria-describedby', /form-postal-error/)
@@ -229,29 +460,38 @@ test('Austrian address uses the common grid, validates postcode and editable cit
   await page.locator('#form-city').fill('Salzburg')
   const firstPhoto = await page.locator('img').first().getAttribute('src')
   await page.reload()
-  await expect(page.locator('#form-heading')).toBeVisible()
+  await loaded(page)
   await expect(page.locator('img').first()).toHaveAttribute('src', firstPhoto!)
   await expect(page.locator('#form-postal')).toHaveValue('5020')
   await expect(page.locator('#form-city')).toHaveValue('Salzburg')
-  await next(page).click(); await axe(page); await noOverflow(page)
+  await expect(contactTask(page)).toHaveAttribute('data-done', 'true')
+  await axe(page); await noOverflow(page)
+  await send(page).click()
+  await savedOnTrack(page, 'de', 'AWG0103')
+  const stored = await page.evaluate(async () => {
+    const path = '/src/api/client.ts'; const { api } = await import(path)
+    return api.forms.getForm('frm-abs103')
+  })
+  expect(stored.address).toMatchObject({ postalCode: '5020', city: 'Salzburg' })
+  expect(stored.item.photos[0].dataUrl).toBe(firstPhoto)
 })
 
 test('completes the QR form by keyboard with visible, unobscured focus', async ({ page }) => {
   test.slow()
   await openForm(page)
-  await tabTo(page, page.locator('input[id^="back-"]')); await page.keyboard.type('Luna')
+  // Photo first, then the name, as on screen.
   const add = page.getByRole('button', { name: 'Foto hinzufügen, 0 von 6', exact: true })
   await tabTo(page, add)
   const chooser = page.waitForEvent('filechooser'); await page.keyboard.press('Enter'); await (await chooser).setFiles(photo)
+  await expect(page.getByRole('img', { name: /^Foto 1 von/ })).toBeVisible()
+  await tabTo(page, page.locator('input[id^="back-"]')); await page.keyboard.type('Luna')
   await expect(page.getByRole('img', { name: 'Foto 1 von Luna' })).toBeVisible()
-  for (const [id, value] of [['form-name', 'Alex Example'], ['form-email', 'alex@example.com'], ['form-phone', '+43 660 1234567']]) {
+  for (const [id, value] of [['form-name', 'Test Customer'], ['form-email', 'test@example.com'], ['form-phone', '+43 660 1234567']]) {
     const input = page.locator(`#${id}`); await tabTo(page, input); await page.keyboard.press('ControlOrMeta+A'); await page.keyboard.type(value)
   }
-  await tabTo(page, next(page)); await page.keyboard.press('Enter')
-  await expect(page.locator('#form-heading')).toHaveText('Prüfen & absenden')
   await axe(page); await noOverflow(page)
-  await tabTo(page, next(page)); await page.keyboard.press('Space')
-  await expect(page.getByRole('status').filter({ hasText: 'Danke! Deine Angaben sind gespeichert.' })).toBeVisible()
+  await tabTo(page, send(page)); await page.keyboard.press('Enter')
+  await savedOnTrack(page)
   // After a QR save Track shows the order without the sleigh wipe; let the card's fade-in finish
   // so axe measures the final colours rather than a half-transparent card.
   await page.locator('main section').first().evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)))
@@ -268,6 +508,7 @@ test('upload failures retain successful files and the six-photo limit', async ({
   await expect(page.locator('button[id^="photos-"]')).toHaveAttribute('aria-describedby', /file-error/)
   const retainedPhoto = await page.locator('img[alt="Foto 1 von Luna"]').getAttribute('src')
   await expect(page.locator('button[id^="photos-"]')).toBeFocused()
+  await expect(photoTask(page)).toHaveAttribute('data-done', 'true')
   await upload.setInputFiles(Array.from({ length: 6 }, () => photo))
   await expect(page.locator('img[alt*="von Luna"]')).toHaveCount(6)
   await expect(page.locator('img[alt="Foto 1 von Luna"]')).toHaveAttribute('src', retainedPhoto!)
@@ -278,6 +519,8 @@ test('upload failures retain successful files and the six-photo limit', async ({
   await page.getByRole('button', { name: /^Foto .+ entfernen$/ }).last().click()
   await expect(page.locator('img[alt*="von Luna"]')).toHaveCount(5)
   await expect(page.locator('button[id^="photos-"]')).toBeFocused()
+  // With photos already there it is the plain plus tile, not the wide labelled button.
+  await expect(page.locator('button[id^="photos-"]')).not.toHaveAttribute('data-wide', /.*/)
   await upload.setInputFiles(photo)
   await expect(page.locator('img[alt*="von Luna"]')).toHaveCount(6)
   await expect(page.locator('button[id^="photos-"]')).toHaveCount(0)
@@ -295,82 +538,120 @@ test('two ornaments keep fixed variants, independent details and the bought name
     // Bases are counted per size and medium starts at 0: stock the medium green matte first.
     const medium = (await api.inventory.list()).find((row: { id: string }) => row.id === 'custom-green-matte-medium')!
     await api.inventory.update(medium.id, 2, medium.quantity)
-    const result = await api.shop.checkout({ customerName: 'Alex Example', email: 'alex@example.com', phone: '+43 660 1234567', deliveryKind: 'post', address: { line1: 'Street 1', postalCode: '1010', city: 'Wien' }, expectedArrivalTo: quote.arrivalTo, acceptTerms: true,
+    const result = await api.shop.checkout({ customerName: 'Test Customer', email: 'test@example.com', phone: '+43 660 1234567', deliveryKind: 'post', address: { line1: 'Street 1', postalCode: '1010', city: 'Wien' }, expectedArrivalTo: quote.arrivalTo, acceptTerms: true,
       items: [{ ...choices[0], size: 'big', color: 'red', finish: 'shiny', petName: 'Luna', backName: 'Luna', photos: reference }, { ...choices[1], size: 'medium', color: 'green', finish: 'matte', petName: 'Otto', photos: reference }],
     })
     return { token: result.formToken, view: await api.forms.getForm(result.formToken) }
   })
   await page.goto(`/form/${prepared.token}`)
-  await expect(page.locator('#form-heading')).toBeVisible()
-  await expect(page.locator('[data-preview="live"]')).toHaveCount(2)
+  await loaded(page)
+  await expect(page.locator('#form-heading')).toHaveText('Deine Kugeln')
+  // A web order arrives with its photos and contact: the lead says the details are saved.
+  await expect(page.locator('main header h1 + *')).toHaveText('Gespeichert. Du kannst alles ändern, bis ich mit dem Malen beginne.')
+  // Nothing about the look is editable: each card shows its closed line.
+  await expect(page.locator('[data-preview="live"]')).toHaveCount(0)
+  await expect(chosenLine(page)).toHaveCount(2)
+  await expect(chosenLine(page).nth(0).getByText(/^Groß 10 cm · Rot · Glänzend · Mit Namen$/)).toHaveCount(1)
+  await expect(chosenLine(page).nth(1).getByText(/^Mittel 8 cm · Grün · Matt$/)).toHaveCount(1)
   await expect(page.locator('input[id^="back-"]')).toHaveCount(1)
   await expect(page.locator('input[type="checkbox"]')).toHaveCount(0)
   await expect(page.locator('input[value="red"], input[value="green"], input[value="shiny"], input[value="matte"]')).toHaveCount(0)
+  // Photo and name for the first, photo only for the second.
+  await expect(checklist(page)).toHaveCount(3)
+  // Each ornament is a section with its heading; the second is set apart by a top divider, not a box.
+  const sections = page.locator('[data-form-ornament]')
+  await expect(sections).toHaveCount(2)
+  for (const index of [0, 1]) await expect(sections.nth(index).locator('h2[id^="form-editor-"]')).toHaveCount(1)
+  expect(await sections.evaluateAll(nodes => nodes.map(node => parseFloat(getComputedStyle(node).borderTopWidth) > 0))).toEqual([false, true])
   const overview = page.getByRole('list', { name: 'In deiner Bestellung' })
   await expect(overview.locator(':scope > li[data-ornament]')).toHaveCount(2)
   await expect(overview.locator('[aria-current], [data-selected="true"]')).toHaveCount(0)
   await expect(overview.locator(':scope > li').nth(1)).toContainText('Ohne Namen')
+  // The overview strip shows no price per ornament, and nothing else in the form shows money.
+  await expect(overview).not.toContainText('€')
+  await expect(page.locator('form')).not.toContainText(/€|Gesamtbetrag|Rabatt|Zahlung/)
   await overview.getByRole('button', { name: 'Kugel 2 – Otto bearbeiten', exact: true }).click()
   await expect(page.locator('[id^="form-editor-"]').nth(1)).toBeFocused()
+  await expect(page.locator('[id^="form-editor-"]').nth(1)).toHaveText('Kugel 2 von 2 – Otto')
   const first = prepared.view.items![0], second = prepared.view.items![1]
   await page.locator(`#back-${first.id}`).fill('milo')
   await expect(page.locator(`#back-${first.id}`)).toHaveValue('milo')
-  await expect(page.locator('[data-preview="live"]').first().locator('text')).toHaveText('Milo')
+  await expect(page.locator('[id^="form-editor-"]').nth(0)).toHaveText('Kugel 1 von 2 – Milo')
   await axe(page); await noOverflow(page)
-  await next(page).click()
-  await expect(page.locator('[data-preview="static"]')).toHaveCount(2)
-  await page.getByRole('button', { name: 'Kugel Otto ändern', exact: true }).click()
+  // A missing photo on the second ornament is reported for that ornament and takes the focus.
+  const secondPhotos = checklist(page).filter({ has: page.locator(`[id="photos-block-${second.id}"]`) })
+  await secondPhotos.getByRole('button', { name: /^Foto .+ entfernen$/ }).click()
+  await expect(secondPhotos).toHaveAttribute('data-done', 'false')
+  await send(page).click()
   await expect(page.locator(`[id="photos-${second.id}"]`)).toBeFocused()
-  await next(page).click(); await next(page).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Danke! Deine Angaben sind gespeichert.' })).toBeVisible()
-  const saved = await page.evaluate(async formToken => {
+  await expect(page.getByRole('alert').getByRole('link')).toHaveText([/^Füge mindestens ein Foto hinzu\. · Kugel 2$/])
+  await secondPhotos.locator('input[type="file"]').setInputFiles(photo)
+  await expect(secondPhotos).toHaveAttribute('data-done', 'true')
+  await send(page).click()
+  await savedOnTrack(page, 'de', prepared.view.orderCode)
+  const stored = await page.evaluate(async formToken => {
     const path = '/src/api/client.ts'; const { api } = await import(path)
     return api.forms.getForm(formToken)
   }, prepared.token)
-  expect(saved.items?.map((item: OrderItem) => [item.petName, item.backName, item.color, item.finish, item.withName])).toEqual([['Milo', 'MILO', 'red', 'shiny', true], ['Otto', '', 'green', 'matte', false]])
-  expect(saved.total).toBe(prepared.view.total)
+  expect(stored.items?.map((item: OrderItem) => [item.petName, item.backName, item.color, item.finish, item.withName])).toEqual([['Milo', 'MILO', 'red', 'shiny', true], ['Otto', '', 'green', 'matte', false]])
+  expect(stored.total).toBe(prepared.view.total)
+})
+
+test('a ready-made piece in the order shows its closed line and no fields', async ({ page }) => {
+  await openForm(page)
+  await openPatched(page, 'frm-abs103', "view.items = [view.item, { ...view.item, id: 'orn-ready', kind: 'finished', withName: false, backName: '', petName: '', photos: [] }]; return view")
+  const ready = chosenLine(page, /^Fertige Kugel$/)
+  await expect(ready).toHaveCount(1)
+  await expect(ready.locator('[data-preview="static"]')).toHaveCount(1)
+  await expect(ready.locator('input, select, textarea, button')).toHaveCount(0)
+  await expect(chosenLine(page, /^Schon gewählt$/)).toHaveCount(1)
+  // Only the personalised ornament asks for photos.
+  await expect(page.locator('[id^="photos-block-"]')).toHaveCount(1)
+  await axe(page); await noOverflow(page)
 })
 
 test('server field rejection returns to the exact control; expiry during submit shows the expired state', async ({ page }) => {
-  await openForm(page); await fillForm(page); await next(page).click()
+  await openForm(page); await fillForm(page)
   await page.route('**/api/forms/*', route => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'VALIDATION', field: 'items[0].note', message: 'Please check the note.' }) }))
   await page.evaluate(async () => {
     const clientPath = '/src/api/client.ts', httpPath = '/src/api/http/services.ts'
     const { api } = await import(clientPath); const { httpApi } = await import(httpPath)
     api.forms.submitForm = httpApi.forms.submitForm
   })
-  await next(page).click()
+  await send(page).click()
   await expect(page.locator('textarea')).toBeFocused()
   await expect(page.locator('textarea')).toHaveAttribute('aria-describedby', /note-.*-error/)
   await expect(page.locator('textarea')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/form/${token}$`))
   await axe(page)
   await page.locator('textarea').fill('Keep the white patch.')
-  await next(page).click()
   await page.unroute('**/api/forms/*')
   await page.route('**/api/forms/*', route => route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'FORM_EXPIRED', message: 'Form expired.' }) }))
-  await next(page).click()
+  await send(page).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Dieser Link ist abgelaufen' })).toBeVisible()
   await expect(page.locator('form')).toHaveCount(0)
   await axe(page); await noOverflow(page)
 })
 
 test('a send that fails says so in view: the message takes the focus and the answers stay', async ({ page }) => {
-  await openForm(page); await fillForm(page); await next(page).click()
-  await expect(page.locator('#form-heading')).toHaveText('Prüfen & absenden')
+  await openForm(page); await fillForm(page)
   await page.route('**/api/forms/*', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Unexpected error' }) }))
   await page.evaluate(async () => {
     const clientPath = '/src/api/client.ts', httpPath = '/src/api/http/services.ts'
     const { api } = await import(clientPath); const { httpApi } = await import(httpPath)
     api.forms.submitForm = httpApi.forms.submitForm
   })
-  await next(page).click()
+  await send(page).click()
   const problem = page.locator('#form-issue')
   await expect(problem).toHaveText('Deine Angaben konnten nicht gespeichert werden. Bitte versuche es erneut.')
   await expect(problem).toBeFocused()
   await expect(problem).toBeInViewport({ ratio: 1 })
-  // Still on the review with everything the customer entered, ready to send again.
-  await expect(page.locator('#form-heading')).toHaveText('Prüfen & absenden')
-  await expect(next(page)).toBeEnabled()
+  // Still on the form with everything the customer entered, ready to send again.
+  await expect(page).toHaveURL(new RegExp(`/form/${token}$`))
+  await expect(page.locator('input[id^="back-"]')).toHaveValue('Luna')
+  await expect(page.locator('#form-email')).toHaveValue('test@example.com')
+  await expect(page.getByRole('img', { name: 'Foto 1 von Luna' })).toBeAttached()
+  await expect(send(page)).toBeEnabled()
   await axe(page); await noOverflow(page)
 })
 
@@ -391,30 +672,6 @@ test('a camera-sized photo is sent as a small plain JPEG', async ({ page }) => {
     return { name: photo.name, type: photo.dataUrl.slice(0, 23), width: image.naturalWidth, height: image.naturalHeight }
   })
   expect(sent).toEqual({ name: 'IMG_0042.jpg', type: 'data:image/jpeg;base64,', width: 2400, height: 1800 })
-})
-
-test('review cards are compact: one Ändern per card, colour and finish on one line', async ({ page }) => {
-  await openForm(page); await fillForm(page)
-  await next(page).click()
-  await expect(page.locator('#form-heading')).toHaveText('Prüfen & absenden')
-  // Each review card has at most one button: its single Ändern next to the title.
-  for (const card of await page.locator('section[class*="card"]').all()) expect(await card.getByRole('button').count()).toBeLessThanOrEqual(1)
-  await expect(page.getByRole('button', { name: /ändern/ })).toHaveCount(2)
-  // Same compact product line as /buy: size, colour and finish on one unlabelled line ("Groß 10 cm · Rot · Glänzend"), never two rows.
-  await expect(page.getByText(/^(Groß 10 cm|Mittel 8 cm) · (Rot|Grün|Beige) · (Glänzend|Matt)$/)).toHaveCount(1)
-  await expect(page.getByText('Farbe & Oberfläche', { exact: true })).toHaveCount(0)
-  await expect(page.locator('dt').filter({ hasText: /^(Farbe|Oberfläche)$/ })).toHaveCount(0)
-  await expect(page.getByText(/Fotos deines Tiers/)).toHaveCount(0)
-  await axe(page); await noOverflow(page)
-})
-
-test('the stepper names each section once and the step count is only for screen readers', async ({ page }) => {
-  await openForm(page)
-  const nav = page.getByRole('navigation', { name: 'Schritt 1 von 2' })
-  await expect(nav).toBeVisible()
-  await expect(nav.getByText(/^Deine Kugeln?$/)).toBeVisible()
-  await expect(nav.getByText('Prüfen & absenden', { exact: true })).toBeVisible()
-  await expect(page.getByText(/Schritt 1 von 2/)).toHaveCount(0)
 })
 
 test('photo remove control is a small corner glyph with a full-size touch target', async ({ page }) => {
@@ -439,6 +696,7 @@ test('photo remove control is a small corner glyph with a full-size touch target
 test('works at 200% text size without horizontal scroll or overlapping controls', async ({ page }) => {
   await openForm(page)
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+  await noOverflow(page)
   await fillForm(page)
   await noOverflow(page)
   const overlaps = await page.evaluate(() => {
@@ -451,7 +709,9 @@ test('works at 200% text size without horizontal scroll or overlapping controls'
     return count
   })
   expect(overlaps).toBe(0)
-  await next(page).click()
-  await expect(page.locator('#form-heading')).toHaveText('Prüfen & absenden')
-  await noOverflow(page)
+  await send(page).click()
+  await savedOnTrack(page)
+  // The page never scrolls sideways. (Track's own 200% layout is not this form's concern: its shell clips
+  // decorative scenery, and at 360 px a receipt price was seen 7 px past the shell; reported separately.)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
