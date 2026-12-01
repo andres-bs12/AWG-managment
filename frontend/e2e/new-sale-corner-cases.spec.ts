@@ -191,7 +191,7 @@ async function setupCalendarWorld(page: Page, initialIso = '2026-11-28T13:00:00Z
   return { sales, capacityCalls, handedOverCalls }
 }
 
-test('Rule 1: calendar hold Sunday 15:00 skips Today, offers Sunday >= 16:15 at either stall or later days', async ({ page }) => {
+test('Rule 1: calendar hold Sunday 15:00 skips Today, offers Sunday from 16:00 at either stall or later days', async ({ page }) => {
   // Saturday 2026-11-28 14:00 Vienna; holding Sunday 15:00-16:00 on Agenda (even while staff is at Spittelberg).
   const { sales } = await setupCalendarWorld(page, '2026-11-28T13:00:00Z', { activeMarketId: 'mkt-spittelberg' })
   await page.goto('/staff/sales/new?date=2026-11-29&start=15&end=16')
@@ -201,13 +201,14 @@ test('Rule 1: calendar hold Sunday 15:00 skips Today, offers Sunday >= 16:15 at 
   // Do not ask "Today?" when paint date is Sunday.
   await expect(page.getByRole('radio', { name: /^Today/ })).toHaveCount(0)
 
-  // Selected pickup defaults to Rathausplatz · Sun 29 Nov (where Gaby paints) and hours >= 16:15 (17:00, 18:00).
+  // Selected pickup defaults to Rathausplatz · Sun 29 Nov (where Gaby paints) and hours from the paint end (16:00).
   const sunBtn = page.getByRole('button', { name: /Rathausplatz · Sun,? 29 Nov/ })
   await expect(sunBtn).toBeVisible()
-  for (const early of ['12:00', '13:00', '14:00', '15:00', '16:00']) {
+  for (const early of ['12:00', '13:00', '14:00', '15:00']) {
     await expect(page.getByRole('button', { name: early, exact: true })).toHaveCount(0)
   }
-  await expect(page.getByRole('button', { name: '17:00', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: '16:00', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: '17:00', exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: '18:00', exact: true })).toBeEnabled()
 
   // Earlier days (Sat 28 Nov) never appear. Sunday is not today, so Spittelberg's Sunday is offered too:
@@ -262,15 +263,32 @@ test('Rule 2 & 9: stale past paint slot is dropped with notice on open and never
   await expect(page.getByRole('heading', { name: 'Order summary' })).toHaveCount(0)
 })
 
-test('Rule 3: pickup-first checks capacity at least 15 min before pickup hour', async ({ page }) => {
+test('Rule 3: pickup-first checks capacity up to the pickup hour, with no gap', async ({ page }) => {
   const { capacityCalls } = await setupCalendarWorld(page, '2026-11-28T13:00:00Z')
   await page.goto('/staff/sales/new')
   await page.getByRole('button', { name: /Add custom ornament/ }).click()
   await chooseSizes(page)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await expect(page.getByRole('button', { name: '16:00', exact: true })).toBeDisabled()
-  await page.getByRole('button', { name: '17:00', exact: true }).click()
-  await expect.poll(() => capacityCalls.some(c => c.date === '2026-11-28' && c.beforeHour === 16.75)).toBe(true)
+  // Today's free slot is 15:00-16:00, so 16:00 is the first pickup hour; 15:00 has no time to paint.
+  await expect(page.getByRole('button', { name: '15:00', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: '16:00', exact: true }).click()
+  await expect.poll(() => capacityCalls.some(c => c.date === '2026-11-28' && c.beforeHour === 16)).toBe(true)
+  await expect(page.getByText(/Sat,? 28 Nov · 15:00–16:00/).first()).toBeVisible()
+})
+
+test('Rule 3: a session ending at 17:00 offers pickup at 17:00', async ({ page }) => {
+  // Saturday 16:20 Vienna: a half-hour session 16:30-17:00 today, handed over at 17:00.
+  const { sales } = await setupCalendarWorld(page, '2026-11-28T15:20:00Z')
+  await page.goto('/staff/sales/new?date=2026-11-28&start=16.5&end=17')
+  await chooseSizes(page)
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByRole('button', { name: '16:00', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '17:00', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
+  await expect.poll(() => sales.length).toBe(1)
+  expect(sales[0].items[0]).toMatchObject({
+    paintDate: '2026-11-28', paintStart: 16.5, paintEnd: 17, marketDayId: 'md-sat-r', pickupHour: 17,
+  })
 })
 
 test('Rule 7: mixed order shows Deliver now for finished while custom waits, and hands over finished on payment', async ({ page }) => {
@@ -314,11 +332,12 @@ test('Rule 10: sale opened at 23:50 and continued at 00:05 Vienna switches Today
   // Fast-forward 15 minutes across Vienna midnight to 2026-11-29 00:05 (still 23:05 UTC on 2026-11-28!).
   await page.clock.fastForward(15 * 60_000)
 
-  // Now Sun 29 Nov IS Today, selected automatically; yesterday is gone and 14:00 (after 12:00-13:00 paint + 15 min) is enabled.
+  // Now Sun 29 Nov IS Today, selected automatically; yesterday is gone and 13:00 (when 12:00-13:00 paint ends) is enabled.
   const todayRadio = page.getByRole('radio', { name: 'Today', exact: true })
   await expect(todayRadio).toBeVisible()
   await expect(todayRadio).toBeChecked()
   await expect(page.getByRole('button', { name: '12:00', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '13:00', exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: '14:00', exact: true })).toBeEnabled()
 
   await page.getByRole('button', { name: '14:00', exact: true }).click()
@@ -347,9 +366,9 @@ test('Rule 4 & 8: full today explains why and multi-custom shared pickup uses la
   await page.getByRole('button', { name: /Add custom$/ }).click()
   await chooseSizes(page)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  // Locked 13:00-14:00 on Sun 29 Nov forces earliest same-day hour to 15:00 for the whole order.
-  await expect(page.getByRole('button', { name: '14:00', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '15:00', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  // Locked 13:00-14:00 on Sun 29 Nov makes 14:00 the earliest same-day hour for the whole order.
+  await expect(page.getByRole('button', { name: '13:00', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '14:00', exact: true })).toHaveAttribute('aria-pressed', 'true')
 
   // Unchecking / having shared pickup lets 15:00 plan the second item before 15:00; verify both items save with valid paint slots.
   await page.getByRole('button', { name: '15:00', exact: true }).click()

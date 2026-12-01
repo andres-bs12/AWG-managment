@@ -154,7 +154,7 @@ class ItemHandoffApiTests extends ApiTestSupport {
     }
 
     @Test
-    void aSessionPlacedByHandMayEndAtThePickupHourAndAPostOrnamentMayBePaintedOnPostDay() throws Exception {
+    void aSessionMayEndAtThePickupHourAndAPostOrnamentMayBePaintedOnPostDayByHand() throws Exception {
         String token = login();
         String sat = dayId(token, SAT);
         String pickup = saleOk(token, customItem(false, SAT, 12.0, 13.0, "market", sat, 15.0));
@@ -163,9 +163,10 @@ class ItemHandoffApiTests extends ApiTestSupport {
         move(token, pickupItem, SAT, 14.0).andExpect(status().isNoContent());
         move(token, pickupItem, SAT, 14.25).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("This session must finish by pickup at 15:00"));
-        // The automatic plan of a new sale still keeps the 15-minute handling time.
+        // A new sale may also end its session exactly at the pickup hour.
         MvcResult tight = sale(token, customItem(false, SAT, 16.0, 17.0, "market", sat, 17.0));
-        org.assertj.core.api.Assertions.assertThat(tight.getResponse().getStatus()).isEqualTo(400);
+        org.assertj.core.api.Assertions.assertThat(tight.getResponse().getStatus())
+                .as(tight.getResponse().getContentAsString()).isEqualTo(201);
 
         String post = saleOk(token, customPost(TUE, 11.0));
         String postItem = firstItem(token, post);

@@ -85,7 +85,7 @@ test('mock refuses painting and pickup today at the stall where Gaby is not, but
     soldOnMarketDayId: 'md-spittelberg-28',
     customerName: 'Tomorrow at Spittelberg',
     items: [{ kind: 'custom', size: 'big', color: 'red', finish: 'shiny', withName: false, deliveryKind: 'market',
-      marketDayId: 'md-spittelberg-29', pickupHour: Math.ceil(later.slot.endHour + 0.25), paintDate: tomorrow,
+      marketDayId: 'md-spittelberg-29', pickupHour: Math.ceil(later.slot.endHour), paintDate: tomorrow,
       paintStart: later.slot.startHour, paintEnd: later.slot.endHour }],
   })
   assert.equal(store.getOrderBundle(sale.id).items[0].delivery.marketDayId, 'md-spittelberg-29')

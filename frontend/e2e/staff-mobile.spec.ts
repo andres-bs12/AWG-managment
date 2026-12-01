@@ -318,7 +318,7 @@ test('a calendar sale appears in the calendar and opens its order from a legacy 
   const card = page.getByRole('button', { name: new RegExp(`^${code},`) })
   await expect(card).toHaveCount(1)
   await expect(card).toContainText(code)
-  await expect(card).toContainText('Pickup Fri 15:00')
+  await expect(card).toContainText('Pickup Fri 14:00')
   await expect(card).not.toContainText('13:00–14:00')
   await clearAction(card)
   await card.click()

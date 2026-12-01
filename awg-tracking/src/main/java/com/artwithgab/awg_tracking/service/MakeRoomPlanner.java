@@ -174,7 +174,7 @@ final class MakeRoomPlanner {
 
     private List<LocalDate> targetDates(OrderItem item) {
         LocalDate original = item.getPaintStart().toLocalDate();
-        // The existing handoff-day buffer requires all painting to finish on an earlier date.
+        // Make room only moves a session to a date before its handoff day, so it never lands on a pickup day.
         return paintingDates.stream().filter(date -> date.isBefore(item.getHandoffDate()))
                 .sorted(Comparator.comparing((LocalDate date) -> date.isBefore(original)).thenComparing(date -> date))
                 .toList();

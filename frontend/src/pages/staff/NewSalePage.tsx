@@ -29,7 +29,6 @@ import {
   isMarketDayValidForItems,
   isPickupInPast,
   latestLockedPaintDate,
-  PAINT_HANDLING_HOURS,
   paintDatesForPickup,
   paintFitsHandoff,
   paintingAwayToday,
@@ -523,7 +522,7 @@ export function NewSalePage() {
         const candidates = await Promise.all(dates.map(date => api.agenda.checkCapacity({
           date,
           durationHours: minutesToHours(item.durationMinutes),
-          beforeHour: date === handoff && item.delivery.mode === 'market' && item.delivery.pickupHour != null ? item.delivery.pickupHour - PAINT_HANDLING_HOURS : undefined,
+          beforeHour: date === handoff && item.delivery.mode === 'market' && item.delivery.pickupHour != null ? item.delivery.pickupHour : undefined,
           extraBusy: busyOn(date, item.id),
           handoffMarketDayId,
         })))
@@ -2306,7 +2305,7 @@ function DeliveryCard({
           <p className={styles.legend}>Pickup hour</p>
           <div className={styles.hours} onMouseLeave={() => setHintHour(null)}>
             {hours.map((hour) => {
-              const tooEarly = paintItems.some((row) => row.slotLocked && row.paintDate === pickupDay.date && row.paintEnd != null && hour < row.paintEnd + PAINT_HANDLING_HOURS - 0.001)
+              const tooEarly = paintItems.some((row) => row.slotLocked && row.paintDate === pickupDay.date && row.paintEnd != null && hour < row.paintEnd - 0.001)
               const plan = hourPreview?.[hour]
               const checking = previewItems.length > 0 && !hourPreview
               const noTime = plan?.ok === false
@@ -2471,7 +2470,7 @@ async function previewPickupHours(pickup: MarketDay, hours: number[], items: Dra
       const candidates = await Promise.all(dates.map((day) => check({
         date: day,
         durationHours: minutesToHours(item.durationMinutes),
-        beforeHour: day === date ? hour - PAINT_HANDLING_HOURS : undefined,
+        beforeHour: day === date ? hour : undefined,
         handoffMarketDayId,
         extraBusy: planned.filter((slot) => slot.date === day).map(({ startHour, endHour }) => ({ startHour, endHour })),
       })))
