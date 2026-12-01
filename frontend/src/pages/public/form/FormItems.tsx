@@ -10,6 +10,7 @@ import { OrnamentPreview } from '../../../components/public/OrnamentPreview'
 import { PhotoTiles } from '../../../components/public/PhotoTiles'
 import { Card } from '../../../components/public/PublicForm'
 import { BackNameField } from '../../../components/public/BackNameField'
+import { paintedNameValid } from '../../../lib/paintedName'
 import styles from '../FormPage.module.css'
 
 export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, validate, backNameMax }: {
@@ -22,6 +23,13 @@ export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, 
     const item = draft.find(row => row.orderItemId === source.id)
     return { ...previewItem(source, item), uid: source.id, petName: item?.petName ?? source.petName, price: source.cost, editable: !!item }
   })
+  // What was set at the stall, on one line: it is information, not something left to choose.
+  const look = (source: OrderItem) => [
+    source.size && t(sizeKey(source.size)),
+    source.color ? `${t(colorKeys[source.color])}${source.color === 'grey' || source.color === 'white' ? ` (${t('legacyColour')})` : ''}` : '',
+    source.finish ? t(source.finish === 'shiny' ? 'finishShiny' : 'finishMatte') : '',
+    source.kind === 'custom' && source.withName ? t('reviewWithName') : '',
+  ].filter(Boolean).join(' · ') || t('formFinishUnknown')
   return <>
     {/* A single ornament needs no overview list. */}
     {items.length > 1 && <OrnamentOverview items={overview} activeUid={activeId} onEdit={id => {
@@ -32,25 +40,32 @@ export function FormItems({ items, draft, errors, photoErrors, patch, addFiles, 
     }} />}
     {items.map((source, index) => {
       const item = draft.find(row => row.orderItemId === source.id)
+      // A ready-made piece has nothing to fill in.
       if (!item) return <Card key={source.id}><div className={styles.item}>
         <h3>{source.petName || t('ornamentN', { n: index + 1 })}</h3>
-        <p className={styles.muted}>{t('finishedOrnament')}</p>
-        <div className={styles.preview}><OrnamentPreview item={previewItem(source)} static /></div>
-        <dl className={styles.facts}><div><dt>{t('shopColour')}</dt><dd>{source.color ? t(colorKeys[source.color]) : t('formFinishUnknown')}</dd></div><div><dt>{t('shopFinish')}</dt><dd>{source.finish ? t(source.finish === 'shiny' ? 'finishShiny' : 'finishMatte') : t('formFinishUnknown')}</dd></div>{source.withName && <div><dt>{t('backName')}</dt><dd>{source.backName}</dd></div>}</dl>
+        <div className={styles.chosen}>
+          <div className={styles.chosenArt}><OrnamentPreview item={previewItem(source)} static /></div>
+          <div className={styles.chosenText}><p className={styles.muted}>{t('finishedOrnament')}</p><p className={styles.chosenFacts}>{[look(source), source.withName ? source.backName : ''].filter(Boolean).join(' · ')}</p></div>
+        </div>
       </div></Card>
       const id = source.id
       return <Card key={id}><div className={styles.item} onFocusCapture={() => setActiveId(id)}>
-        {/* Same rule as /buy: "Kugel 1 von 1" and the name summary only help when there are several. */}
-        <h3 id={`form-editor-${id}`} tabIndex={-1}>{items.length > 1 ? `${t('multiEditorHeading', { n: index + 1, total: items.length })}${item.petName.trim() ? ` – ${item.petName.trim()}` : ''}` : item.petName.trim() || t('formSingleOrnament')}</h3>
-        <dl className={styles.facts}>{source.size && <div><dt>{t('shopSize')}</dt><dd>{t(sizeKey(source.size))}</dd></div>}<div><dt>{t('shopColour')}</dt><dd>{source.color ? t(colorKeys[source.color]) : t('formFinishUnknown')}{(source.color === 'grey' || source.color === 'white') && <> · {t('legacyColour')}</>}</dd></div><div><dt>{t('shopFinish')}</dt><dd>{source.finish ? t(source.finish === 'shiny' ? 'finishShiny' : 'finishMatte') : t('formFinishUnknown')}</dd></div></dl>
-        <div className={styles.editor}>
-          <div className={styles.preview}><OrnamentPreview readOnly item={previewItem(source, item)} /></div>
-          <div className={styles.fields}>
-            {source.withName && <BackNameField id={`back-${id}`} label={t('backName')} hint={t('formBackNameHint', { max: backNameMax })} value={item.backName} max={backNameMax} saved={source.backName} error={errors[`back-${id}`]} tooLongMessage={t('formPaintedNameTooLong', { max: backNameMax })} announceError={false} onBlur={() => validate(`back-${id}`)} onChange={backName => patch(id, { backName })} />}
-            <PhotoTiles uid={id} petName={item.petName} photos={item.photos} needsReload={item.photosNeedReload} error={errors[`photos-${id}`]} fileError={photoErrors[id]} announceErrors={false} onAdd={files => addFiles(id, files)} onRemove={photoId => patch(id, { photos: item.photos.filter(photo => photo.id !== photoId) })} />
-            <OptionalNote id={`note-${id}`} value={item.note} onChange={note => patch(id, { note })} error={errors[`note-${id}`]} announceError={false} />
-          </div>
+        {/* Same rule as /buy: "Kugel 1 von 2" only helps when there are several. */}
+        {items.length > 1 && <h3 id={`form-editor-${id}`} tabIndex={-1}>{`${t('multiEditorHeading', { n: index + 1, total: items.length })}${item.petName.trim() ? ` – ${item.petName.trim()}` : ''}`}</h3>}
+        <div className={styles.chosen}>
+          <div className={styles.chosenArt}><OrnamentPreview item={previewItem(source, item)} static /></div>
+          <div className={styles.chosenText}><p className={styles.muted}>{t('formChosenAtStall')}</p><p className={styles.chosenFacts}>{look(source)}</p></div>
         </div>
+        {/* Each missing thing carries a mark that turns into a green check once it is filled in. */}
+        <ul className={styles.tasks}>
+          <li className={styles.task} data-done={item.photos.length > 0}>
+            <PhotoTiles wideAdd uid={id} petName={item.petName} photos={item.photos} needsReload={item.photosNeedReload} error={errors[`photos-${id}`]} fileError={photoErrors[id]} announceErrors={false} onAdd={files => addFiles(id, files)} onRemove={photoId => patch(id, { photos: item.photos.filter(photo => photo.id !== photoId) })} />
+          </li>
+          {source.withName && <li className={styles.task} data-done={paintedNameValid(item.backName, backNameMax, source.backName)}>
+            <BackNameField id={`back-${id}`} label={t('backName')} hint={t('formBackNameHint', { max: backNameMax })} value={item.backName} max={backNameMax} saved={source.backName} error={errors[`back-${id}`]} tooLongMessage={t('formPaintedNameTooLong', { max: backNameMax })} announceError={false} onBlur={() => validate(`back-${id}`)} onChange={backName => patch(id, { backName })} />
+          </li>}
+        </ul>
+        <OptionalNote id={`note-${id}`} value={item.note} onChange={note => patch(id, { note })} error={errors[`note-${id}`]} announceError={false} />
       </div></Card>
-  })}</>
+    })}</>
 }

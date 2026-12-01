@@ -7,9 +7,11 @@ import styles from './PhotoTiles.module.css'
 export const MAX_PHOTOS = 6
 
 /** Reference uploads shared by the shop and QR form. Picker input is never a hidden tab stop. */
-export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError, onAdd, onRemove, announceErrors = true }: {
+export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError, onAdd, onRemove, announceErrors = true, wideAdd = false }: {
   uid: string; petName: string; photos: Photo[]; needsReload?: boolean; error?: string; fileError?: string;
   onAdd: (files: File[]) => Promise<void>; onRemove: (id: string) => void; announceErrors?: boolean;
+  /** QR form: with no photo yet, the add tile spans the row and says "Add photo" in words (a lone "+" was not read as a button). */
+  wideAdd?: boolean;
 }) {
   const { t } = useLocale()
   const [reading, setReading] = useState(false)
@@ -41,7 +43,7 @@ export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError
           onRemove(photo.id)
         }}><span aria-hidden="true">×</span></button>
       </span>)}
-      {photos.length < MAX_PHOTOS && <button ref={add} type="button" id={id} className={styles.add} aria-label={t('addPhotoCount', { n: photos.length, max: MAX_PHOTOS })} aria-describedby={description} aria-invalid={!!error || !!fileError} aria-disabled={reading} aria-busy={reading} onClick={() => { if (!busy.current) picker.current?.click() }}>{reading ? <span className={styles.reading}>{t('photoReading')}</span> : '+'}</button>}
+      {photos.length < MAX_PHOTOS && <button ref={add} type="button" id={id} className={styles.add} aria-label={t('addPhotoCount', { n: photos.length, max: MAX_PHOTOS })} aria-describedby={description} aria-invalid={!!error || !!fileError} aria-disabled={reading} aria-busy={reading} data-wide={wideAdd && photos.length === 0 ? 'true' : undefined} onClick={() => { if (!busy.current) picker.current?.click() }}>{reading ? <span className={styles.reading}>{t('photoReading')}</span> : wideAdd && photos.length === 0 ? <><span className={styles.plus} aria-hidden="true">+</span><span className={styles.addLabel}>{t('formAddPhoto')}</span></> : '+'}</button>}
     </div>
     <p ref={count} id={`${id}-count`} className={styles.count} role="status" tabIndex={-1}>{reading ? t('photoReading') : t('shopPhotosCount', { n: photos.length, max: MAX_PHOTOS })}</p>
     {showWarning && <p id={`${id}-warning`} className={styles.warning}>{t('shopPhotosWarningShort')}</p>}

@@ -59,7 +59,8 @@ export function OrnamentPreview({ item, static: isStatic = false, side: chosenSi
           {/* Globe turn: the painted side slides across the curved surface and compresses at the rim. */}
           <g clipPath={`url(#${svgId}-ball)`}>
             <g className={styles.front}><g transform="translate(43 75) scale(1.14)"><CatFace className={styles.cat} disc={disc}/><DogFace className={styles.dog} disc={disc}/></g></g>
-            <text x="100" y="146" textAnchor="middle" className={styles.back} data-color={shade}>{script(item.backName)}</text>
+            {/* Six script letters fill the ball: a longer name is squeezed to that width instead of running over the edge. */}
+            <text x="100" y="146" textAnchor="middle" className={styles.back} data-color={shade} {...(item.backName.trim().length > 6 ? { textLength: 150, lengthAdjust: 'spacingAndGlyphs' as const } : {})}>{script(item.backName)}</text>
           </g>
           <circle cx="100" cy="132" r="88" fill={`url(#${svgId}-shade)`} className={styles.shade}/>
           {item.finish === 'shiny' && <g key={`${item.color}-shiny`} className={styles.gloss}><path d="M44 106c6-24 21-42 41-48" fill="none" stroke="var(--ornament-highlight)" strokeWidth="8" strokeLinecap="round"/><path className={styles.glint} d="M57 65 L130 205" stroke="var(--ornament-glint)" strokeWidth="12"/></g>}

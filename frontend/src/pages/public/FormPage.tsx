@@ -17,14 +17,11 @@ import shell from '../../components/public/PublicForm.module.css'
 import { ContactFields, type ContactValues } from '../../components/public/ContactFields'
 import { OrnamentLoader } from '../../components/public/OrnamentLoader'
 import { MAX_PHOTOS } from '../../components/public/PhotoTiles'
-import { ProgressSteps } from '../../components/ui/ProgressSteps'
 import { Button } from '../../components/ui/Button'
 import { ButtonLink } from '../../components/ui/ButtonLink'
 import { FormItems } from './form/FormItems'
-import { FormReview } from './form/FormReview'
 import styles from './FormPage.module.css'
 
-type Step = 'details' | 'review'
 type Terminal = 'expired' | 'cancelled' | 'invalid' | 'locked' | null
 const terminalTitle = { expired: 'formExpiredTitle', cancelled: 'formCancelledTitle', invalid: 'formInvalidTitle', locked: 'formLockedTitle' } as const
 const empty: FormDraft = { customerName: '', phone: '', email: '', address: { line1: '', line2: '', postalCode: '', city: '' }, items: [] }
@@ -64,7 +61,6 @@ function CustomerForm({ token }: { token: string }) {
   const [retry, setRetry] = useState(0)
   const [issue, setIssue] = useState<unknown>(null)
   const [terminal, setTerminal] = useState<Terminal>(null)
-  const [step, setStep] = useState<Step>('details')
   const [draft, setDraft] = useState<FormDraft>(empty)
   // Store translation keys for local validation and translate server problems at render time.
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -80,8 +76,8 @@ function CustomerForm({ token }: { token: string }) {
   const [backNameMax, setBackNameMax] = useState(DEFAULT_BACK_NAME_MAX)
   useEffect(() => { let active = true; api.shop.getConfig().then(config => { if (active && config.backNameMax) setBackNameMax(config.backNameMax) }).catch(() => {}); return () => { active = false } }, [])
   const uploads = useRef(new Set<string>())
-  const focusRequest = useRef<string | null>('form-heading')
-  const heading = useRef<HTMLHeadingElement>(null)
+  // One screen: nothing takes the focus on load. A failed check or send asks for the field or the message.
+  const focusRequest = useRef<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -98,7 +94,7 @@ function CustomerForm({ token }: { token: string }) {
   useEffect(() => {
     if (loading || !view || terminal) return
     try { sessionStorage.setItem(formDraftKey(token), serializeFormDraft(draft)) } catch { const timer = window.setTimeout(() => setStorageError(true), 0); return () => window.clearTimeout(timer) }
-  }, [draft, token, view, loading, step, terminal])
+  }, [draft, token, view, loading, terminal])
 
   useEffect(() => {
     if (loading) return
@@ -110,12 +106,12 @@ function CustomerForm({ token }: { token: string }) {
       if (details) details.open = true
       field?.focus(); focusRequest.current = null
     }
-  }, [loading, terminal, step, errors, serverField, view, issue])
+  }, [loading, terminal, errors, serverField, view, issue])
 
   useEffect(() => {
-    const title = loading ? t('formTitle') : terminal ? t(terminalTitle[terminal]) : step === 'review' ? t('formReviewStep') : t((view?.items ?? (view ? [view.item] : [])).length > 1 ? 'formTitleMany' : 'formTitle')
+    const title = loading ? t('formTitle') : terminal ? t(terminalTitle[terminal]) : t((view?.items ?? (view ? [view.item] : [])).length > 1 ? 'formTitleMany' : 'formTitle')
     document.title = `${title} · ${t('brand')}`
-  }, [loading, terminal, step, view, t])
+  }, [loading, terminal, view, t])
 
   const formItems = view ? targets(view) : []
   const displayedErrors = { ...Object.fromEntries(Object.entries(errors).map(([id, key]) => [id, t(key, { max: backNameMax })])), ...(serverField ? { [serverField.id]: apiError(serverField.issue, locale, t('shopFixErrors')).text } : {}) }
@@ -153,8 +149,9 @@ function CustomerForm({ token }: { token: string }) {
     const found: Record<string, string> = {}
     for (const item of draft.items) {
       const source = formItems.find(row => row.id === item.orderItemId)
-      if (source?.withName && !paintedNameValid(item.backName, backNameMax, source.backName)) found[`back-${item.orderItemId}`] = item.backName ? 'formPaintedNameTooLong' : 'formNeedBackName'
+      // Same order as on screen (photo, then name): the first problem found is the one that takes the focus.
       if (!item.photos.length) found[`photos-${item.orderItemId}`] = 'shopNeedPhotoShop'
+      if (source?.withName && !paintedNameValid(item.backName, backNameMax, source.backName)) found[`back-${item.orderItemId}`] = item.backName ? 'formPaintedNameTooLong' : 'formNeedBackName'
     }
     if (!draft.customerName.trim()) found['form-name'] = 'formNeedName'
     if (!draft.email.trim()) found['form-email'] = 'formNeedEmail'
@@ -175,9 +172,8 @@ function CustomerForm({ token }: { token: string }) {
   }
   function showErrors(found: Record<string, string>): boolean {
     if (!Object.keys(found).length) return false
-    focusRequest.current = Object.keys(found)[0]; setErrors(found); setServerField(null); setStep('details'); return true
+    focusRequest.current = Object.keys(found)[0]; setErrors(found); setServerField(null); return true
   }
-  function edit(id: string) { focusRequest.current = id; setErrors({}); setStep('details') }
   async function addFiles(id: string, files: File[]) {
     if (uploads.current.has(id)) return
     const current = draft.items.find(item => item.orderItemId === id)
@@ -213,7 +209,7 @@ function CustomerForm({ token }: { token: string }) {
       const itemIds: Record<string, string> = { petName: 'back', backName: 'back', note: 'note', photos: 'photos' }
       const contactIds: Record<string, string> = { customerName: 'form-name', phone: 'form-phone', email: 'form-email', address: 'form-line1', 'address.line1': 'form-line1', 'address.line2': 'form-line2', 'address.postalCode': 'form-postal', 'address.city': 'form-city' }
       const id = item && itemIds[name] ? `${itemIds[name]}-${item.orderItemId}` : contactIds[field]
-      if (id) { focusRequest.current = id; setErrors({}); setServerField({ id, issue: error }); setStep('details') }
+      if (id) { focusRequest.current = id; setErrors({}); setServerField({ id, issue: error }) }
       // A failed send must be seen: the message takes the focus, which also scrolls it into view on a phone.
       else { focusRequest.current = 'form-issue'; setIssue(error) }
     } finally { sendingRef.current = false; setSending(false) }
@@ -222,32 +218,32 @@ function CustomerForm({ token }: { token: string }) {
   if (loading) return <PublicPage><OrnamentLoader /></PublicPage>
   if (terminal || !view) return <PublicState title={t(terminal ? terminalTitle[terminal] : 'formLoadTitle')} error={terminal !== 'locked'}>
     <p>{terminal ? t(`formState_${terminal}`) : apiError(issue, locale, t('formLoadError')).text}</p>
-    {!terminal && <Button onClick={() => { setLoading(true); setIssue(null); setTerminal(null); focusRequest.current = 'form-heading'; setRetry(value => value + 1) }}>{t('shopRetry')}</Button>}
+    {!terminal && <Button onClick={() => { setLoading(true); setIssue(null); setTerminal(null); setRetry(value => value + 1) }}>{t('shopRetry')}</Button>}
     {view && terminal === 'locked' ? <ButtonLink to={`/track/${encodeURIComponent(view.orderCode)}`}>{t('goTrack')}</ButtonLink> : <ButtonLink to="/">{t('backHome')}</ButtonLink>}
   </PublicState>
 
   const ornamentCount = allItems.length
-  const stepLabels = [t(ornamentCount > 1 ? 'formOrnamentsMany' : 'formOrnamentsOne'), t('formReviewStep')]
-  return <form data-public-page className={`${shell.page} ${styles.form}`} noValidate onFocus={keepFormFocusVisible} onSubmit={event => { event.preventDefault(); if (uploads.current.size) return; if (step === 'review') void submit(); else if (!showErrors(validate())) { setErrors({}); setServerField(null); focusRequest.current = 'form-heading'; setStep('review') } }}>
-    <PageHeader title={t(ornamentCount > 1 ? 'formTitleMany' : 'formTitle')}><p>{t('formLead')}</p></PageHeader>
-    <ProgressSteps labels={stepLabels} current={step === 'details' ? 0 : 1} label={t('progress', { n: step === 'details' ? 1 : 2, total: 2 })} compact />
+  const anyName = formItems.some(item => item.withName)
+  const contactDone = !!draft.customerName.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim()) && phoneValid(draft.phone)
+    && (!view.needsAddress || (!!draft.address.line1.trim() && AUSTRIAN_POSTAL_REGEX.test(draft.address.postalCode.trim()) && !!draft.address.city.trim()))
+  // One screen and one button that sends (owner, 2026-12-01): customers took "Weiter" for the end and left the
+  // review step without sending. What was set at the stall is shown closed; what is missing is a short checklist.
+  return <form data-public-page className={`${shell.page} ${styles.form}`} noValidate onFocus={keepFormFocusVisible} onSubmit={event => { event.preventDefault(); if (uploads.current.size) return; void submit() }}>
+    <PageHeader title={t(ornamentCount > 1 ? 'formTitleMany' : 'formTitle')}><p>{t(`formLead${formItems.length > 1 ? 'Many' : ''}${anyName ? 'Name' : ''}`)}</p></PageHeader>
     {storageError && <p className={styles.muted} role="status">{t('shopStorageError')}</p>}
     {issue != null && <p id="form-issue" tabIndex={-1} className={styles.error} role="alert">{apiError(issue, locale, t('formSaveError')).text}</p>}
     <section className={styles.step} aria-labelledby="form-heading">
-      <header className={styles.stepHeader}>
-        <h2 ref={heading} id="form-heading" tabIndex={-1}>{step === 'details' ? stepLabels[0] : stepLabels[1]}</h2>
-        {step === 'details' && <p className={styles.muted}>{t('formCanEdit')}</p>}
-      </header>
+      <h2 id="form-heading" className="visually-hidden">{t(ornamentCount > 1 ? 'formOrnamentsMany' : 'formOrnamentsOne')}</h2>
       <ErrorSummary errors={summaryErrors} onFocus={id => { const control = document.getElementById(id) ?? document.getElementById(id.replace('photos-', 'photos-block-')); const details = control?.closest('details'); if (details) details.open = true; control?.focus() }} />
-      {step === 'details' ? <div className={styles.details}>
+      <div className={styles.details}>
         <div className={styles.ornaments}><FormItems backNameMax={backNameMax} items={view.items ?? [view.item]} draft={draft.items} errors={displayedErrors} photoErrors={Object.fromEntries(Object.entries(photoErrors).map(([id, key]) => [id, key ? t(key) : '']))} patch={patchItem} addFiles={addFiles} validate={validateField} /></div>
-        <div className={styles.contact}><ContactFields prefix="form" values={{ ...draft, ...draft.address, line2: draft.address.line2 ?? '' }} onChange={patchContact} error={id => displayedErrors[id]} onBlur={validateField} withAddress={view.needsAddress} announceErrors={false} validFields={validFields} deliveryPhone={view.needsAddress} /></div>
-      </div> : <FormReview view={view} draft={draft} handoffs={handoffs} edit={edit} />}
+        <div className={`${styles.contact} ${styles.task}`} data-done={contactDone}><ContactFields prefix="form" values={{ ...draft, ...draft.address, line2: draft.address.line2 ?? '' }} onChange={patchContact} error={id => displayedErrors[id]} onBlur={validateField} withAddress={view.needsAddress} announceErrors={false} validFields={validFields} deliveryPhone={view.needsAddress} /></div>
+        {handoffs.length > 0 && <div className={styles.agreed}><p className={styles.muted}>{t('formAgreedAtStall')}</p>{handoffs.map(line => <p key={line} className={styles.chosenFacts}>{line}</p>)}</div>}
+      </div>
     </section>
-    <FormActions className={step === 'review' ? styles.reviewActions : ''}>
+    <FormActions>
       {/* Keep blur validation from moving the button before a mouse click submits. */}
-      <Button type="submit" size="lg" disabled={sending || reading > 0} aria-busy={sending || reading > 0} onMouseDown={event => event.preventDefault()}>{reading ? t('photoReading') : sending ? t('formSending') : step === 'details' ? t('continue') : t('send')}</Button>
-      {step === 'review' && <Button className={styles.back} variant="secondary" size="lg" disabled={sending} onClick={() => { setErrors({}); focusRequest.current = 'form-heading'; setStep('details') }}>{t('back')}</Button>}
+      <Button type="submit" size="lg" disabled={sending || reading > 0} aria-busy={sending || reading > 0} onMouseDown={event => event.preventDefault()}>{reading ? t('photoReading') : sending ? t('formSending') : t('send')}</Button>
     </FormActions>
   </form>
 }
