@@ -70,16 +70,12 @@ function canMove(slot: AgendaSlot) {
   return Boolean(slot.item && !slot.held && slot.block.status === 'not_started' && !(slot.item.handedOver ?? slot.order?.handedOver))
 }
 
-function slotHandoffDate(item: OrderItem, days: MarketDay[]): string | null {
-  return days.find(row => row.id === item.delivery.marketDayId)?.date ?? item.delivery.deliveryDate ?? null
+/** A session that is being painted keeps its day and start; only its end time can still change. */
+function canResize(slot: AgendaSlot) {
+  return Boolean(slot.item && !slot.held && slot.block.status === 'in_progress' && !(slot.item.handedOver ?? slot.order?.handedOver))
 }
 
-/** Movable via Make room: not started, not handed over, and its handoff day is strictly after its paint day. */
-function isMakeRoomMovable(slot: AgendaSlot, paintDate: string, days: MarketDay[]): boolean {
-  if (!canMove(slot) || !slot.item) return false
-  const handoff = slotHandoffDate(slot.item, days)
-  return Boolean(handoff && handoff > paintDate)
-}
+
 
 function makeRoomBlockError(err: unknown): string {
   const problem = err && typeof err === 'object' ? (err as { code?: string; message?: string }) : {}
@@ -354,12 +350,13 @@ export function AgendaPage() {
     return yToHour(clientY - top, HOUR_H, boardStart)
   }
 
-  function timeProblem(start: number, end: number, movingSlot?: AgendaSlot) {
+  function timeProblem(start: number, end: number, movingSlot?: AgendaSlot, keepsStart = false) {
     if (!day) return 'No market day.'
     if (rule && !rule.open) return 'Painting is closed on this day.'
     if (rule && effectiveMax !== null && rule.booked + (movingSlot ? 0 : 1) > effectiveMax) return 'Daily painting limit reached.'
-    if (start < paintOpen || end > paintClose || !(end > start)) return 'Choose a time within painting hours.'
-    if ((currentDay && date < currentDay) || (day.marketDay.isToday && start < nowHour)) return 'That time has already passed.'
+    if ((!keepsStart && start < paintOpen) || end > paintClose || !(end > start)) return 'Choose a time within painting hours.'
+    // Only the end changes: the session already has that start, even when it is in the past.
+    if (!keepsStart && ((currentDay && date < currentDay) || (day.marketDay.isToday && start < nowHour))) return 'That time has already passed.'
     if (hasPaintOverlap(paintRanges, start, end, movingSlot?.block.id)) return 'That time overlaps another session.'
     const item = movingSlot?.item
     if (!item) return null
@@ -427,7 +424,7 @@ export function AgendaPage() {
   }
 
   function openMoveDialog(slot: AgendaSlot) {
-    if (gabyAway || placeItem || !canMove(slot)) return
+    if (gabyAway || placeItem || !(canMove(slot) || canResize(slot))) return
     setMoveError('')
     setMoveProposal({ slot, date, startHour: slot.block.startHour, endHour: slot.block.endHour })
   }
@@ -435,7 +432,7 @@ export function AgendaPage() {
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     if (gabyAway || !e.isPrimary || e.button !== 0 || drag.current || pending.current) return
     suppressClick.current = false
-    if ((e.target as Element).closest('[data-slot-move], [data-slot-make-room]')) return
+    if ((e.target as Element).closest('[data-slot-move]')) return
     const grid = e.currentTarget
     const slotElement = (e.target as Element).closest<HTMLElement>('[data-slot-id]')
     const slot = slotElement && boardSlots.find(row => row.block.id === slotElement.dataset.slotId)
@@ -592,21 +589,29 @@ export function AgendaPage() {
 
   async function confirmMove() {
     if (!moveProposal) return
+    const block = moveProposal.slot.block
     const otherDay = moveProposal.date !== day.marketDay.date
-    if (!otherDay && moveProposal.startHour === moveProposal.slot.block.startHour) {
-      setMoveError('Choose a different start time.')
+    const keepsStart = !otherDay && Math.abs(moveProposal.startHour - block.startHour) < 0.001
+    if (keepsStart && Math.abs(moveProposal.endHour - block.endHour) < 0.001) {
+      setMoveError('Choose a different time.')
+      return
+    }
+    if (!Number.isFinite(moveProposal.startHour) || !Number.isFinite(moveProposal.endHour) || moveProposal.endHour - moveProposal.startHour < 0.25 - 0.001) {
+      setMoveError('A session lasts at least 15 minutes.')
       return
     }
     // Another day's hours and sessions are not on screen: the server checks them and its answer shows here.
-    const problem = otherDay ? null : timeProblem(moveProposal.startHour, moveProposal.endHour, moveProposal.slot)
-    if (problem || !Number.isInteger(moveProposal.startHour * 4)) {
-      setMoveError(problem ?? 'Choose times in 15-minute steps.')
+    const problem = otherDay ? null : timeProblem(moveProposal.startHour, moveProposal.endHour, moveProposal.slot, keepsStart)
+    if (problem || (!keepsStart && !Number.isInteger(moveProposal.startHour * 4))) {
+      setMoveError(problem ?? 'Choose a start time in 15-minute steps.')
       return
     }
     setMoving(true)
     setMoveError('')
     try {
-      await api.agenda.moveBlock(moveProposal.slot.block.id, moveProposal.date, moveProposal.startHour)
+      // The end travels only when the length changed, so a plain move stays the request it always was.
+      const resized = Math.abs((moveProposal.endHour - moveProposal.startHour) - (block.endHour - block.startHour)) > 0.001
+      await api.agenda.moveBlock(block.id, moveProposal.date, moveProposal.startHour, resized ? moveProposal.endHour : undefined)
       const movedId = moveProposal.slot.block.id
       if (otherDay) setAgendaDate(moveProposal.date)
       setSelectedBlockId(movedId)
@@ -625,6 +630,7 @@ export function AgendaPage() {
   const height = (boardEnd - boardStart) * HOUR_H
   // Days a session may move to: from today up to its handoff day.
   const moveItem = moveProposal?.slot.item
+  const moveResizeOnly = Boolean(moveProposal && !canMove(moveProposal.slot))
   const moveHandoff = moveItem ? marketDays.find(row => row.id === moveItem.delivery.marketDayId)?.date ?? moveItem.delivery.deliveryDate : undefined
   const moveDays = moveProposal ? days.map(row => row.marketDay.date).filter(option => option === moveProposal.date
     || (option >= currentDay && (!moveHandoff || (moveItem?.delivery.kind === 'vienna' ? option < moveHandoff : option <= moveHandoff)))) : []
@@ -729,12 +735,13 @@ export function AgendaPage() {
             </p>
             {moveProposal.slot.item && <small><StaffText>{handoffLabel(moveProposal.slot.item, marketDays)}</StaffText></small>}
           </div>
-          {moveDays.length > 1 && <Field label="Day" htmlFor="move-day">
+          {moveResizeOnly ? <p className={styles.sideMeta}>Painting has started: only the end time can change.</p> : null}
+          {!moveResizeOnly && moveDays.length > 1 && <Field label="Day" htmlFor="move-day">
             <select id="move-day" value={moveProposal.date} onChange={event => { setMoveError(''); setMoveProposal({ ...moveProposal, date: event.target.value }) }}>
               {moveDays.map(option => <option key={option} value={option}>{formatDateLabel(option)}</option>)}
             </select>
           </Field>}
-          <Field label="New start time" htmlFor="move-start">
+          {moveResizeOnly ? null : <Field label="New start time" htmlFor="move-start">
             <input
               id="move-start"
               type="time"
@@ -742,10 +749,20 @@ export function AgendaPage() {
               value={formatHour(moveProposal.startHour)}
               onChange={event => {
                 const nextStart = parseHour(event.target.value)
-                const duration = moveProposal.slot.block.endHour - moveProposal.slot.block.startHour
+                // Moving the start keeps the length chosen so far.
+                const duration = moveProposal.endHour - moveProposal.startHour
                 setMoveError('')
                 setMoveProposal({ ...moveProposal, startHour: nextStart, endHour: nextStart + duration })
               }}
+            />
+          </Field>}
+          <Field label="End time" htmlFor="move-end">
+            <input
+              id="move-end"
+              type="time"
+              step="900"
+              value={formatHour(moveProposal.endHour)}
+              onChange={event => { setMoveError(''); setMoveProposal({ ...moveProposal, endHour: parseHour(event.target.value) }) }}
             />
           </Field>
           {moveError ? <p role="alert">{moveError}</p> : null}
@@ -753,7 +770,7 @@ export function AgendaPage() {
             <Button tone="staff" size="lg" onClick={confirmMove} disabled={moving}>
               {moving ? 'Saving…' : 'Save move'}
             </Button>
-            {moveProposal.slot.item && (
+            {moveProposal.slot.item && !moveResizeOnly && (
               <Button tone="staff" variant="secondary" size="lg" onClick={() => void runMakeRoomForBlock(moveProposal.slot)} disabled={moving}>
                 Make room
               </Button>
@@ -849,7 +866,8 @@ export function AgendaPage() {
                     const density = height >= 4.75 * REM ? 'full' : height >= 3.5 * REM ? 'compact' : 'short'
                     const slotHeight = density === 'short' ? height : height - 4
                     const movable = !gabyAway && !placeItem && canMove(slot)
-                    const roomMovable = !gabyAway && !placeItem && isMakeRoomMovable(slot, day.marketDay.date, marketDays)
+                    // One visible button per session opens the dialog with day, start, end and Make room.
+                    const changeable = movable || (!gabyAway && !placeItem && canResize(slot))
                     const { lane = 0, lanes = 1 } = slotLayout.get(slot.block.id) ?? {}
                     const slotLeft = `${100 * lane / lanes}%`
                     const slotRight = `${100 * (lanes - lane - 1) / lanes}%`
@@ -867,7 +885,7 @@ export function AgendaPage() {
                           disabled={slot.held}
                           data-slot-id={slot.block.id}
                           data-movable={movable}
-                          data-make-room={roomMovable ? 'true' : undefined}
+                          data-make-room={changeable ? 'true' : undefined}
                           data-moving={draggingBlockId === slot.block.id ? 'true' : undefined}
                           data-density={density}
                           data-selected={selectedBlockId === slot.block.id ? 'true' : 'false'}
@@ -899,29 +917,17 @@ export function AgendaPage() {
                             )}
                           </span>
                         </button>
-                        {movable && (
-                          <button
-                            type="button"
-                            className={styles.slotMove}
-                            data-slot-move="true"
-                            aria-label={`Move ${baseTitle}`}
-                            style={{ left: slotLeft, top: slotTop }}
-                            onClick={() => openMoveDialog(slot)}
-                          >
-                            Move
-                          </button>
-                        )}
-                        {roomMovable && (
+                        {changeable && (
                           <button
                             type="button"
                             className={styles.slotMakeRoom}
-                            data-slot-make-room="true"
+                            data-slot-move="true"
                             disabled={moving}
-                            aria-label={`Make room · ${title}`}
+                            aria-label={`Move ${baseTitle}`}
                             style={{ right: `calc(${slotRight} + var(--space-3))`, top: slotTop + Math.max(0, Math.round((slotHeight - 44) / 2)) }}
-                            onClick={() => void runMakeRoomForBlock(slot)}
+                            onClick={() => openMoveDialog(slot)}
                           >
-                            Make room
+                            Move
                           </button>
                         )}
                       </Fragment>

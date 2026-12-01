@@ -49,6 +49,56 @@ class AgendaOrderApiTests extends ApiTestSupport {
                 .andExpect(jsonPath("$.slot.startHour").value(11.25));
     }
 
+    private org.springframework.test.web.servlet.ResultActions resize(String token, String blockId, String date, double start, double end) throws Exception {
+        return mvc.perform(patch("/api/agenda/blocks/" + blockId).header("Authorization", bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("date", date, "startHour", start, "endHour", end))));
+    }
+
+    /** Gaby, 29 Nov 2026: a session that will take longer must be stretched, also while she paints it. */
+    @Test
+    void aSessionChangesLengthAndASessionInProgressOnlyItsEnd() throws Exception {
+        String token = login();
+        String sat = dayId(token, SAT);
+        String first = saleOk(token, customItem(false, TUE, 10.0, 11.0, "market", sat, 14.0));
+        String second = saleOk(token, customItem(false, TUE, 12.0, 13.0, "market", sat, 14.0));
+        String block = blockIdOf(token, first);
+
+        // Longer, shorter, and moved with a new length in one step.
+        resize(token, block, TUE, 10.0, 11.5).andExpect(status().isNoContent());
+        mvc.perform(get("/api/orders/" + first + "/bundle").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.blocks[0].startHour").value(10.0)).andExpect(jsonPath("$.blocks[0].endHour").value(11.5));
+        resize(token, block, TUE, 10.0, 10.25).andExpect(status().isNoContent());
+        resize(token, block, TUE, 10.5, 11.75).andExpect(status().isNoContent());
+        mvc.perform(get("/api/orders/" + first + "/bundle").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.blocks[0].startHour").value(10.5)).andExpect(jsonPath("$.blocks[0].endHour").value(11.75));
+
+        // Under 15 minutes, into the next session, or past the painting hours: refused, nothing changes.
+        resize(token, block, TUE, 10.5, 10.6).andExpect(status().isBadRequest()).andExpect(jsonPath("$.field").value("endHour"));
+        resize(token, block, TUE, 10.5, 12.5).andExpect(status().isConflict());
+        resize(token, blockIdOf(token, second), TUE, 12.0, 13.5).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/orders/" + first + "/bundle").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.blocks[0].endHour").value(11.75));
+
+        // A request without endHour (an older tab) still moves and keeps the length.
+        moveBlock(token, block, TUE, 10.0, 204);
+        mvc.perform(get("/api/orders/" + first + "/bundle").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.blocks[0].startHour").value(10.0)).andExpect(jsonPath("$.blocks[0].endHour").value(11.25));
+
+        // While it is being painted the session keeps its start; its end can still change.
+        mvc.perform(patch("/api/orders/" + first + "/items/" + block + "/status").header("Authorization", bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("status", "in_progress")))).andExpect(status().isNoContent());
+        moveBlock(token, block, TUE, 10.25, 409);
+        resize(token, block, TUE, 10.25, 11.5).andExpect(status().isConflict());
+        resize(token, block, TUE, 10.0, 11.75).andExpect(status().isNoContent());
+        mvc.perform(get("/api/orders/" + first + "/bundle").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.blocks[0].startHour").value(10.0)).andExpect(jsonPath("$.blocks[0].endHour").value(11.75));
+
+        // Painted: nothing moves any more.
+        mvc.perform(patch("/api/orders/" + first + "/items/" + block + "/status").header("Authorization", bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("status", "finished")))).andExpect(status().isNoContent());
+        resize(token, block, TUE, 10.0, 11.0).andExpect(status().isConflict());
+    }
+
     @Test
     void moveBlockSucceedsAndOverlapIs409() throws Exception {
         String token = login();

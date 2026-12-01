@@ -210,30 +210,6 @@
   opacity: 0.45;
 }
 
-.slotMove {
-  position: absolute;
-  z-index: 6;
-  min-width: var(--touch);
-  min-height: var(--touch);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-small);
-  border: var(--border-control) solid var(--staff-ink);
-  background: var(--staff-surface);
-  color: var(--staff-ink);
-  font-size: var(--type-staff-meta-size);
-  font-weight: 600;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.slotMove:focus,
-.slotMove:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-  outline: none;
-  box-shadow: var(--focus);
-}
-
 .slot[data-make-room='true'] {
   padding-inline-end: calc(var(--size-staff-handoff) + var(--space-2));
 }

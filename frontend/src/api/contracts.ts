@@ -50,7 +50,8 @@ export type MarketService = {
 export type AgendaService = {
   listDays: () => Promise<AgendaDay[]>
   getDay: (date: string) => Promise<AgendaDay>
-  moveBlock: (blockId: string, date: string, startHour: number) => Promise<void>
+  /** `endHour` changes the session's length; without it the length is kept. */
+  moveBlock: (blockId: string, date: string, startHour: number, endHour?: number) => Promise<void>
   checkCapacity: (input: {
     date: string
     durationHours: number

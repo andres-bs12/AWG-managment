@@ -227,8 +227,8 @@ export const httpApi: Api = {
   agenda: {
     listDays: async () => (await request<AgendaDay[]>('/api/agenda/days', {}, staff)).map(fixDay),
     getDay: async (date) => fixDay(await request<AgendaDay>(`/api/agenda/days/${enc(date)}`, {}, staff)),
-    moveBlock: (blockId, date, startHour) =>
-      request(`/api/agenda/blocks/${enc(blockId)}`, jsonInit('PATCH', { date, startHour }), staff),
+    moveBlock: (blockId, date, startHour, endHour) =>
+      request(`/api/agenda/blocks/${enc(blockId)}`, jsonInit('PATCH', endHour == null ? { date, startHour } : { date, startHour, endHour }), staff),
     checkCapacity: (input) => request('/api/agenda/capacity', jsonInit('POST', input), { ...staff, notify: false }),
     findMoveSuggestion: async (input) =>
       (await request('/api/agenda/move-suggestion', jsonInit('POST', input), { ...staff, notify: false })) ?? null,

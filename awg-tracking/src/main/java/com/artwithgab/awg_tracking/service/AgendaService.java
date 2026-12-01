@@ -432,31 +432,52 @@ public class AgendaService {
 
     @Transactional
     public void moveBlock(UUID blockId, LocalDate date, double startHour) {
+        moveBlock(blockId, date, startHour, null);
+    }
+
+    /**
+     * Staff place a session by hand: another day, another start, or another length ({@code endHour}).
+     * A session that is being painted keeps its day and start; only its end may change.
+     */
+    @Transactional
+    public void moveBlock(UUID blockId, LocalDate date, double startHour, Double endHour) {
         calendarService.lockSchedule();
         Snapshot s = snapshot();
         OrderItem item = s.items().stream().filter(i -> i.getId().equals(blockId)).findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("Block not found"));
         if (item.getPaintStart() == null) throw new BadRequestException("This session is not linked to an order");
-        if (item.getProductionStatus() != ProductionStatus.NOT_STARTED) {
+        double currentStart = Hours.of(item.getPaintStart().toLocalTime());
+        double currentEnd = Hours.of(item.getPaintEnd().toLocalTime());
+        if (!Double.isFinite(startHour) || (endHour != null && !Double.isFinite(endHour))) {
+            throw new BadRequestException("Choose a paint time.").code("VALIDATION").field("startHour");
+        }
+        // The session keeps its start (also one that is not on a quarter hour) when only its end changes.
+        boolean keepsStart = date.equals(item.getPaintStart().toLocalDate()) && Math.abs(Hours.snap(startHour) - currentStart) < Hours.EPS;
+        ProductionStatus status = item.getProductionStatus();
+        if (status == ProductionStatus.FINISHED || (status != ProductionStatus.NOT_STARTED && !keepsStart)) {
             throw new ConflictException("Only not started sessions can be moved");
         }
         s.assertPaintingLocation(item, date);
-        double duration = Hours.of(item.getPaintEnd().toLocalTime()) - Hours.of(item.getPaintStart().toLocalTime());
+        double duration = endHour == null ? currentEnd - currentStart : Hours.snap(endHour) - (keepsStart ? currentStart : Hours.snap(startHour));
+        if (duration < 0.25 - Hours.EPS) {
+            throw new BadRequestException("A paint session lasts at least 15 minutes.").code("VALIDATION").field("endHour");
+        }
         CalendarIndex index = s.index();
         MarketDay day = index.dayByDate(date).orElseThrow(() -> new BadRequestException("No market day"));
         if (!s.paintingOpen(date)) throw new ConflictException("Painting is closed on this day.");
         if (s.paintingsOn(date, blockId.toString()) >= s.maxPaintings(date)) {
             throw new ConflictException("Daily painting limit reached.");
         }
-        double start = Hours.snap(startHour);
+        double start = keepsStart ? currentStart : Hours.snap(startHour);
         double end = start + duration;
-        if (start < s.paintingOpenHour(date) - Hours.EPS || end > s.paintingCloseHour(date) + Hours.EPS) {
+        // A session already under way may have started before the painting hours of today were changed.
+        if ((!keepsStart && start < s.paintingOpenHour(date) - Hours.EPS) || end > s.paintingCloseHour(date) + Hours.EPS) {
             throw new BadRequestException("Outside painting hours");
         }
         if (s.busyOn(date, blockId.toString()).stream().anyMatch(b -> Hours.overlap(start, end, b.start(), b.end()))) {
             throw new ConflictException("That time overlaps another block");
         }
-        if (date.isBefore(index.today()) || (index.isToday(day) && start < index.nowHour())) {
+        if (!keepsStart && (date.isBefore(index.today()) || (index.isToday(day) && start < index.nowHour()))) {
             throw new BadRequestException("That time has already passed");
         }
         assertBeforeHandoff(item.getDeliveryKind(), item.getHandoffDate(),

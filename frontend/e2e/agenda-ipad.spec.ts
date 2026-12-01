@@ -155,6 +155,33 @@ test.describe('Agenda iPad', () => {
     await axe(page)
   })
 
+  test('a session can be made longer or shorter from the Move dialog', async ({ page }) => {
+    await page.setViewportSize({ width: 820, height: 1180 })
+    const fixture = await httpFixture(page)
+    await signedIn(page, `/staff/agenda?date=${today}`)
+    await page.getByRole('button', { name: 'Move AWGREVIEW', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Confirm schedule change', exact: true })
+    const start = dialog.getByLabel('New start time', { exact: true })
+    const end = dialog.getByLabel('End time', { exact: true })
+    await expect(start).toHaveValue('12:00')
+    await expect(end).toHaveValue('13:00')
+    // Nothing changed yet: saving asks for a different time.
+    await dialog.getByRole('button', { name: 'Save move', exact: true }).click()
+    await expect(dialog.getByRole('alert')).toHaveText('Choose a different time.')
+    // Under 15 minutes is refused before anything is sent.
+    await end.fill('12:05')
+    await dialog.getByRole('button', { name: 'Save move', exact: true }).click()
+    await expect(dialog.getByRole('alert')).toHaveText('A session lasts at least 15 minutes.')
+    // Same start, half an hour longer.
+    await end.fill('13:30')
+    await expect(dialog).toContainText('12:00–13:30')
+    await dialog.getByRole('button', { name: 'Save move', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(fixture.mutations.filter(m => m.path === '/api/agenda/blocks/block-review')).toEqual([
+      { path: '/api/agenda/blocks/block-review', body: { date: today, startHour: 12, endHour: 13.5 } },
+    ])
+  })
+
   test('Vienna delivery block displays Vienna weekday 18–20 in the calendar (Feedback 7)', async ({ page }) => {
     await page.setViewportSize({ width: 820, height: 1180 })
     const fixture = await httpFixture(page, { mixedHandoff: true })
@@ -544,17 +571,25 @@ test.describe('Agenda iPad', () => {
     })
 
     await signedIn(page, `/staff/agenda?date=${today}`)
-    const makeRoomBtn = page.getByRole('button', { name: 'Make room · AWGREVIEW', exact: true })
+    // The card has one visible button, Move; Make room lives inside its dialog, so a stray tap moves nothing.
+    await expect(page.getByRole('button', { name: /^Make room/ })).toHaveCount(0)
+    const moveBtn = page.getByRole('button', { name: 'Move AWGREVIEW', exact: true })
+    await expect(moveBtn).toBeVisible()
+    const box = (await moveBtn.boundingBox())!
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    await moveBtn.click()
+    const moveDialog = page.getByRole('dialog', { name: 'Confirm schedule change', exact: true })
+    const makeRoomBtn = moveDialog.getByRole('button', { name: 'Make room', exact: true })
     await expect(makeRoomBtn).toBeVisible()
 
     // 409 NO_SLOT_KEEPS_PROMISE
     await makeRoomBtn.click()
-    await expect(page.getByRole('alert')).toContainText('No free slot before the handoff day')
+    await expect(moveDialog.getByRole('alert')).toContainText('No free slot before the handoff day')
 
     // 409 SESSION_NOT_MOVABLE
     mode = 'not_movable'
     await makeRoomBtn.click()
-    await expect(page.getByRole('alert')).toContainText('cannot be moved')
+    await expect(moveDialog.getByRole('alert')).toContainText('cannot be moved')
 
     // The first tap only asks: it shows where the session would go and moves nothing.
     mode = 'ok'
@@ -573,6 +608,7 @@ test.describe('Agenda iPad', () => {
     expect(calls).toEqual(['?preview=true'])
 
     // Only "Move session" makes the move.
+    await moveBtn.click()
     await makeRoomBtn.click()
     await popup.getByRole('button', { name: 'Move session', exact: true }).click()
     await expect(popup).toHaveCount(0)

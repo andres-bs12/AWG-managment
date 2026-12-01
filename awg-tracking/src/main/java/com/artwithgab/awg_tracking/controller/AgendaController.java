@@ -31,7 +31,7 @@ public class AgendaController {
 
     @PatchMapping("/blocks/{blockId}")
     public ResponseEntity<Void> moveBlock(@PathVariable UUID blockId, @Valid @RequestBody MoveBlockRequest body) {
-        agendaService.moveBlock(blockId, body.date(), body.startHour());
+        agendaService.moveBlock(blockId, body.date(), body.startHour(), body.endHour());
         return ResponseEntity.noContent().build();
     }
 
