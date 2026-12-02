@@ -5,7 +5,7 @@
 Contexto en [AGENTS.md → Martes 1 dic, tarde](../AGENTS.md).
 
 - [x] **Desplegado 2 dic 11:49:** `74b29a7` (PR #30: formulario QR en una pantalla, límite de letras por defecto 10). Copia previa `~/backups/pre-deploy-20261202T1146.sql.gz`.
-- [ ] **Dueño · Mezclar el PR #30 en `main`** para que `main` vuelva a ser lo que está en producción.
+- [x] **Mezclado 2 dic:** PR #30 en `main` por orden del dueño; `main` vuelve a ser lo que está en producción.
 - [ ] **Dueño · Límite de letras:** en Stock, «Name on the back (max. letters)» sigue en 6; guardar 10 para que rija el límite nuevo.
 - [ ] **Dueño · Pedidos atrasados, vistos el 2 dic 11:55 sin tocar:** AWGSWD5T5 (6 adornos, Post con fecha 1 dic) sigue sin formulario y sin pintar. Revisar también AWG23FDA2 y AWGDHBDX2.
 - [ ] **Cabecera y pie con texto al 200 % en teléfonos de 320 px:** se desbordan con las fuentes del CI (visto al probar el formulario, 1 dic). Sin arreglar.
