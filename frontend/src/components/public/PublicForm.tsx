@@ -5,8 +5,8 @@ import styles from './PublicForm.module.css'
 export function PublicPage({ className = '', variant = 'form', ...props }: HTMLAttributes<HTMLDivElement> & { variant?: 'form' | 'status' }) {
   return <div {...props} data-public-page className={`${styles.page} ${variant === 'status' ? styles.state : ''} ${className}`} />
 }
-export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
-  return <header className={styles.header}><h1>{title}</h1>{children && <div className={styles.lead}>{children}</div>}</header>
+export function PageHeader({ title, children, id }: { title: string; children?: ReactNode; id?: string }) {
+  return <header className={styles.header}><h1 id={id} tabIndex={id ? -1 : undefined}>{title}</h1>{children && <div className={styles.lead}>{children}</div>}</header>
 }
 export function InsetNote({ children, tone }: { children: ReactNode; tone?: 'warning' }) { return <div className={styles.inset} data-tone={tone}>{children}</div> }
 /** The form's action row: in normal flow at the end of the card on every viewport (owner, 2026-11-12). */

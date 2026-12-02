@@ -23,3 +23,7 @@
 .remove:focus-visible { outline: none; }
 @media (hover: hover) { .add:hover:not([aria-disabled='true']), .remove:hover:enabled span { background: var(--color-selection-hover); } }
 .add[aria-disabled='true'], .remove:disabled span { background: var(--color-disabled-surface); color: var(--color-disabled-text); cursor: wait; }
+/* QR form (labelledAdd): the add tile is a square like the photos beside it, with its label in words under the plus. */
+.add[data-labelled='true'] { align-content: center; justify-items: center; gap: var(--space-1); padding: var(--space-1); text-align: center; }
+.add[data-labelled='true'] .plus { font-size: var(--type-h2-size); line-height: 1; }
+.add[data-labelled='true'] .addLabel { font-size: var(--type-hint-size); line-height: 1.2; font-weight: var(--type-button-weight); text-wrap: balance; }

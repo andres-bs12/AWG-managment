@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { BuyItem } from '../../lib/buyDraft'
 import { useLocale } from '../../i18n/LocaleContext'
 import { CatFace, DogFace } from './PetFaces'
@@ -27,6 +27,21 @@ export function OrnamentPreview({ item, static: isStatic = false, side: chosenSi
   // null = follow the name option (show the back while a name is on); a click pins a side.
   const [side, setSide] = useState<OrnamentSide | null>(null)
   const instance = useId()
+  const nameText = useRef<SVGTextElement>(null)
+  // SVG `textLength` forces an exact width, so it is set only when the name is really wider than the ball
+  // (150 of the 200 view-box units); the script font may arrive after the first paint, hence the second measure.
+  useLayoutEffect(() => {
+    const fitName = () => {
+      const node = nameText.current
+      if (!node || typeof node.getComputedTextLength !== 'function') return
+      node.removeAttribute('textLength'); node.removeAttribute('lengthAdjust')
+      if (node.getComputedTextLength() > 150) { node.setAttribute('textLength', '150'); node.setAttribute('lengthAdjust', 'spacingAndGlyphs') }
+    }
+    fitName()
+    let active = true
+    void document.fonts?.ready.then(() => { if (active) fitName() })
+    return () => { active = false }
+  }, [item.backName])
   // Without a typed name the back is empty, so the front stays in view until there is a name to show.
   const pinned = onSideChange ? chosenSide : (chosenSide ?? side)
   const showBack = !isStatic && item.withName && !!item.backName.trim() && (pinned ?? 'back') === 'back'
@@ -59,7 +74,8 @@ export function OrnamentPreview({ item, static: isStatic = false, side: chosenSi
           {/* Globe turn: the painted side slides across the curved surface and compresses at the rim. */}
           <g clipPath={`url(#${svgId}-ball)`}>
             <g className={styles.front}><g transform="translate(43 75) scale(1.14)"><CatFace className={styles.cat} disc={disc}/><DogFace className={styles.dog} disc={disc}/></g></g>
-            <text x="100" y="146" textAnchor="middle" className={styles.back} data-color={shade}>{script(item.backName)}</text>
+            {/* A name wider than the ball is squeezed to its width (measured, see fitName): a narrow long name is left alone. */}
+            <text ref={nameText} x="100" y="146" textAnchor="middle" className={styles.back} data-color={shade}>{script(item.backName)}</text>
           </g>
           <circle cx="100" cy="132" r="88" fill={`url(#${svgId}-shade)`} className={styles.shade}/>
           {item.finish === 'shiny' && <g key={`${item.color}-shiny`} className={styles.gloss}><path d="M44 106c6-24 21-42 41-48" fill="none" stroke="var(--ornament-highlight)" strokeWidth="8" strokeLinecap="round"/><path className={styles.glint} d="M57 65 L130 205" stroke="var(--ornament-glint)" strokeWidth="12"/></g>}

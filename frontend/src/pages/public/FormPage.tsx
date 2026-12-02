@@ -1,6 +1,6 @@
 import { DEFAULT_BACK_NAME_MAX, paintedNameValid } from '../../lib/paintedName'
 import { keepFormFocusVisible } from '../../lib/publicFormFocus'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { CustomerFormView, OrderItem } from '../../domain/types'
@@ -16,15 +16,13 @@ import { PublicPage, PageHeader, PublicState, ErrorSummary, FormActions } from '
 import shell from '../../components/public/PublicForm.module.css'
 import { ContactFields, type ContactValues } from '../../components/public/ContactFields'
 import { OrnamentLoader } from '../../components/public/OrnamentLoader'
+import { OptionalNote } from '../../components/public/OptionalNote'
 import { MAX_PHOTOS } from '../../components/public/PhotoTiles'
-import { ProgressSteps } from '../../components/ui/ProgressSteps'
 import { Button } from '../../components/ui/Button'
 import { ButtonLink } from '../../components/ui/ButtonLink'
 import { FormItems } from './form/FormItems'
-import { FormReview } from './form/FormReview'
 import styles from './FormPage.module.css'
 
-type Step = 'details' | 'review'
 type Terminal = 'expired' | 'cancelled' | 'invalid' | 'locked' | null
 const terminalTitle = { expired: 'formExpiredTitle', cancelled: 'formCancelledTitle', invalid: 'formInvalidTitle', locked: 'formLockedTitle' } as const
 const empty: FormDraft = { customerName: '', phone: '', email: '', address: { line1: '', line2: '', postalCode: '', city: '' }, items: [] }
@@ -64,12 +62,10 @@ function CustomerForm({ token }: { token: string }) {
   const [retry, setRetry] = useState(0)
   const [issue, setIssue] = useState<unknown>(null)
   const [terminal, setTerminal] = useState<Terminal>(null)
-  const [step, setStep] = useState<Step>('details')
   const [draft, setDraft] = useState<FormDraft>(empty)
   // Store translation keys for local validation and translate server problems at render time.
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [serverField, setServerField] = useState<{ id: string; issue: unknown } | null>(null)
-  const [validFields, setValidFields] = useState<string[]>([])
   const [photoErrors, setPhotoErrors] = useState<Record<string, string>>({})
   const [reading, setReading] = useState(0)
   const [sending, setSending] = useState(false)
@@ -78,10 +74,24 @@ function CustomerForm({ token }: { token: string }) {
   const sendingRef = useRef(false)
   // The letter limit is a staff setting; the server re-checks it, so the default is only a fallback.
   const [backNameMax, setBackNameMax] = useState(DEFAULT_BACK_NAME_MAX)
-  useEffect(() => { let active = true; api.shop.getConfig().then(config => { if (active && config.backNameMax) setBackNameMax(config.backNameMax) }).catch(() => {}); return () => { active = false } }, [])
+  const alive = useRef(true)
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const loadLimit = useCallback(() => api.shop.getConfig()
+    .then(config => { if (alive.current && config.backNameMax) setBackNameMax(config.backNameMax); return true })
+    .catch(() => false), [])
+  // On a weak connection the first read can fail: without the saved limit the hint and the green state would promise
+  // more letters than the server accepts, so it is read again.
+  // Two more tries at most, spread out with a random delay: many phones at a busy stall must not hit a struggling
+  // server in step (security review, 2026-12-01).
+  useEffect(() => {
+    let cancelled = false, timer = 0, tries = 0
+    const read = () => { void loadLimit().then(ok => { if (!ok && !cancelled && ++tries < 3) timer = window.setTimeout(read, 2000 * tries + Math.random() * 2000) }) }
+    read()
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [loadLimit])
   const uploads = useRef(new Set<string>())
-  const focusRequest = useRef<string | null>('form-heading')
-  const heading = useRef<HTMLHeadingElement>(null)
+  // One screen: nothing takes the focus on load. A failed check or send asks for the field or the message.
+  const focusRequest = useRef<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -98,7 +108,7 @@ function CustomerForm({ token }: { token: string }) {
   useEffect(() => {
     if (loading || !view || terminal) return
     try { sessionStorage.setItem(formDraftKey(token), serializeFormDraft(draft)) } catch { const timer = window.setTimeout(() => setStorageError(true), 0); return () => window.clearTimeout(timer) }
-  }, [draft, token, view, loading, step, terminal])
+  }, [draft, token, view, loading, terminal])
 
   useEffect(() => {
     if (loading) return
@@ -108,14 +118,15 @@ function CustomerForm({ token }: { token: string }) {
       const field = document.getElementById(id) ?? document.getElementById(id.replace('photos-', 'photos-block-'))
       const details = field?.closest('details')
       if (details) details.open = true
-      field?.focus(); focusRequest.current = null
+      // The field may already hold the focus (the send button keeps it there): focusing again would not scroll.
+      field?.focus({ preventScroll: true }); field?.scrollIntoView({ block: 'center', behavior: 'instant' }); focusRequest.current = null
     }
-  }, [loading, terminal, step, errors, serverField, view, issue])
+  }, [loading, terminal, errors, serverField, view, issue])
 
   useEffect(() => {
-    const title = loading ? t('formTitle') : terminal ? t(terminalTitle[terminal]) : step === 'review' ? t('formReviewStep') : t((view?.items ?? (view ? [view.item] : [])).length > 1 ? 'formTitleMany' : 'formTitle')
+    const title = loading || !terminal ? t('formTitle') : t(terminalTitle[terminal])
     document.title = `${title} · ${t('brand')}`
-  }, [loading, terminal, step, view, t])
+  }, [loading, terminal, view, t])
 
   const formItems = view ? targets(view) : []
   const displayedErrors = { ...Object.fromEntries(Object.entries(errors).map(([id, key]) => [id, t(key, { max: backNameMax })])), ...(serverField ? { [serverField.id]: apiError(serverField.issue, locale, t('shopFixErrors')).text } : {}) }
@@ -132,7 +143,6 @@ function CustomerForm({ token }: { token: string }) {
         : [handoff.marketName, handoff.date ? formatDateLabel(handoff.date, locale === 'de' ? 'de-AT' : 'en-GB') : '', handoff.fromHour != null ? t('whenFrom', { time: formatHour(handoff.fromHour) }) : ''].filter(Boolean).join(' · ')))]
 
   function clear(ids: string[]) {
-    setValidFields(current => current.filter(id => !ids.includes(id)))
     setErrors(current => Object.fromEntries(Object.entries(current).filter(([id]) => !ids.includes(id))))
     setServerField(current => current && ids.includes(current.id) ? null : current)
     setIssue(null)
@@ -153,8 +163,9 @@ function CustomerForm({ token }: { token: string }) {
     const found: Record<string, string> = {}
     for (const item of draft.items) {
       const source = formItems.find(row => row.id === item.orderItemId)
-      if (source?.withName && !paintedNameValid(item.backName, backNameMax, source.backName)) found[`back-${item.orderItemId}`] = item.backName ? 'formPaintedNameTooLong' : 'formNeedBackName'
+      // Same order as on screen (photo, then name): the first problem found is the one that takes the focus.
       if (!item.photos.length) found[`photos-${item.orderItemId}`] = 'shopNeedPhotoShop'
+      if (source?.withName && !paintedNameValid(item.backName, backNameMax, source.backName)) found[`back-${item.orderItemId}`] = item.backName ? 'formPaintedNameTooLong' : 'formNeedBackName'
     }
     if (!draft.customerName.trim()) found['form-name'] = 'formNeedName'
     if (!draft.email.trim()) found['form-email'] = 'formNeedEmail'
@@ -170,14 +181,12 @@ function CustomerForm({ token }: { token: string }) {
   }
   function validateField(id: string) {
     const key = validate()[id]
-    setValidFields(current => key ? current.filter(value => value !== id) : [...new Set([...current, id])])
     setErrors(current => { const next = { ...current }; if (key) next[id] = key; else delete next[id]; return next })
   }
   function showErrors(found: Record<string, string>): boolean {
     if (!Object.keys(found).length) return false
-    focusRequest.current = Object.keys(found)[0]; setErrors(found); setServerField(null); setStep('details'); return true
+    focusRequest.current = Object.keys(found)[0]; setErrors(found); setServerField(null); return true
   }
-  function edit(id: string) { focusRequest.current = id; setErrors({}); setStep('details') }
   async function addFiles(id: string, files: File[]) {
     if (uploads.current.has(id)) return
     const current = draft.items.find(item => item.orderItemId === id)
@@ -194,7 +203,7 @@ function CustomerForm({ token }: { token: string }) {
   }
   async function submit() {
     if (sendingRef.current || uploads.current.size || showErrors(validate())) return
-    sendingRef.current = true; setSending(true); setIssue(null)
+    sendingRef.current = true; setSending(true); setIssue(null); setServerField(null)
     try {
       const result = await api.forms.submitForm(token, { address: view?.needsAddress ? draft.address : undefined, customerName: draft.customerName, phone: draft.phone, email: draft.email, locale,
         items: draft.items.map(({ orderItemId, petName, backName, note, photos }) => ({ orderItemId, petName: formItems.find(source => source.id === orderItemId)?.withName && backName.trim() ? petNameFromBack(backName) : petName, backName, note, photos })),
@@ -213,7 +222,9 @@ function CustomerForm({ token }: { token: string }) {
       const itemIds: Record<string, string> = { petName: 'back', backName: 'back', note: 'note', photos: 'photos' }
       const contactIds: Record<string, string> = { customerName: 'form-name', phone: 'form-phone', email: 'form-email', address: 'form-line1', 'address.line1': 'form-line1', 'address.line2': 'form-line2', 'address.postalCode': 'form-postal', 'address.city': 'form-city' }
       const id = item && itemIds[name] ? `${itemIds[name]}-${item.orderItemId}` : contactIds[field]
-      if (id) { focusRequest.current = id; setErrors({}); setServerField({ id, issue: error }); setStep('details') }
+      // A refused name usually means the letter limit on screen is not the saved one: read it again.
+      if (name === 'backName' || name === 'petName') void loadLimit()
+      if (id) { focusRequest.current = id; setErrors({}); setServerField({ id, issue: error }) }
       // A failed send must be seen: the message takes the focus, which also scrolls it into view on a phone.
       else { focusRequest.current = 'form-issue'; setIssue(error) }
     } finally { sendingRef.current = false; setSending(false) }
@@ -226,28 +237,45 @@ function CustomerForm({ token }: { token: string }) {
     {view && terminal === 'locked' ? <ButtonLink to={`/track/${encodeURIComponent(view.orderCode)}`}>{t('goTrack')}</ButtonLink> : <ButtonLink to="/">{t('backHome')}</ButtonLink>}
   </PublicState>
 
-  const ornamentCount = allItems.length
-  const stepLabels = [t(ornamentCount > 1 ? 'formOrnamentsMany' : 'formOrnamentsOne'), t('formReviewStep')]
-  return <form data-public-page className={`${shell.page} ${styles.form}`} noValidate onFocus={keepFormFocusVisible} onSubmit={event => { event.preventDefault(); if (uploads.current.size) return; if (step === 'review') void submit(); else if (!showErrors(validate())) { setErrors({}); setServerField(null); focusRequest.current = 'form-heading'; setStep('review') } }}>
-    <PageHeader title={t(ornamentCount > 1 ? 'formTitleMany' : 'formTitle')}><p>{t('formLead')}</p></PageHeader>
-    <ProgressSteps labels={stepLabels} current={step === 'details' ? 0 : 1} label={t('progress', { n: step === 'details' ? 1 : 2, total: 2 })} compact />
+  // A contact field turns green as soon as what is in it is acceptable (the same rules `validate` applies on send).
+  const problems = validate()
+  const filled: Record<string, string> = { 'form-name': draft.customerName, 'form-email': draft.email, 'form-phone': draft.phone,
+    ...(view.needsAddress ? { 'form-line1': draft.address.line1, 'form-postal': draft.address.postalCode, 'form-city': draft.address.city ?? '' } : {}) }
+  const validFields = Object.keys(filled).filter(id => filled[id].trim() && !problems[id] && !displayedErrors[id])
+  const contactDone = validFields.length === Object.keys(filled).length
+  // One screen and one button that sends (owner, 2026-12-01): customers took "Weiter" for the end and left the
+  // review step without sending. What was set at the stall is shown closed; what is missing is a short checklist.
+  return <form data-public-page className={`${shell.page} ${styles.form}`} noValidate onFocus={keepFormFocusVisible}
+    // One screen: Enter (or "Go" on a phone keyboard) inside a field moves on to the next one. Only the button sends,
+    // so nobody sends before reaching the note at the end.
+    onKeyDown={event => {
+      const target = event.target as HTMLElement
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(target instanceof HTMLInputElement) || target.type === 'file') return
+      event.preventDefault()
+      const fields = [...event.currentTarget.querySelectorAll<HTMLElement>('input:not([type="file"]), textarea, button[type="submit"]')]
+      fields[fields.indexOf(target) + 1]?.focus()
+    }}
+    onSubmit={event => { event.preventDefault(); if (uploads.current.size) return; void submit() }}>
+    <PageHeader id="form-heading" title={t('formTitle')}><p>{t(view.alreadySubmitted && draft.items.every(item => item.photos.length > 0 && !item.photosNeedReload) ? 'formLeadSaved' : 'formLead')}</p></PageHeader>
     {storageError && <p className={styles.muted} role="status">{t('shopStorageError')}</p>}
     {issue != null && <p id="form-issue" tabIndex={-1} className={styles.error} role="alert">{apiError(issue, locale, t('formSaveError')).text}</p>}
     <section className={styles.step} aria-labelledby="form-heading">
-      <header className={styles.stepHeader}>
-        <h2 ref={heading} id="form-heading" tabIndex={-1}>{step === 'details' ? stepLabels[0] : stepLabels[1]}</h2>
-        {step === 'details' && <p className={styles.muted}>{t('formCanEdit')}</p>}
-      </header>
+      {/* Keeps the outline h1 → h2 → h3 (ornament headings, the order strip and the error summary are h3). */}
+      <h2 className="visually-hidden">{t(allItems.length > 1 ? 'formOrnamentsMany' : 'formOrnamentsOne')}</h2>
       <ErrorSummary errors={summaryErrors} onFocus={id => { const control = document.getElementById(id) ?? document.getElementById(id.replace('photos-', 'photos-block-')); const details = control?.closest('details'); if (details) details.open = true; control?.focus() }} />
-      {step === 'details' ? <div className={styles.details}>
+      <div className={styles.details}>
         <div className={styles.ornaments}><FormItems backNameMax={backNameMax} items={view.items ?? [view.item]} draft={draft.items} errors={displayedErrors} photoErrors={Object.fromEntries(Object.entries(photoErrors).map(([id, key]) => [id, key ? t(key) : '']))} patch={patchItem} addFiles={addFiles} validate={validateField} /></div>
-        <div className={styles.contact}><ContactFields prefix="form" values={{ ...draft, ...draft.address, line2: draft.address.line2 ?? '' }} onChange={patchContact} error={id => displayedErrors[id]} onBlur={validateField} withAddress={view.needsAddress} announceErrors={false} validFields={validFields} deliveryPhone={view.needsAddress} /></div>
-      </div> : <FormReview view={view} draft={draft} handoffs={handoffs} edit={edit} />}
+        <div className={`${styles.contact} ${styles.task}`} data-done={contactDone}><ContactFields prefix="form" values={{ ...draft, ...draft.address, line2: draft.address.line2 ?? '' }} onChange={patchContact} error={id => displayedErrors[id]} onBlur={validateField} withAddress={view.needsAddress} announceErrors={false} validFields={validFields} deliveryPhone={view.needsAddress} examples /></div>
+        {/* The optional note comes last (owner, 2026-12-01), open and with an example of what to write. */}
+        <div className={styles.notes}>{draft.items.map(item => <OptionalNote key={item.orderItemId} open id={`note-${item.orderItemId}`} placeholder={t('formNotePlaceholder')}
+          label={draft.items.length > 1 ? `${t('optionalNote')} · ${t('ornamentN', { n: allItems.findIndex(row => row.id === item.orderItemId) + 1 })}` : undefined}
+          value={item.note} onChange={note => patchItem(item.orderItemId, { note })} error={displayedErrors[`note-${item.orderItemId}`]} announceError={false} />)}</div>
+        {handoffs.length > 0 && <div className={styles.agreed}><p className={styles.muted}>{t('formAgreed')}</p>{handoffs.map(line => <p key={line} className={styles.chosenFacts}>{line}</p>)}</div>}
+      </div>
     </section>
-    <FormActions className={step === 'review' ? styles.reviewActions : ''}>
+    <FormActions>
       {/* Keep blur validation from moving the button before a mouse click submits. */}
-      <Button type="submit" size="lg" disabled={sending || reading > 0} aria-busy={sending || reading > 0} onMouseDown={event => event.preventDefault()}>{reading ? t('photoReading') : sending ? t('formSending') : step === 'details' ? t('continue') : t('send')}</Button>
-      {step === 'review' && <Button className={styles.back} variant="secondary" size="lg" disabled={sending} onClick={() => { setErrors({}); focusRequest.current = 'form-heading'; setStep('details') }}>{t('back')}</Button>}
+      <Button type="submit" size="lg" disabled={sending || reading > 0} aria-busy={sending || reading > 0} onMouseDown={event => event.preventDefault()}>{reading ? t('photoReading') : sending ? t('formSending') : t('send')}</Button>
     </FormActions>
   </form>
 }

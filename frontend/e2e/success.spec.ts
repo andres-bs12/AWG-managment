@@ -205,7 +205,7 @@ test('cancelled checkout says nothing was charged and restores the saved design'
   await expect(page.locator('input[id^="back-"]')).toHaveValue('LUNA')
   await page.locator('summary').filter({ hasText: 'Notiz für Gaby' }).click()
   await expect(page.locator('textarea[id^="note-"]')).toHaveValue('Keep the white whiskers')
-  await expect(page.getByRole('status').filter({ hasText: 'Fotos können nach dem Neuladen' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Bitte füge die Fotos noch einmal hinzu.' })).toBeVisible()
   await expect(page.getByRole('img', { name: 'Foto 1 von Luna', exact: true })).toHaveCount(0)
   await page.locator('input[type=file]').setInputFiles(photo)
   await expect(page.getByRole('img', { name: 'Foto 1 von Luna', exact: true })).toBeVisible()

@@ -65,7 +65,12 @@ test('a staff note typed in New sale reaches the created order', async ({ page }
   const note = page.getByLabel('Staff note (optional)')
   await expect(note).toHaveAttribute('maxlength', '1000')
   await note.fill('Gift wrap, collected by her sister')
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  // Prices arrive a moment after the page: until then Continue answers "still loading". Press it again until the
+  // payment step opens (the test used to press once and time out when it was faster than the prices).
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Continue', exact: true }).click({ timeout: 4000 })
+    await expect(page.getByRole('radio', { name: 'Cash', exact: true })).toBeAttached({ timeout: 4000 })
+  }).toPass({ timeout: 20_000 })
   await page.getByRole('radio', { name: 'Cash', exact: true }).locator('..').click()
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: /AWG/ })).toBeVisible()

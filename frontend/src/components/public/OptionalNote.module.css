@@ -12,3 +12,4 @@
 .field > :global([data-field-control]) { margin-top: 0; }
 .note textarea { display: block; }
 @media (prefers-reduced-motion: reduce) { .note summary::after { transition: none; } }
+.area { display: block; }

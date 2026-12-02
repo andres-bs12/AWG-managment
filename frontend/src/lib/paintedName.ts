@@ -1,5 +1,5 @@
 /** Letters allowed on the back until the server says otherwise (PricingService.DEFAULT_BACK_NAME_MAX). */
-export const DEFAULT_BACK_NAME_MAX = 5
+export const DEFAULT_BACK_NAME_MAX = 10
 /** Highest limit staff may choose on the Stock screen (PricingService.BACK_NAME_MAX_LIMIT). */
 export const BACK_NAME_MAX_LIMIT = 20
 

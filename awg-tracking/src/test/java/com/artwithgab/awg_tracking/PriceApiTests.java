@@ -42,9 +42,9 @@ class PriceApiTests extends ApiTestSupport {
                 .andExpect(jsonPath("$.shippingFee").value(5.0))
                 .andExpect(jsonPath("$.postCollectionDays[0]").value("tuesday"))
                 .andExpect(jsonPath("$.postCollectionDays[1]").value("friday"))
-                .andExpect(jsonPath("$.backNameMax").value(5))
+                .andExpect(jsonPath("$.backNameMax").value(10))
                 .andExpect(jsonPath("$.revision").value(0));
-        mvc.perform(withIp(get("/api/shop/config"))).andExpect(jsonPath("$.backNameMax").value(5));
+        mvc.perform(withIp(get("/api/shop/config"))).andExpect(jsonPath("$.backNameMax").value(10));
     }
 
     @Test void anExistingPriceRowWithoutShippingSettingsUsesDefaults() throws Exception {

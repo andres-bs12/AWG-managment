@@ -27,11 +27,12 @@ test('Track calls only ready-made ornaments "not personalised"', () => {
 
 test('the back-name field keeps letters only and never cuts a long name off', () => {
   assert.equal(backNameInput('Lu-na 2'), 'Luna')
-  assert.equal(backNameInput('Maximilian'), 'Maximilian')
-  assert.equal(backNameTooLong('Maximilian'), true)
-  assert.equal(backNameTooLong('Müller'), true)
+  assert.equal(backNameInput('Maximiliane'), 'Maximiliane')
+  // The default limit is 10 letters; staff can set another one in Stock.
+  assert.equal(backNameTooLong('Maximiliane'), true)
+  assert.equal(backNameTooLong('Maximilian'), false)
+  assert.equal(backNameTooLong('Müller', 5), true)
   assert.equal(backNameTooLong('Müller', 6), false)
-  assert.equal(backNameTooLong('Mülla'), false)
 })
 
 test('a phone number needs at least 6 digits in /buy and /form', () => {

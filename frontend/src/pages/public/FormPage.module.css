@@ -1,39 +1,52 @@
-.form { display: grid; gap: var(--space-5); }
-.form > nav { margin: 0; }
+/* Older customers fill this in on a phone at the stall (owner, 2026-12-01): the whole form reads one step larger
+   and the photo tiles are bigger. Only the tokens change, so every shared component follows. */
+.form { display: grid; gap: var(--space-5);
+  --type-body-size: var(--type-form-body-size); --type-label-size: var(--type-form-body-size); --type-button-size: var(--type-form-body-size);
+  --type-hint-size: var(--type-form-hint-size); --fs-body: var(--type-form-body-size); --fs-small: var(--type-form-hint-size);
+  --size-photo: var(--size-photo-form);
+  font-size: var(--type-form-body-size); }
 .step { display: grid; gap: var(--space-5); min-width: 0; }
-.stepHeader { display: grid; gap: var(--space-2); }
 .details { display: grid; gap: var(--space-6); min-width: 0; }
-.ornaments { display: grid; gap: var(--space-5); min-width: 0; }
-.contact { min-width: 0; padding-top: var(--space-5); border-top: var(--border-thin) solid var(--color-border); }
-.reviewActions { flex-direction: column; }
-.form .reviewActions > button { flex: none; width: 100%; }
-@media (min-width: 768px) { .reviewActions { flex-direction: row; } .form .reviewActions > button { flex: 1; width: auto; } .form .reviewActions > .back { order: -1; } }
-.step h2 { margin: 0; font-family: var(--font-display); font-size: var(--type-h2-size); line-height: var(--type-h2-line); font-weight: var(--type-h2-weight); letter-spacing: var(--type-h2-tracking); }
-.step h2:focus { outline: none; box-shadow: none; }
+/* Ornaments sit straight on the page card, separated by the same divider as the contact section. */
+.ornaments { display: grid; gap: var(--space-6); min-width: 0; }
+.item + .item { padding-top: var(--space-6); border-top: var(--border-thin) solid var(--color-border); }
+/* Dividers breathe: 32px above and below each one (owner, 2026-12-01: 24px read as cramped at the larger text size). */
+.contact { min-width: 0; padding-top: var(--space-6); border-top: var(--border-thin) solid var(--color-border); }
 .item { display: grid; gap: var(--space-5); min-width: 0; }
 .item h3 { margin: 0; font-family: var(--font-display); font-size: var(--type-h3-size); line-height: var(--type-h3-line); font-weight: var(--type-h3-weight); letter-spacing: var(--type-h3-tracking); }
-.editor { display: grid; gap: var(--space-6); min-width: 0; }
-/* Fields keep their own height: beside the taller preview the column must not stretch its rows (dead gap). */
-.fields { display: grid; align-content: start; gap: var(--space-5); min-width: 0; }
-.fields > * { margin: 0; }
-.preview { width: min(100%, var(--size-preview-desktop)); justify-self: center; }
-.facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0; }
-.facts > div { display: flex; gap: var(--space-2); }
-.facts dt { color: var(--color-text-muted); }
-.facts dd { margin: 0; font-weight: var(--type-label-weight); }
+.item h3:focus, .form h1:focus { outline: none; box-shadow: none; }
 .muted { text-wrap: pretty; margin: 0; color: var(--color-text-muted); font-size: var(--type-hint-size); line-height: var(--type-hint-line); }
-.review { display: grid; gap: var(--space-4); }
-.review > section { margin: 0; }
-.price { white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; font-weight: var(--type-label-weight); }
-.edit { min-width: var(--touch); min-height: var(--touch); padding: var(--space-1); border: 0; border-radius: var(--radius-small); background: transparent; color: var(--color-text); font: inherit; font-weight: var(--type-button-weight); text-decoration: underline; text-underline-offset: var(--space-1); cursor: pointer; }
-.edit:focus-visible { outline: none; box-shadow: var(--focus); }
 .error { margin: 0; color: var(--color-error); }
-.photos { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-.photos img { width: var(--size-photo); height: var(--size-photo); border-radius: var(--radius-control); object-fit: cover; }
-.code { display: grid; gap: var(--space-3); padding: var(--space-4); border: var(--border-thin) solid var(--color-border); border-radius: var(--radius-control); text-align: center; }
-.code strong { font-size: var(--type-h2-size); overflow-wrap: anywhere; user-select: all; }
 .form :is(input, textarea, button, summary, [tabindex]) { scroll-margin-block: var(--space-5); }
-@media (min-width: 1024px) { .editor { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; } }
 
-/* Phones at the stall: a compact ornament keeps the first field on the same screen. */
-@media (max-width: 767px) { .preview svg { max-height: var(--size-preview-mobile); } }
+/* What was already chosen: a small ornament and one line inside its own quiet box, so it reads as a closed fact
+   and never as a field. The fields below have no box (owner, 2026-12-01). */
+.chosen { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-3) var(--space-4); border: var(--border-thin) solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.chosenArt { flex: none; width: var(--size-review-art); }
+.chosenText { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.chosenFacts { margin: 0; font-weight: var(--type-label-weight); text-wrap: pretty; }
+.agreed { display: grid; gap: var(--space-1); min-width: 0; }
+.notes { display: grid; gap: var(--space-5); min-width: 0; }
+.notes > * { margin: 0; }
+/* Examples inside empty fields use the muted text colour at full opacity, so they never pass for typed text. */
+.form :is(input, textarea)::placeholder { color: var(--color-text-muted); opacity: 1; }
+
+/* What is still missing: a short list with no indent and no marks beside the labels (the owner disliked both a
+   marker column and green check circles). A field that is filled in correctly turns green itself, with a tick inside. */
+/* A divider separates what is settled (the box above) from what the customer fills in. */
+.tasks { display: grid; gap: var(--space-5); margin: var(--space-2) 0 0; padding: var(--space-6) 0 0; border-top: var(--border-thin) solid var(--color-border); list-style: none; min-width: 0; }
+.task { min-width: 0; }
+.task > * { margin: 0; }
+/* Green border and tint plus a small tick inside the field, at its end. Only colours and inner padding change, so
+   the field keeps its size (owner: "que no les cambie el size"). */
+.form :global([data-field-control]) { position: relative; }
+/* `.form.form`: the shared Field rule has the same weight as a single-class selector and may load later. */
+.form.form input[data-valid='true'] { border-color: var(--color-success); background-color: var(--color-success-surface); padding-inline-end: var(--space-7); }
+.form.form :global([data-field-control]):has(input[data-valid='true'])::after { content: ''; position: absolute; inset-inline-end: var(--space-4); top: 50%; width: var(--space-2); height: var(--space-4); border-inline-end: var(--border-control) solid var(--color-success); border-bottom: var(--border-control) solid var(--color-success); transform: translateY(-50%) rotate(45deg); pointer-events: none; }
+/* The postcode field is too narrow for four digits plus a tick: it turns green without one. */
+.form.form input[id$='-postal'][data-valid='true'] { padding-inline-end: var(--space-3); }
+.form.form :global([data-field-control]):has(input[id$='-postal'][data-valid='true'])::after { content: none; }
+/* At 200% text on a narrow phone one long word in the title ("Bestellung") was wider than the card and pushed every
+   field past the edge. No child may widen the column, and the title breaks (with a hyphen where the browser can). */
+.form > * { min-width: 0; }
+.form h1 { overflow-wrap: break-word; hyphens: auto; }

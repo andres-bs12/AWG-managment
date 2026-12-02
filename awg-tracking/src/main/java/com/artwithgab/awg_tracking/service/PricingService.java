@@ -35,7 +35,7 @@ public class PricingService {
     private final Clock clock;
 
     /** Letters allowed in the name painted on the back until staff choose another limit. */
-    public static final int DEFAULT_BACK_NAME_MAX = 5;
+    public static final int DEFAULT_BACK_NAME_MAX = 10;
     /** Highest limit staff may set; request DTOs accept back names up to this length. */
     public static final int BACK_NAME_MAX_LIMIT = 20;
 

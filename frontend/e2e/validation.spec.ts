@@ -43,7 +43,8 @@ test('photo upload rejects invalid and oversized files and limits the count', as
   await upload.setInputFiles({ name: 'bad.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') })
   await expect(page.getByRole('alert').filter({ hasText: /Foto|photo/i })).toBeVisible()
   await upload.setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: Buffer.alloc(10 * 1024 * 1024 + 1) })
-  await expect(page.getByRole('alert').filter({ hasText: /10 MB/ })).toBeVisible()
+  // The message says what to do; nobody knows a photo's size in MB.
+  await expect(page.getByRole('alert').filter({ hasText: /zu groß|too large/ })).toBeVisible()
   await upload.setInputFiles(Array.from({ length: 7 }, () => photo))
   await expect(page.getByRole('alert').filter({ hasText: /6/ })).toBeVisible()
   await expect(page.locator('img[alt^="Foto"]')).toHaveCount(6)
@@ -85,9 +86,10 @@ for (const field of ['petName', 'backName']) test(`server ${field} rejection foc
 test('paid lettering is checked after uppercase expansion before leaving design', async ({ page }) => {
   await open(page, 'en'); await choose(page)
   await page.getByRole('radio', { name: /^Yes,/ }).check()
-  await page.locator('input[id^="back-"]').fill('ßßß')
+  // Six ß become twelve letters in upper case: over the default limit of 10.
+  await page.locator('input[id^="back-"]').fill('ßßßßßß')
   await pet(page)
   await next(page).click()
   await expect(page.locator('input[id^="back-"]')).toBeFocused()
-  await expect(page.locator('[id^="back-"][id$="-error"]')).toContainText('1–5')
+  await expect(page.locator('[id^="back-"][id$="-error"]')).toContainText('1–10')
 })
