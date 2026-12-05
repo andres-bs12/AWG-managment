@@ -196,7 +196,33 @@ class FormTrackApiTests extends ApiTestSupport {
         MvcResult res = submit(c, new MockMultipartFile("photo-p1", "huge.jpg", "image/jpeg", beyond));
         assertEquals(400, res.getResponse().getStatus());
         assertEquals("PHOTO_TOO_LARGE", this.<String>read(res, "$.code"));
-        assertEquals("photos", this.<String>read(res, "$.field"));
+        assertEquals("items[0].photos", this.<String>read(res, "$.field"));
+    }
+
+    /** With several ornaments the answer names the ornament of the refused photo, not always the first one. */
+    @Test
+    void aRefusedPhotoIsAnsweredAtItsOwnOrnament() throws Exception {
+        String staff = login();
+        String sat = dayId(staff, SAT);
+        String orderId = saleOk(staff, customItem(false, TUE, 10.0, 11.0, "market", sat, 14.0),
+                customItem(false, TUE, 11.0, 12.0, "market", sat, 14.0));
+        MvcResult order = mvc.perform(get("/api/orders/" + orderId).header("Authorization", bearer(staff))).andReturn();
+        MvcResult bundle = mvc.perform(get("/api/orders/" + orderId + "/bundle").header("Authorization", bearer(staff))).andReturn();
+        List<String> items = com.jayway.jsonpath.JsonPath.read(bundle.getResponse().getContentAsString(), "$.items[*].id");
+        Map<String, Object> payload = Map.of(
+                "customerName", "Maria Muster", "phone", "+43 660 1234567", "email", "maria@example.com",
+                "items", List.of(
+                        Map.of("orderItemId", items.get(0), "petName", "Bella", "backName", "", "note", "",
+                                "photos", List.of(Map.of("id", "p1", "name", "bella.jpg"))),
+                        Map.of("orderItemId", items.get(1), "petName", "Luna", "backName", "", "note", "",
+                                "photos", List.of(Map.of("id", "p2", "name", "luna.jpg")))));
+        MvcResult res = mvc.perform(withIp(multipart("/api/forms/" + this.<String>read(order, "$.formToken"))
+                .file(new MockMultipartFile("payload", "payload", "application/json", json(payload).getBytes()))
+                .file(new MockMultipartFile("photo-p1", "bella.jpg", "image/jpeg", JPEG))
+                .file(new MockMultipartFile("photo-p2", "luna.jpg", "image/jpeg", "<html>not an image</html>".getBytes())))).andReturn();
+        assertEquals(400, res.getResponse().getStatus());
+        assertEquals("PHOTO_INVALID", this.<String>read(res, "$.code"));
+        assertEquals("items[1].photos", this.<String>read(res, "$.field"));
     }
 
     @Test

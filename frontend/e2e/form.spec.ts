@@ -746,6 +746,8 @@ test('a camera-sized photo is sent as a small plain JPEG', async ({ page }) => {
 // Incident of 2026-12-05: a customer screenshotted her photo on an iPhone and the form answered "too large".
 // The 10 MB check ran on the original, before the form shrank it; a screenshot of a photo weighs 12 MB and more.
 test('a phone screenshot of a photo is taken as it comes and sent as a small JPEG', async ({ page }) => {
+  // Building and redrawing a 20 MB picture takes seconds; several at once on a cold server pass the usual 30 s.
+  test.slow()
   const screenshot = screenshotPng()
   expect(screenshot.length).toBeGreaterThan(10 * 1024 * 1024)
   await openForm(page)
@@ -768,6 +770,8 @@ test('a phone screenshot of a photo is taken as it comes and sent as a small JPE
 })
 
 test('a photo full of detail is stepped down until it weighs at most 1 MB', async ({ page }) => {
+  // Building and redrawing a 20 MB picture takes seconds; several at once on a cold server pass the usual 30 s.
+  test.slow()
   await openForm(page)
   const sent = await page.evaluate(async () => {
     const preparePath = '/src/lib/photoPrepare.ts'

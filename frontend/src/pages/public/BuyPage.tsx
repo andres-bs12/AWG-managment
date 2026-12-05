@@ -70,6 +70,9 @@ export function BuyPage() {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const didNavigate = useRef(false)
   const pendingErrorFocus = useRef<string | null>(null)
+  // Photos being read: one read per ornament at a time, and the step waits for them.
+  const uploads = useRef(new Set<string>())
+  const [reading, setReading] = useState(0)
   const editorBar = useRef<HTMLDivElement>(null)
   const [barStuck, setBarStuck] = useState(false)
 
@@ -107,7 +110,8 @@ export function BuyPage() {
   useEffect(() => {
     const id = pendingErrorFocus.current
     if (!id) return
-    const target = document.getElementById(id)
+    // With all six photos there is no add button: the photo block takes the focus instead.
+    const target = document.getElementById(id) ?? document.getElementById(id.replace(/^photos-/, 'photos-block-'))
     if (!target || !target.getClientRects().length) return
     target.focus({ preventScroll: true })
     target.scrollIntoView({ block: 'center' })
@@ -273,10 +277,12 @@ export function BuyPage() {
   }
   function go(next: number) { void api.metrics.track({ event: 'buy_step', step: (['design', 'delivery', 'review'] as const)[next] }).catch(() => {}); didNavigate.current = true; setErrors({}); setServerError(''); setPreviewChoice(null); setRemoved(null); void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { state: { buyStep: next } }) }
   async function addFiles(uid: string, files: File[] | null) {
-    if (!files) return
+    if (!files || uploads.current.has(uid)) return
     const available = MAX_PHOTOS - (draft.items.find((item) => item.uid === uid)?.photos.length ?? MAX_PHOTOS)
     const selected = files.slice(0, available)
-    const results = await readPhotos(selected, api.uploads.toPhoto)
+    uploads.current.add(uid); setReading(count => count + 1)
+    let results: PromiseSettledResult<Photo>[]
+    try { results = await readPhotos(selected, api.uploads.toPhoto) } finally { uploads.current.delete(uid); setReading(count => count - 1) }
     const added = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []) as Photo[]
     setPhotoErrors((current) => ({ ...current, [uid]: photoErrorKey(results) || (files.length > available ? 'shopPhotoLimit' : '') }))
     setDraft((current) => ({ ...current, items: current.items.map((item) => item.uid === uid ? { ...item, photos: [...item.photos, ...added].slice(0, MAX_PHOTOS), photosNeedReload: added.length ? false : item.photosNeedReload } : item) }))
@@ -284,7 +290,7 @@ export function BuyPage() {
     if (added.length) setErrors(current => { const next = { ...current }; delete next[`photos-${uid}`]; return next })
   }
   async function pay() {
-    if (busyRef.current || showErrors(validate(4))) return
+    if (busyRef.current || uploads.current.size || showErrors(validate(4))) return
     // Availability can change while a customer is on a later step.
     for (let index = 0; index < 4; index++) {
       const found = validate(index)
@@ -373,6 +379,7 @@ export function BuyPage() {
 
   const activeItem = draft.items.find(item => item.uid === activeUid) ?? draft.items[0]
   function next() {
+    if (uploads.current.size) return
     if (step === 2) { void pay(); return }
     if (step === 1) { const found = { ...validate(2), ...validate(3) }; if (!showErrors(found)) { setReturnReview(false); go(2) }; return }
     // One ornament is one page on every screen size: the whole design is checked at once.
@@ -467,6 +474,6 @@ export function BuyPage() {
       {step === 2 && <BuyReviewStep {...stepProps} go={(index, uid, _sub, field) => { pendingErrorFocus.current = field ?? null; if (uid) setActiveUid(uid); setChangedSection(uid ?? (index === 3 ? 'contact' : 'delivery')); setReturnReview(true); go(index < 2 ? 0 : 1) }} itemsTotal={itemsTotal} deliveryFee={deliveryFee} total={total} changed={changedSection} />}
     </section>
     <aside hidden={step !== 1} className={styles.cart} aria-label={t('shopCart')}><h2>{t('shopCart')}</h2><CartRows t={t} count={draft.items.length} itemsTotal={itemsTotal} deliveryFee={deliveryFee} total={total} pickup={pickup} live /></aside>
-    <FormActions className={styles.actions}><div className={styles.mobileTotal} hidden={step === 2}><span>{t('shopTotal')}</span><strong data-buy-total><AnimatedPrice value={total} locale={locale} /></strong></div>{step === 1 && <Button variant="secondary" disabled={busy} onClick={back}>{t('back')}</Button>}<Button type="submit" size="lg" disabled={busy} aria-busy={busy}>{step === 2 ? busy ? t('shopPaying') : t('shopPayStripe') : t('continue')}</Button>{step === 2 && <small className={styles.stripeLine}>{t('secureStripe')}</small>}{/* Review: paying comes first in reading order (phones stack the buttons); wider screens put Back on the left with CSS order. */}{step === 2 && <Button variant="secondary" className={styles.reviewBack} disabled={busy} onClick={back}>{t('back')}</Button>}</FormActions>
+    <FormActions className={styles.actions}><div className={styles.mobileTotal} hidden={step === 2}><span>{t('shopTotal')}</span><strong data-buy-total><AnimatedPrice value={total} locale={locale} /></strong></div>{step === 1 && <Button variant="secondary" disabled={busy} onClick={back}>{t('back')}</Button>}<Button type="submit" size="lg" disabled={busy || reading > 0} aria-busy={busy || reading > 0}>{reading ? t('photoReading') : step === 2 ? busy ? t('shopPaying') : t('shopPayStripe') : t('continue')}</Button>{step === 2 && <small className={styles.stripeLine}>{t('secureStripe')}</small>}{/* Review: paying comes first in reading order (phones stack the buttons); wider screens put Back on the left with CSS order. */}{step === 2 && <Button variant="secondary" className={styles.reviewBack} disabled={busy} onClick={back}>{t('back')}</Button>}</FormActions>
   </form>
 }

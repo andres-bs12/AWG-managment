@@ -32,6 +32,19 @@ public class PhotoStorageService {
     public record PhotoFile(Path path, String contentType) {
     }
 
+    /**
+     * Stores a photo of the n-th ornament of a request. A refused photo is answered at that ornament
+     * ({@code items[n].photos}), so the form shows the message where the photo is.
+     */
+    public StoredPhoto store(MultipartFile file, UUID orderItemId, String displayName, int itemIndex) {
+        try {
+            return store(file, orderItemId, displayName);
+        } catch (com.artwithgab.awg_tracking.exception.ApiException e) {
+            if ("photos".equals(e.getField())) e.field("items[" + itemIndex + "].photos");
+            throw e;
+        }
+    }
+
     public StoredPhoto store(MultipartFile file, UUID orderItemId, String displayName) {
         if (file.isEmpty()) throw new BadRequestException("A photo is empty. Add it again.");
         if (file.getSize() > props.uploads().maxBytes()) {

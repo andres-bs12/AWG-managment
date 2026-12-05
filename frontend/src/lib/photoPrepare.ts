@@ -27,8 +27,8 @@ export async function normalizePhoto(file: Blob): Promise<Blob | null> {
   if (typeof document === 'undefined') return null
   const url = URL.createObjectURL(file)
   const canvas = document.createElement('canvas')
+  const image = new Image()
   try {
-    const image = new Image()
     image.decoding = 'async'
     await new Promise<void>((resolve, reject) => {
       image.onload = () => resolve()
@@ -52,8 +52,10 @@ export async function normalizePhoto(file: Blob): Promise<Blob | null> {
         drawnEdge = edge
       }
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
+      // A phone short of memory may fail to encode the large canvas: the next, smaller step still can.
+      if (!blob || !blob.size) continue
       // A browser that cannot write JPEG answers with a PNG, which would be larger than the original.
-      if (!blob || !blob.size || blob.type !== 'image/jpeg') break
+      if (blob.type !== 'image/jpeg') break
       smallest = blob
       if (blob.size <= PHOTO_TARGET_BYTES) break
     }
@@ -61,8 +63,11 @@ export async function normalizePhoto(file: Blob): Promise<Blob | null> {
   } catch {
     return null
   } finally {
+    // Frees the decoded photo and the canvas now: a phone keeps little memory and the next photo needs it.
+    image.onload = null
+    image.onerror = null
+    image.removeAttribute('src')
     URL.revokeObjectURL(url)
-    // Frees the bitmap now: a phone keeps little memory for canvases and the next photo needs it.
     canvas.width = 0
     canvas.height = 0
   }

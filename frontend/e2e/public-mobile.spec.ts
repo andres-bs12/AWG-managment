@@ -382,6 +382,8 @@ test('typing the back name keeps the page still (/buy, one and two ornaments, an
 test('a phone screenshot of a photo is taken by the QR form, whatever it weighs', async ({ page }, testInfo) => {
   // The picture pipeline does not depend on the screen size: one WebKit phone and the Chromium one are enough.
   test.skip(!['phone-393x852', 'phone-412x780'].includes(testInfo.project.name), 'one WebKit and one Chromium phone')
+  // Building and redrawing a 20 MB picture takes seconds; several at once on a cold server pass the usual 30 s.
+  test.slow()
   const file = process.env.PW_REAL_PHOTO ? await readFile(process.env.PW_REAL_PHOTO) : screenshotPng()
   expect(file.length).toBeGreaterThan(10 * 1024 * 1024)
   await open(page)

@@ -38,6 +38,8 @@ test('contact errors are associated and reject invalid Austrian postcodes', asyn
 })
 
 test('photo upload rejects what is not a picture, takes a heavy screenshot and limits the count', async ({ page }) => {
+  // Building and redrawing a 20 MB picture takes seconds; several at once on a cold server pass the usual 30 s.
+  test.slow()
   await open(page); await choose(page)
   const upload = page.locator('input[type=file]')
   await upload.setInputFiles({ name: 'bad.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') })
@@ -54,6 +56,43 @@ test('photo upload rejects what is not a picture, takes a heavy screenshot and l
   await upload.setInputFiles(Array.from({ length: 7 }, () => photo))
   await expect(page.getByRole('alert').filter({ hasText: /6/ })).toBeVisible()
   await expect(page.locator('img[alt^="Foto"]')).toHaveCount(6)
+})
+
+test('the step waits while a photo is still being read', async ({ page }) => {
+  await open(page, 'en'); await choose(page)
+  // A heavy photo on a slow phone takes seconds to redraw: hold the read open to see the screen meanwhile.
+  await page.evaluate(async () => {
+    const path = '/src/api/client.ts'; const { api } = await import(path)
+    const read = api.uploads.toPhoto
+    const gate = new Promise<void>(resolve => { (window as unknown as { releasePhoto: () => void }).releasePhoto = resolve })
+    api.uploads.toPhoto = async (file: File) => { await gate; return read(file) }
+  })
+  await page.locator('input[type=file]').setInputFiles(photo)
+  const submit = page.locator('form button[type=submit]')
+  // Before, Continue was live and answered "Add at least one photo" for the photo being read.
+  await expect(submit).toBeDisabled()
+  await expect(submit).toHaveText('Reading photos…')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.evaluate(() => (window as unknown as { releasePhoto: () => void }).releasePhoto())
+  await expect(page.locator('img[alt^="Photo 1"]')).toBeVisible()
+  await expect(submit).toBeEnabled()
+  await expect(submit).toHaveText('Continue')
+})
+
+test('a photo the server refuses is reported at the photos, also when all six are there', async ({ page }) => {
+  await open(page, 'en'); await choose(page)
+  await page.locator('input[type=file]').setInputFiles(Array.from({ length: 6 }, () => photo))
+  await expect(page.locator('img[alt^="Photo"]')).toHaveCount(6)
+  // With six photos the add button is gone: the error still needs somewhere to land.
+  await expect(page.locator('button[id^="photos-"]')).toHaveCount(0)
+  await review(page); await page.locator('#buy-terms').check()
+  await page.evaluate(async () => {
+    const path = '/src/api/client.ts'; const { api } = await import(path)
+    api.shop.checkout = async () => { throw { status: 400, code: 'PHOTO_TOO_LARGE', field: 'items[0].photos' } }
+  })
+  await page.locator('form button[type=submit]').click()
+  await expect(page.locator('[id^="photos-block-"]')).toBeFocused()
+  await expect(page.locator('[id^="photos-"][id$="-error"]')).toHaveText('A photo is too large. Please choose another one.')
 })
 
 test('sold-out choices cannot be selected and explain why', async ({ page }) => {
