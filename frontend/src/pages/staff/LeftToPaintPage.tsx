@@ -91,7 +91,8 @@ export function LeftToPaintPage() {
         {group.rows.map(row => <li key={row.itemId}>
           <Link className={styles.row} data-late={row.late ? 'true' : undefined}
             to={`/staff/orders/${row.orderId}`} state={{ from: '/staff/left-to-paint', itemId: row.itemId }}>
-            <Media row={row} />
+            {/* Keyed by the photo: a new or reloaded photo gets a fresh try after one that failed. */}
+            <Media key={row.photoUrl ?? 'none'} row={row} />
             <span className={styles.text}>
               {/* The status sits on the title's line only, so the lines below keep the full width on a phone. */}
               <span className={styles.head}>

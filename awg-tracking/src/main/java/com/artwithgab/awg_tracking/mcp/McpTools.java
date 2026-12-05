@@ -65,6 +65,8 @@ public class McpTools {
     private static final int MAX_SEASON_DAYS = 120;
     private static final Map<Character, String> STOCK_COLORS = Map.of('R', "red", 'W', "wine", 'G', "green", 'C', "beige");
     private static final Map<Character, String> STOCK_FINISHES = Map.of('S', "shiny", 'M', "matte");
+    /** The ten pieces seeded in V15: their photo ships with the staff app, so their photo column is empty. */
+    private static final Set<String> STOCK_WITH_BUNDLED_PHOTO = Set.of("RM01", "RM02", "RM03", "RM04", "RM05", "WS01", "WM01", "GS01", "CS01", "CS02");
 
     private final OrderService orderService;
     private final AgendaService agendaService;
@@ -324,7 +326,7 @@ public class McpTools {
                 .sorted(Comparator.comparingInt((MarketStockService.Ornament o) -> pieceNumber(o.id())).thenComparing(MarketStockService.Ornament::id))
                 .toList();
         List<MarketStockService.Ornament> free = group.stream()
-                .filter(o -> "unpainted".equals(o.status()) && !o.hasUploadedPhoto()).toList();
+                .filter(o -> "unpainted".equals(o.status()) && !o.hasUploadedPhoto() && !STOCK_WITH_BUNDLED_PHOTO.contains(o.id())).toList();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("color", color);
         out.put("finish", finish);

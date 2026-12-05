@@ -184,6 +184,12 @@ class McpStockSaleApiTests extends ApiTestSupport {
         assertThat((Integer) JsonPath.read(next, "$.pieces")).isEqualTo(5);
         assertThat((String) JsonPath.read(next, "$.stockUrl")).endsWith("/staff/inventory?ornament=GM03");
 
+        // GS01 is one of the ten pieces whose photo ships with the app: set back to unpainted, it is still not free.
+        stockPiece("GS02", "unpainted", false);
+        String shiny = tool(token, "next_free_stock_piece", Map.of("color", "green", "finish", "shiny"), false);
+        assertThat((String) JsonPath.read(shiny, "$.id")).isEqualTo("GS02");
+        assertThat((Integer) JsonPath.read(shiny, "$.free")).isEqualTo(1);
+
         // Nothing free: it says so and names no piece.
         stockPiece("WS01", "painted", false);
         String none = tool(token, "next_free_stock_piece", Map.of("color", "wine", "finish", "shiny"), false);

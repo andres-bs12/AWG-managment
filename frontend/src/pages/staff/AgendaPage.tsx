@@ -294,7 +294,8 @@ export function AgendaPage() {
     // The button works without its number: a failed read never gets in the way of the Agenda.
     api.agenda.leftToPaint().then(list => { if (active) setLeftToPaint(list.rows.length) }).catch(() => { if (active) setLeftToPaint(null) })
     return () => { active = false }
-  }, [version, retry])
+    // Read together with the days (also on a change of day), so the button and the day numbers never disagree.
+  }, [version, dateParam, retry])
 
   useEffect(() => {
     if (blockParam) setSelectedBlockId(blockParam)
@@ -738,13 +739,18 @@ export function AgendaPage() {
   const hasAnyDeliveries = allDeliveries.length > 0 || postParcelCount > 0
   const capacitySummary = rule ? agendaCapacitySummary(rule) : null
   const automaticMarket = !day.paintingMarketId && day.market.kind === 'market' ? day.market.name : undefined
+  // The stall whose pickups a day lists when it is opened: the one chosen under "Pickup market" for that day
+  // (the choice is kept while looking at other days), else this device's stall.
+  const pickupMarketOf = (row: AgendaDay) => {
+    const chosen = pickupFilter?.key === `${row.marketDay.date}:${activeMarketId ?? ''}` ? pickupFilter.marketId : undefined
+    return chosen && dayMarkets(row).some(market => market.id === chosen) ? chosen : defaultPickupMarket(row, activeMarketId)
+  }
   const dayOptions = days.map(row => ({
     value: row.marketDay.date,
     label: dayChipLabel(row),
     markets: dayMarkets(row).map(market => market.name).join(' · ') || undefined,
     late: lateByDate.get(row.marketDay.date),
-    // The day on screen counts the pickups of the stall chosen below; the others, this device's stall.
-    ...dayWorkload(row, row.marketDay.date === day.marketDay.date ? pickupMarket : defaultPickupMarket(row, activeMarketId)),
+    ...dayWorkload(row, row.marketDay.date === day.marketDay.date ? pickupMarket : pickupMarketOf(row)),
   }))
 
   return (

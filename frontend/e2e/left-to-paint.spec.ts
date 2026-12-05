@@ -137,6 +137,25 @@ test('each day carries two numbers: a brush with what is painted that day, a box
   }
 })
 
+test('the box follows the stall chosen under Pickup market, also while another day is open', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await staff(page, '/staff/agenda')
+  const saturday = chip(page, 'Sat 28 Nov')
+  await expect(saturday.locator('[data-count="handover"]')).toHaveText('7')
+  // Nobody picks up at the other stall that day: its list is empty, so the day shows no box.
+  await page.getByLabel('Pickup market').selectOption({ label: 'Christkindlmarkt Spittelberg' })
+  await expect(saturday.locator('[data-count="handover"]')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /pickups? ↓/ })).toHaveCount(0)
+  // Looking at another day keeps the choice: the number never changes just by tapping the day again.
+  await chip(page, 'Sun 29 Nov').click()
+  await expect(chip(page, 'Sun 29 Nov')).toHaveAttribute('aria-pressed', 'true')
+  await expect(saturday.locator('[data-count="handover"]')).toHaveCount(0)
+  await saturday.click()
+  await expect(page.getByLabel('Pickup market')).toHaveValue('mkt-spittelberg')
+  await expect(saturday.locator('[data-count="handover"]')).toHaveCount(0)
+  await expect(saturday.locator('[data-count="paint"]')).toHaveText('3')
+})
+
 test('the list fits a phone and is reachable from More', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await staff(page, '/staff/agenda')
