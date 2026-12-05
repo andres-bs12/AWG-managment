@@ -1,12 +1,16 @@
 package com.artwithgab.awg_tracking;
 
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -17,6 +21,88 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class AgendaOrderApiTests extends ApiTestSupport {
+
+    @Autowired
+    private com.artwithgab.awg_tracking.repository.OrderItemRepository storedItems;
+
+    private static Map<String, Object> inColor(String color, Map<String, Object> item) {
+        item.put("color", color);
+        return item;
+    }
+
+    private void setStatus(String token, String orderId, String status) throws Exception {
+        mvc.perform(patch("/api/orders/" + orderId + "/items/" + blockIdOf(token, orderId) + "/status").header("Authorization", bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("status", status)))).andExpect(status().isNoContent());
+    }
+
+    /**
+     * Owner, 5 Dec 2026: one list with everything that still has to be painted. It must not depend on the
+     * calendar: a session left on a day that has no market day, or an ornament without a session, is exactly
+     * what no Agenda day shows.
+     */
+    @Test
+    void leftToPaintListsEveryUnpaintedOrnamentWhateverItsDay() throws Exception {
+        String token = login();
+        String sat = dayId(token, SAT);
+        String today = saleOk(token, customItem(true, TUE, 10.0, 11.25, "market", sat, 15.0));
+        String painting = saleOk(token, customItem(false, WED, 10.0, 11.0, "market", sat, 14.0));
+        String forgotten = saleOk(token, customItem(false, TUE, 11.25, 12.25, "market", sat, 14.0));
+        // The fixture holds three bases of each colour.
+        String noSession = saleOk(token, inColor("green", customItem(false, WED, 11.0, 12.0, "market", sat, 14.0)));
+        String painted = saleOk(token, inColor("green", customItem(false, TUE, 12.25, 13.0, "market", sat, 14.0)));
+        String handedOver = saleOk(token, inColor("green", customItem(false, "2026-11-26", 10.0, 11.0, "market", sat, 14.0)));
+        String cancelled = saleOk(token, inColor("beige", customItem(false, "2026-11-26", 11.0, 12.0, "market", sat, 14.0)));
+        saleOk(token, finishedItem());
+
+        setStatus(token, painting, "in_progress");
+        setStatus(token, painted, "finished");
+        mvc.perform(post("/api/orders/" + cancelled + "/cancel").header("Authorization", bearer(token))).andExpect(status().isNoContent());
+        // Monday 23 Nov has no market day in the calendar: no Agenda day lists this session.
+        storedItems.findById(UUID.fromString(blockIdOf(token, forgotten))).ifPresent(item -> {
+            item.setPaintStart(LocalDateTime.parse("2026-11-23T10:00"));
+            item.setPaintEnd(LocalDateTime.parse("2026-11-23T11:00"));
+        });
+        storedItems.findById(UUID.fromString(blockIdOf(token, handedOver))).ifPresent(item -> item.setHandedOver(true));
+        String noSessionItem = JsonPath.read(mvc.perform(get("/api/orders/" + noSession + "/bundle").header("Authorization", bearer(token)))
+                .andReturn().getResponse().getContentAsString(), "$.items[0].id");
+        storedItems.findById(UUID.fromString(noSessionItem)).ifPresent(item -> {
+            item.setPaintStart(null);
+            item.setPaintEnd(null);
+        });
+        storedItems.flush();
+
+        MvcResult res = mvc.perform(get("/api/agenda/left-to-paint").header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.today").value(TUE))
+                .andExpect(jsonPath("$.rows.length()").value(4))
+                // Without a session first, then the oldest session.
+                .andExpect(jsonPath("$.rows[0].orderId").value(noSession))
+                .andExpect(jsonPath("$.rows[0].paintDate").doesNotExist())
+                .andExpect(jsonPath("$.rows[0].late").value(false))
+                .andExpect(jsonPath("$.rows[1].orderId").value(forgotten))
+                .andExpect(jsonPath("$.rows[1].paintDate").value("2026-11-23"))
+                .andExpect(jsonPath("$.rows[1].startHour").value(10.0))
+                .andExpect(jsonPath("$.rows[1].endHour").value(11.0))
+                .andExpect(jsonPath("$.rows[1].late").value(true))
+                .andExpect(jsonPath("$.rows[1].productionStatus").value("not_started"))
+                .andExpect(jsonPath("$.rows[2].orderId").value(today))
+                .andExpect(jsonPath("$.rows[2].paintDate").value(TUE))
+                .andExpect(jsonPath("$.rows[2].late").value(false))
+                .andExpect(jsonPath("$.rows[2].waitingForCustomer").value(true))
+                .andExpect(jsonPath("$.rows[2].deliveryKind").value("market"))
+                .andExpect(jsonPath("$.rows[2].handoffDate").value(SAT))
+                .andExpect(jsonPath("$.rows[2].pickupHour").value(15.0))
+                .andExpect(jsonPath("$.rows[2].marketName").isNotEmpty())
+                .andExpect(jsonPath("$.rows[2].size").value("big"))
+                .andExpect(jsonPath("$.rows[2].color").value("red"))
+                .andExpect(jsonPath("$.rows[3].orderId").value(painting))
+                .andExpect(jsonPath("$.rows[3].productionStatus").value("in_progress"))
+                .andReturn();
+        List<String> codes = JsonPath.read(res.getResponse().getContentAsString(), "$.rows[*].orderCode");
+        assertEquals(4, codes.stream().filter(code -> code.startsWith("AWG")).count());
+
+        mvc.perform(get("/api/agenda/left-to-paint")).andExpect(status().isUnauthorized());
+    }
 
     private String blockIdOf(String token, String orderId) throws Exception {
         MvcResult res = mvc.perform(get("/api/orders/" + orderId + "/bundle").header("Authorization", bearer(token)))

@@ -5,6 +5,7 @@ const HUBS: Record<string, string> = {
   '/staff/markets': 'Markets',
   '/staff/search': 'Search orders',
   '/staff/attention': 'Needs attention',
+  '/staff/left-to-paint': 'Left to paint',
   '/staff/inventory': 'Stock',
   '/staff/painting-days': 'Painting days',
   '/staff/sales/new': 'New sale',

@@ -462,14 +462,55 @@ public class AgendaService {
                 .filter(i -> i.getPaintStart() != null && i.getPaintEnd() != null)
                 .filter(i -> !i.getOrder().isUnconfirmedWeb() && !i.isHandedOver()
                         && i.getProductionStatus() != ProductionStatus.FINISHED)
-                .filter(i -> {
-                    LocalDate date = i.getPaintStart().toLocalDate();
-                    if (date.isBefore(index.today())) return true;
-                    return date.equals(index.today()) && i.getProductionStatus() == ProductionStatus.NOT_STARTED
-                            && Hours.of(i.getPaintEnd().toLocalTime()) <= index.nowHour() + Hours.EPS;
-                })
+                .filter(i -> sessionLate(index, i))
                 .sorted(Comparator.comparing(OrderItem::getPaintStart).thenComparing(i -> i.getId().toString()))
                 .map(i -> sessionView(index, i)).toList();
+    }
+
+    /** Its time is over and it is not painted: a paint date before today, or today, never started, with its end passed. */
+    private static boolean sessionLate(CalendarIndex index, OrderItem i) {
+        if (i.getPaintStart() == null || i.getPaintEnd() == null) return false;
+        LocalDate date = i.getPaintStart().toLocalDate();
+        if (date.isBefore(index.today())) return true;
+        return date.equals(index.today()) && i.getProductionStatus() == ProductionStatus.NOT_STARTED
+                && Hours.of(i.getPaintEnd().toLocalTime()) <= index.nowHour() + Hours.EPS;
+    }
+
+    /**
+     * Everything that still has to be painted, on any day: ornaments that are not finished and not handed over,
+     * of orders that are neither cancelled nor an unconfirmed web checkout. It does not depend on the calendar,
+     * so an ornament whose session sits on a day without a market day, or that has no session at all, is still
+     * listed. Without a session first (no Agenda day shows it), then by session, oldest first.
+     */
+    @Transactional(readOnly = true)
+    public LeftToPaintDto leftToPaint() {
+        Snapshot s = snapshot();
+        CalendarIndex index = s.index();
+        List<LeftToPaintRowDto> rows = s.items().stream()
+                .filter(i -> !i.getOrder().isUnconfirmedWeb() && !i.isHandedOver()
+                        && i.getProductionStatus() != ProductionStatus.FINISHED)
+                .filter(i -> i.getItemKind() == ItemKind.CUSTOM || i.getPaintStart() != null)
+                .sorted(Comparator.comparing((OrderItem i) -> i.getPaintStart() == null ? java.time.LocalDateTime.MIN : i.getPaintStart())
+                        .thenComparing(i -> i.getId().toString()))
+                .map(i -> {
+                    Order order = i.getOrder();
+                    boolean market = i.getDeliveryKind() == DeliveryKind.MARKET;
+                    boolean session = i.getPaintStart() != null && i.getPaintEnd() != null;
+                    return new LeftToPaintRowDto(i.getId().toString(), order.getId().toString(), order.getCode(),
+                            ViewMapper.nz(order.getCustomer().getName()), ViewMapper.nz(i.getPetName()),
+                            i.getCustomColor(), i.getCustomFinish(), i.getOrnamentSize(), ViewMapper.nz(i.getNameInOrnament()),
+                            i.getProductionStatus(),
+                            i.getItemKind() == ItemKind.CUSTOM && (i.getPhotos().isEmpty() || (i.isWithName() && ViewMapper.nz(i.getNameInOrnament()).isBlank())),
+                            firstPhotoUrl(i),
+                            session ? i.getPaintStart().toLocalDate().toString() : null,
+                            session ? Hours.of(i.getPaintStart().toLocalTime()) : null,
+                            session ? Hours.of(i.getPaintEnd().toLocalTime()) : null,
+                            sessionLate(index, i),
+                            i.getDeliveryKind(), i.getHandoffDate() == null ? null : i.getHandoffDate().toString(),
+                            market && i.getPickUpTime() != null ? Hours.of(i.getPickUpTime()) : null,
+                            market ? index.pickupDay(i).map(d -> d.getMarket().getName()).orElse(null) : null);
+                }).toList();
+        return new LeftToPaintDto(index.today().toString(), rows);
     }
 
     private static SessionView sessionView(CalendarIndex index, OrderItem i) {

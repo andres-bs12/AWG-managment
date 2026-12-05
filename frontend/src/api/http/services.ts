@@ -4,6 +4,7 @@ import type { Api } from '../contracts'
 import { forgetFormToken, readFormToken, rememberFormToken } from '../formTokens'
 import type {
   AgendaDay,
+  LeftToPaint,
   CustomerFormView,
   Order,
   OrderItem,
@@ -214,6 +215,10 @@ export const httpApi: Api = {
   agenda: {
     listDays: async () => (await request<AgendaDay[]>('/api/agenda/days', {}, staff)).map(fixDay),
     getDay: async (date) => fixDay(await request<AgendaDay>(`/api/agenda/days/${enc(date)}`, {}, staff)),
+    leftToPaint: async () => {
+      const list = await request<LeftToPaint>('/api/agenda/left-to-paint', {}, staff)
+      return { ...list, rows: list.rows.map(row => ({ ...row, photoUrl: absUrl(row.photoUrl ?? undefined) ?? null })) }
+    },
     moveBlock: (blockId, date, startHour, endHour) =>
       request(`/api/agenda/blocks/${enc(blockId)}`, jsonInit('PATCH', endHour == null ? { date, startHour } : { date, startHour, endHour }), staff),
     checkCapacity: (input) => request('/api/agenda/capacity', jsonInit('POST', input), { ...staff, notify: false }),

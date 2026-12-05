@@ -1,0 +1,54 @@
+.page { display: grid; gap: var(--space-5); max-width: var(--measure-prose); }
+.page h1, .page h2, .page p { margin: 0; }
+.intro { display: grid; gap: var(--space-2); }
+.total { color: var(--staff-muted); }
+.problem { display: grid; gap: var(--space-3); justify-items: start; }
+
+.group { display: grid; gap: var(--space-3); }
+.group h2 { font-size: var(--type-staff-h2-size); line-height: var(--type-staff-h2-line); font-weight: var(--type-staff-h2-weight); }
+.list { display: grid; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  min-height: var(--size-control-staff);
+  padding: var(--space-4);
+  border: var(--border-thin) solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--staff-surface);
+  color: var(--staff-ink);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .row:hover { background: var(--color-selection-hover); }
+}
+.row:focus-visible { outline: none; box-shadow: var(--focus); }
+/* The same red as a late session on the Agenda board. */
+.row[data-late='true'] { border-color: var(--staff-danger); background: var(--color-error-surface); }
+
+.media { display: grid; place-items: center; width: var(--space-8); height: var(--space-8); }
+.media img { width: 100%; height: 100%; border-radius: var(--radius-small); object-fit: cover; }
+.swatch { width: var(--space-6); height: var(--space-6); border: var(--border-thin) solid var(--ornament-swatch-border); border-radius: var(--radius-circle); }
+
+.text { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.head strong { min-width: 0; }
+.meta, .waiting { font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); }
+.meta { color: var(--staff-muted); }
+.waiting { color: var(--staff-warn); font-weight: 600; }
+
+.tag {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--staff-slot-idle);
+  color: var(--staff-slot-idle-ink);
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+}
+.tag[data-status='in_progress'] { background: var(--staff-slot-painting); color: var(--staff-slot-painting-ink); }
+.tag[data-late='true'] { background: var(--staff-danger); color: var(--color-on-primary); }

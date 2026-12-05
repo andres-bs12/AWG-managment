@@ -6,6 +6,8 @@ Contexto en [AGENTS.md → Sábado 5 dic](../AGENTS.md).
 
 - [ ] **Dueño · Desplegar el arreglo del screenshot «too large»** (rama `fix/photo-too-large-2026-12-05`): hasta entonces un screenshot de una foto sigue rechazado en producción. Mientras tanto: pedir la foto original en lugar del screenshot.
 - [ ] **Dueño · Pedido del incidente:** comprobar en su ficha que la foto que llegó es la buena (el envío «no se hizo correctamente»).
+- [ ] **Dueño · Desplegar después «Left to paint» y los contadores por día** (rama `feat/left-to-paint-2026-12-05`, sale del arreglo de fotos): ver [AGENTS.md → Sábado 5 dic, noche](../AGENTS.md).
+- [ ] **«Left to paint» en teléfono:** con nombre de mercado largo, la línea de sesión y entrega ocupa hasta tres líneas a 360 px (corta en los separadores, sin desbordar). Si molesta en uso real, separar sesión y entrega en dos líneas.
 - [ ] **Foto de pieza de stock (staff):** `prepareMarketPhoto` aún comprueba 25 MB y formato antes de redibujar. No afecta a clientes; unificar con `lib/photoPrepare.ts`.
 - [ ] **Más de 60 fotos nuevas en un pedido** (11 adornos o más con casi 6 fotos cada uno): el servidor responde `TOO_MANY_PHOTOS` y el formulario dice que se quiten algunas. Si llega a pasar, subir las fotos al añadirlas en vez de todas al enviar.
 - [ ] **Capturas de `/buy` (a11y-visual):** la ayuda de fotos ya no dice «Bis zu 10 MB pro Foto.»; se regeneran con las pendientes del 2 dic.

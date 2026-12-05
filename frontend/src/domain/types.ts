@@ -251,6 +251,40 @@ export type AgendaDelivery = {
   amountPaid?: number
 }
 
+/**
+ * One ornament that still has to be painted, with its paint session (if it has one) and its handoff.
+ * The list does not depend on the calendar: it also carries an ornament no Agenda day shows.
+ */
+export type LeftToPaintRow = {
+  itemId: string
+  orderId: string
+  orderCode: string
+  customerName: string
+  petName: string
+  color?: OrnamentColor | null
+  finish?: CustomFinish | null
+  size?: OrnamentSize | null
+  backName: string
+  productionStatus: ProductionStatus
+  /** Still waiting for the customer's photos or the name to paint. */
+  waitingForCustomer: boolean
+  photoUrl: string | null
+  /** ISO date of the paint session; null when the ornament has no painting time. */
+  paintDate: string | null
+  startHour: number | null
+  endHour: number | null
+  /** Its time is over and it is not painted: the red sessions of the Agenda. */
+  late: boolean
+  deliveryKind: DeliveryKind
+  /** ISO date of the pickup, Post day or Vienna delivery; null when not scheduled. */
+  handoffDate: string | null
+  pickupHour: number | null
+  marketName: string | null
+}
+
+/** `today` is the Vienna date the rows were read on. */
+export type LeftToPaint = { today: string; rows: LeftToPaintRow[] }
+
 export type AgendaDay = {
   marketDay: MarketDay
   market: Market

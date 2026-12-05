@@ -94,6 +94,38 @@
   pointer-events: none;
 }
 
+/* The day's two numbers: brush and its sessions to paint on the left, box and its pickups and deliveries on the right. */
+.chip > .counts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-1);
+  min-height: calc(var(--type-staff-meta-size) * var(--type-staff-meta-line));
+  color: var(--staff-ink);
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* The box keeps the right edge also when there is nothing to paint that day. */
+.count[data-count='handover'] {
+  margin-inline-start: auto;
+}
+
+.count svg {
+  flex: none;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  color: var(--staff-muted);
+}
+
 .marketHint {
   margin: var(--space-1) 0 0;
   text-align: center;
@@ -102,8 +134,8 @@
   overflow-wrap: anywhere;
 }
 
-.chip { flex: 0 0 calc((100cqi - (var(--chips) - 1) * var(--space-2)) / var(--chips)); min-width: 0; padding-inline: var(--space-2); }
-.chip[data-selected='true'], .chip[data-selected='true']:hover, .chip[data-selected='true']:active { padding-inline: calc(var(--space-2) - var(--border-thin)); }
+.chip { flex: 0 0 calc((100cqi - (var(--chips) - 1) * var(--space-2)) / var(--chips)); min-width: 0; padding-inline: var(--space-1); }
+.chip[data-selected='true'], .chip[data-selected='true']:hover, .chip[data-selected='true']:active { padding-inline: calc(var(--space-1) - var(--border-thin)); }
 @container (min-width: 252px) { .chip { --chips: 3; } }
 @container (min-width: 336px) { .chip { --chips: 4; } }
 @container (min-width: 420px) { .chip { --chips: 5; } }
