@@ -60,7 +60,7 @@ Notas: no hay entidad `TimeBlock`; el bloque se deriva de `OrderItem.paintStart/
 ## 5. Fotos y Stripe
 
 - Mock: `FileReader` → `dataUrl` en memoria.
-- Real: `toPhoto` sigue leyendo el archivo en el navegador (vista previa); `submitForm`/`shop.checkout` suben los archivos en multipart. El backend detecta el tipo por bytes (JPEG/PNG/WebP/HEIC, máx. 10 MB), los guarda en `UPLOADS_DIR` y devuelve `/api/photos/{id}`.
+- Real: `toPhoto` sigue leyendo el archivo en el navegador (vista previa); `submitForm`/`shop.checkout` suben los archivos en multipart. El backend detecta el tipo por bytes (JPEG/PNG/WebP/HEIC, máx. 32 MB por foto y 60 fotos nuevas por petición, dentro de los 64 MB de la petición), los guarda en `UPLOADS_DIR` y devuelve `/api/photos/{id}`.
 - Pagos en el puesto: el staff verifica el cobro y marca el estado; la app no cobra. Pagos online: solo la tienda web, con Stripe Checkout (ver `docs/README.md`).
 
 En HTTP el login oculta credenciales demo y «Reset demo data».
@@ -110,7 +110,7 @@ Same-day rule: `PAINT_NOT_AT_THIS_MARKET` now applies only when the paint date i
 
 `PATCH /api/agenda/blocks/{id}` accepts an optional `endHour`: the session then runs from `startHour` to `endHour` (at least 15 minutes, 400 `VALIDATION` field `endHour` otherwise); without it the length is kept. A session in progress keeps its day and start (only the end may change, also when that start is in the past); a finished session answers 409.
 
-Photos: the server accepts a JPEG whose decoder only warns about padding before a marker (phone cameras); any other decoder warning or error is still `PHOTO_INVALID`. The HTTP client uploads a redrawn JPEG of at most 2400 px when the browser can draw the photo.
+Photos: the server accepts a JPEG whose decoder only warns about padding before a marker (phone cameras); any other decoder warning or error is still `PHOTO_INVALID`. The client (`lib/photoPrepare.ts`, shared by mock and HTTP) redraws every photo the browser can draw as a JPEG of at most 2400 px and 1 MB before anything else, whatever the original weighs or is called; photos are read one at a time. Only a file the browser cannot draw travels as it is, and only then its type (JPEG, PNG, WebP, HEIC) and size (32 MB) matter. Size errors carry a code the client translates: `PHOTO_TOO_LARGE` (400, field `photos`), `TOO_MANY_PHOTOS` (400, field `photos`, more than 60 new photos) and `TOO_LARGE` (413; the client also sets it when the proxy answers 413 without JSON).
 
 `GET`/`POST /api/forms/{token}` of a cancelled order answer 404 `FORM_CANCELLED` (an expired link keeps `FORM_EXPIRED`). `CustomerFormView.discount` carries the stall discount already taken off `total`.
 

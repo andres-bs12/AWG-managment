@@ -91,7 +91,10 @@ test('mock refuses painting and pickup today at the stall where Gaby is not, but
   assert.equal(store.getOrderBundle(sale.id).items[0].delivery.marketDayId, 'md-spittelberg-29')
 })
 
-test('mock web Post checkout reserves planned paint blocks so a second purchase cannot reuse the same last slot', () => {
+test('mock web Post checkout reserves planned paint blocks so a second purchase cannot reuse the same last slot', t => {
+  // The days below are fixed dates of the 2026 season: pin today, or the test fails once they are in the past
+  // (it did from 3 December 2026 on).
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-28T12:00:00Z') })
   // Close every painting day in the season except one day with a single 1-hour slot (2026-11-30 10:00–11:00).
   const day = new Date('2026-11-21T12:00:00Z')
   while (day.toISOString().slice(0, 10) <= '2026-12-24') {

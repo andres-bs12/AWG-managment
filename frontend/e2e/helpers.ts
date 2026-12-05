@@ -1,8 +1,41 @@
 import { expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { join } from 'node:path'
+import { randomFillSync } from 'node:crypto'
+import { crc32, deflateSync } from 'node:zlib'
 
 export const photo = join(import.meta.dirname, 'fixtures/pet.png')
+
+let screenshot: Buffer | undefined
+/**
+ * A PNG like an iPhone screenshot of a photo (incident of 2026-12-05, IMG_7979.PNG: 1290 x 2796, 16 bits per
+ * channel, 12.5 MB). The picture is a soft gradient; the low byte of every sample is noise, as on a real one,
+ * so the file cannot shrink below 10 MB.
+ */
+export function screenshotPng(): Buffer {
+  if (screenshot) return screenshot
+  const width = 1290, height = 2796, row = 1 + width * 6
+  const raw = randomFillSync(Buffer.alloc(row * height))
+  for (let y = 0; y < height; y++) {
+    raw[y * row] = 0 // filter: none
+    for (let x = 0; x < width; x++) {
+      const at = y * row + 1 + x * 6
+      raw[at] = 60 + Math.round(150 * x / width); raw[at + 2] = 40 + Math.round(180 * y / height); raw[at + 4] = 120
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const head = Buffer.alloc(4); head.writeUInt32BE(data.length)
+    const tail = Buffer.alloc(4); tail.writeUInt32BE(crc32(body))
+    return Buffer.concat([head, body, tail])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4)
+  header[8] = 16 // bits per channel
+  header[9] = 2 // colour type: RGB
+  screenshot = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw, { level: 1 })), chunk('IEND', Buffer.alloc(0))])
+  return screenshot
+}
 export const next = (page: Page) => page.locator('form').getByRole('button', { name: /^(Weiter|Continue)$/ })
 export const mobile = (page: Page) => (page.viewportSize()?.width ?? 1280) < 1024
 

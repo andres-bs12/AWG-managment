@@ -20,6 +20,8 @@ import { keepFormFocusVisible } from '../../lib/publicFormFocus'
 import { petNameFromBack } from '../../lib/petName'
 import { phoneValid } from '../../lib/phone'
 import { AUSTRIAN_POSTAL_REGEX } from '../../lib/postShipping'
+import { readPhotos } from '../../lib/photoPrepare'
+import { photoErrorKey } from '../../lib/photoValidation'
 import styles from './BuyPage.module.css'
 import { MAX_PHOTOS, pickupTimes, selectedPickupDay } from './buy/shared'
 import { OrnamentOverview } from '../../components/public/OrnamentOverview'
@@ -274,9 +276,9 @@ export function BuyPage() {
     if (!files) return
     const available = MAX_PHOTOS - (draft.items.find((item) => item.uid === uid)?.photos.length ?? MAX_PHOTOS)
     const selected = files.slice(0, available)
-    const results = await Promise.allSettled(selected.map((file) => api.uploads.toPhoto(file)))
+    const results = await readPhotos(selected, api.uploads.toPhoto)
     const added = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []) as Photo[]
-    setPhotoErrors((current) => ({ ...current, [uid]: results.some((result) => result.status === 'rejected') ? (selected.some(file => file.size > 10 * 1024 * 1024) ? 'photoTooLarge' : 'photoInvalid') : files.length > available ? 'shopPhotoLimit' : '' }))
+    setPhotoErrors((current) => ({ ...current, [uid]: photoErrorKey(results) || (files.length > available ? 'shopPhotoLimit' : '') }))
     setDraft((current) => ({ ...current, items: current.items.map((item) => item.uid === uid ? { ...item, photos: [...item.photos, ...added].slice(0, MAX_PHOTOS), photosNeedReload: added.length ? false : item.photosNeedReload } : item) }))
     if (added.length) void api.metrics.track({ event: 'buy_photo_added' }).catch(() => {})
     if (added.length) setErrors(current => { const next = { ...current }; delete next[`photos-${uid}`]; return next })

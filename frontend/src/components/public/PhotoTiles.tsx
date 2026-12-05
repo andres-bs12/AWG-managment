@@ -12,7 +12,7 @@ export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError
   onAdd: (files: File[]) => Promise<void>; onRemove: (id: string) => void; announceErrors?: boolean;
   /** QR form: the add tile stays a square like a photo and carries the words "Add photo" under its plus (a lone "+" was not read as a button). */
   labelledAdd?: boolean;
-  /** QR form: its own short hint. The count below already says how many, and nobody knows a photo's size in MB. */
+  /** QR form: its own short hint; the count below already says how many. No hint names megabytes or formats: every photo is redrawn small before it is sent. */
   hint?: string;
 }) {
   const { t } = useLocale()
@@ -34,7 +34,7 @@ export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError
   const description = [`${id}-hint`, `${id}-count`, needsReload ? `${id}-reload` : '', error ? `${id}-error` : '', fileError ? `${id}-file-error` : ''].filter(Boolean).join(' ')
   return <div id={`photos-block-${uid}`} className={styles.block} role="group" aria-labelledby={`${id}-label`} aria-describedby={description} tabIndex={-1} aria-busy={reading}>
     <p className={styles.label} id={`${id}-label`}>{t('formPhotos')}</p>
-    <p className={styles.hint} id={`${id}-hint`}>{hint ?? `${t('shopPhotosHint')} ${t('photoFormats')}`}</p>
+    <p className={styles.hint} id={`${id}-hint`}>{hint ?? t('shopPhotosHint')}</p>
     {needsReload && <InsetNote><p id={`${id}-reload`} role="status">{t('shopPhotosReload')}</p></InsetNote>}
     <div className={styles.tiles}>
       {photos.map((photo, index) => <span key={photo.id} className={styles.tile}>

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -168,6 +169,34 @@ class FormTrackApiTests extends ApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.IMAGE_JPEG))
                 .andExpect(content().bytes(JPEG));
+    }
+
+    /**
+     * Incident of 2026-12-05: a customer sent an iPhone screenshot of her photo and the form called it too large.
+     * A screenshot of a photo is a 16-bit PNG of 12 to 17 MB; when it arrives as the phone wrote it, it is stored.
+     */
+    @Test
+    void aPhoneScreenshotOfAPhotoIsStoredAsItIs() throws Exception {
+        String staff = login();
+        Created c = customOrder(staff, "market", SAT, 14.0);
+        byte[] screenshot = TestImages.screenshotPng();
+        assertTrue(screenshot.length > 17 * 1024 * 1024, "the test image must outweigh a real screenshot: " + screenshot.length);
+        MvcResult res = submit(c, new MockMultipartFile("photo-p1", "IMG_4821.PNG", "image/png", screenshot));
+        assertEquals(200, res.getResponse().getStatus(), res.getResponse().getContentAsString());
+        mvc.perform(get("/api/orders/" + c.orderId() + "/bundle").header("Authorization", bearer(staff)))
+                .andExpect(jsonPath("$.items[0].photos.length()").value(1))
+                .andExpect(jsonPath("$.items[0].formComplete").value(true));
+    }
+
+    /** Beyond the limit the answer names the photos, so the form can say what to do right where they are. */
+    @Test
+    void aPhotoBeyondTheLimitIsRefusedAtThePhotos() throws Exception {
+        Created c = customOrder(login(), "market", SAT, 14.0);
+        byte[] beyond = java.util.Arrays.copyOf(JPEG, 32 * 1024 * 1024 + 1);
+        MvcResult res = submit(c, new MockMultipartFile("photo-p1", "huge.jpg", "image/jpeg", beyond));
+        assertEquals(400, res.getResponse().getStatus());
+        assertEquals("PHOTO_TOO_LARGE", this.<String>read(res, "$.code"));
+        assertEquals("photos", this.<String>read(res, "$.field"));
     }
 
     @Test

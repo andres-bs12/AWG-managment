@@ -1,8 +1,7 @@
 import { mockMarketStock } from './marketStock'
 import { forgetFormToken, rememberFormToken } from '../formTokens'
-import { validatePhoto } from '../../lib/photoValidation'
+import { photoFromFile } from '../../lib/photoPrepare'
 import type { Api, BuyMetric } from '../contracts'
-import type { Photo } from '../../domain/types'
 import { aggregateStats, demoWebMetrics, type MetricRow } from '../../lib/stats'
 import { viennaDate } from '../../lib/sales'
 import { paymentSummary } from '../../lib/paymentSummary'
@@ -63,21 +62,6 @@ function later<T>(fn: () => T | PromiseLike<T>, ms = 180): Promise<T> {
       }
     }, ms)
   })
-}
-
-async function fileToPhoto(file: File): Promise<Photo> {
-  const type = await validatePhoto(file)
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(new Error('Could not read photo'))
-    reader.readAsDataURL(file.slice(0, file.size, type))
-  })
-  return {
-    id: `pho-${Math.random().toString(36).slice(2, 9)}`,
-    name: file.name,
-    dataUrl,
-  }
 }
 
 const deliveriesFrom = '2026-11-30'
@@ -204,7 +188,7 @@ export const mockApi: Api = {
     }, 400),
   },
   uploads: {
-    toPhoto: (file) => fileToPhoto(file),
+    toPhoto: photoFromFile,
   },
   stats: {
     get: (from, to) => later(() => {

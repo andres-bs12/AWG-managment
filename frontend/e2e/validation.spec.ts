@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { open, choose, pet, next, mobile, chooseFirstDate, photo, review } from './helpers'
+import { open, choose, pet, next, mobile, chooseFirstDate, photo, review, screenshotPng } from './helpers'
 
 test('validation, focus and associated errors across steps', async ({ page }) => {
   await open(page); await next(page).click()
@@ -37,14 +37,20 @@ test('contact errors are associated and reject invalid Austrian postcodes', asyn
   }
 })
 
-test('photo upload rejects invalid and oversized files and limits the count', async ({ page }) => {
+test('photo upload rejects what is not a picture, takes a heavy screenshot and limits the count', async ({ page }) => {
   await open(page); await choose(page)
   const upload = page.locator('input[type=file]')
   await upload.setInputFiles({ name: 'bad.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') })
-  await expect(page.getByRole('alert').filter({ hasText: /Foto|photo/i })).toBeVisible()
-  await upload.setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: Buffer.alloc(10 * 1024 * 1024 + 1) })
-  // The message says what to do; nobody knows a photo's size in MB.
-  await expect(page.getByRole('alert').filter({ hasText: /zu groß|too large/ })).toBeVisible()
+  // The message says what to do; it names no formats or megabytes.
+  await expect(page.getByRole('alert').filter({ hasText: 'Ein Foto konnte nicht gelesen werden. Bitte wähle ein anderes.' })).toBeVisible()
+  // A phone screenshot of a photo weighs more than 10 MB (incident of 2026-12-05): it is redrawn small, never refused.
+  await upload.setInputFiles({ name: 'IMG_7979.PNG', mimeType: 'image/png', buffer: screenshotPng() })
+  await expect(page.locator('img[alt^="Foto 1"]')).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('img[alt^="Foto 1"]')).toHaveAttribute('src', /^data:image\/jpeg;base64,/)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByText(/10 MB/)).toHaveCount(0)
+  await page.getByRole('button', { name: /IMG_7979\.jpg/ }).click()
+  await expect(page.locator('img[alt^="Foto"]')).toHaveCount(0)
   await upload.setInputFiles(Array.from({ length: 7 }, () => photo))
   await expect(page.getByRole('alert').filter({ hasText: /6/ })).toBeVisible()
   await expect(page.locator('img[alt^="Foto"]')).toHaveCount(6)

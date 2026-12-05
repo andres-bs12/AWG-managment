@@ -61,7 +61,6 @@ const messages: Record<Locale, Dictionary> = {
     formState_invalid: "Check the full link from your order or scan the QR code again.",
     formState_locked: "I have started painting, or your order has already been handed over. You can follow it in Track.",
 
-    photoFormats: 'Up to 10 MB per photo.',
     addPhotoCount: 'Add photo, {n} of {max}',
     yourPet: 'your pet',
     formDetails: 'Your details',
@@ -216,7 +215,7 @@ const messages: Record<Locale, Dictionary> = {
     shopSoldOut: 'Sold out',
     shopChooseColor: 'Choose an available colour.', shopAddAnother: 'Add another ornament',
     shopStorageError: 'Your draft could not be saved. Text and photos will be lost if you reload.',
-    photoInvalid: 'A photo could not be read. Please add it again (JPEG, PNG, WebP or HEIC).', photoTooLarge: 'This photo is too large. Please choose another one.',
+    photoInvalid: 'A photo could not be read. Please choose another one.', photoTooLarge: 'This photo is too large. Please choose another one.',
     shopPhotosReload: 'Please add the photos again.',
     seqHardest: 'very hard', seqEasiest: 'very easy', thanksNext: 'What happens next', thanksEmailSentOne: "I've sent you an e-mail with your order code. Use it to follow your ornament — you'll hear from me as soon as there's news.", thanksEmailSentMany: "I've sent you an e-mail with your order code. Use it to follow your ornaments — you'll hear from me as soon as there's news.",
     secureStripe: 'Secure payment with Stripe', confirmingPayment: 'Checking your payment', confirmingBody: 'This usually takes a few seconds. The page updates by itself.', confirmationFallbackTitle: 'No confirmation yet', confirmationFallback: 'The confirmation is taking longer than usual. Keep your code and check “Track this order” in a few minutes.', paidTimeline: 'Paid', paintingTimeline: 'Being painted', deliveryTimeline: 'Delivery', calendarSummary: 'ArtWithGab delivery', calendarDescription: 'Delivery between 6 and 8\u00a0pm.', addCalendar: 'Add delivery to calendar', seqQuestion: 'How easy was ordering?', seqThanks: 'Thank you for your feedback.', shopCart: 'Your cart', shopRetry: 'Try again', shopPayStripe: 'Order and pay',
@@ -312,7 +311,6 @@ const messages: Record<Locale, Dictionary> = {
     formState_invalid: "Prüfe den vollständigen Link deiner Bestellung oder scanne den QR-Code erneut.",
     formState_locked: "Ich bin schon beim Malen oder deine Bestellung wurde übergeben. Du kannst alles in Track verfolgen.",
 
-    photoFormats: 'Bis zu 10 MB pro Foto.',
     addPhotoCount: 'Foto hinzufügen, {n} von {max}',
     yourPet: 'deinem Tier',
     formDetails: 'Deine Angaben',
@@ -467,7 +465,7 @@ const messages: Record<Locale, Dictionary> = {
     shopSoldOut: 'Ausverkauft',
     shopChooseColor: 'Wähle eine verfügbare Farbe.', shopAddAnother: 'Weitere Kugel hinzufügen',
     shopStorageError: 'Dein Entwurf konnte nicht gespeichert werden. Text und Fotos gehen beim Neuladen verloren.',
-    photoInvalid: 'Ein Foto konnte nicht gelesen werden. Bitte füge es erneut hinzu (JPEG, PNG, WebP oder HEIC).', photoTooLarge: 'Dieses Foto ist zu groß. Bitte wähle ein anderes.',
+    photoInvalid: 'Ein Foto konnte nicht gelesen werden. Bitte wähle ein anderes.', photoTooLarge: 'Dieses Foto ist zu groß. Bitte wähle ein anderes.',
     shopPhotosReload: 'Bitte füge die Fotos noch einmal hinzu.',
     seqHardest: 'sehr schwer', seqEasiest: 'sehr leicht', thanksNext: 'So geht es weiter', thanksEmailSentOne: 'Ich habe dir eine E-Mail mit deinem Bestellcode geschickt. Verfolge deine Kugel damit – ich melde mich, sobald es Neues gibt.', thanksEmailSentMany: 'Ich habe dir eine E-Mail mit deinem Bestellcode geschickt. Verfolge deine Kugeln damit – ich melde mich, sobald es Neues gibt.',
     secureStripe: 'Sicher bezahlen mit Stripe', confirmingPayment: 'Deine Zahlung wird geprüft', confirmingBody: 'Das dauert meist nur ein paar Sekunden. Die Seite aktualisiert sich von selbst.', confirmationFallbackTitle: 'Noch keine Bestätigung', confirmationFallback: 'Die Bestätigung dauert länger als sonst. Heb deinen Code auf und sieh in ein paar Minuten unter „Bestellung verfolgen“ nach.', paidTimeline: 'Bezahlt', paintingTimeline: 'Wird gemalt', deliveryTimeline: 'Lieferung', calendarSummary: 'ArtWithGab Lieferung', calendarDescription: 'Lieferung zwischen 18 und 20\u00a0Uhr.', addCalendar: 'Lieferung zum Kalender hinzufügen', seqQuestion: 'Wie einfach war die Bestellung?', seqThanks: 'Danke für dein Feedback.', shopCart: 'Dein Warenkorb', shopRetry: 'Erneut versuchen', shopPayStripe: 'Zahlungspflichtig bestellen',
