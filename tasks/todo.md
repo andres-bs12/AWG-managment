@@ -6,7 +6,7 @@ Contexto en [AGENTS.md → Domingo 6 dic](../AGENTS.md).
 
 - [ ] **Dueño · Probar el formulario QR en un iPhone real** (Safari y, si se puede, el navegador de Instagram): un pedido real del puesto, una captura de pantalla de una foto y una foto de cámara; debe guardar y verse en Track, en la ficha y en «Left to paint». Es lo único que no pude probar: en producción no creo pedidos sin tu sí.
 - [ ] **Dueño · Reconectar el conector de Claude** (claude.ai → Conectores → AWG → desconectar y conectar): una sesión abierta antes del despliegue no ve `next_free_stock_piece` ni los parámetros nuevos de `record_stock_sale`.
-- [ ] **Dueño · Mezclar los PR #31 y #32 en `main`**: producción (`3bc1e25`) va por delante de `main` hasta entonces.
+- [x] **Mezclar los PR #31 y #32 en `main`**: hecho el 6 dic por orden del dueño; `main` y producción (`3bc1e25`) llevan el mismo código.
 - [ ] **Dueño · Sesiones atrasadas:** AWG4KQHCB y AWGDLYXBD tienen su sesión del sábado 5 dic sin pintar; AWGLNR5GQ espera el formulario del cliente y se pinta el lunes 7 dic.
 - [ ] **Dueño · Decidir el límite de Caddy** (`request_body max_size 60MB` en el servidor, por debajo de los 64 MB de nginx): hoy no molesta porque el navegador no arma envíos de más de 56 MB. Subirlo a 68 MB es una línea y un `systemctl reload caddy`; lo hago con tu sí.
 - [ ] **Fotos que viajan tal cual (revisión de Argon, hallazgo 4):** una foto que el navegador no puede redibujar se guarda en memoria como texto base64 (hasta ~200 MB de pico con una de 32 MB) y puede recargar la pestaña en un teléfono con poca memoria. Guardar el `Blob` y mostrarlo con `URL.createObjectURL`. Caso raro (HEIC en un navegador que no lo dibuja).
