@@ -4,6 +4,8 @@ Este despliegue ejecuta PostgreSQL, el backend y el frontend. El frontend queda 
 
 ## Producción actual
 
+**Estado al 2026-12-06:** producción sirve `3bc1e25` (`main` contiene ese código desde la mezcla de los PR #31 y #32 el 6 dic), Flyway V1–V25, copias `~/backups/pre-deploy-20261206T0033.sql.gz` y `pre-deploy-20261206T0114.sql.gz`. El historial de despliegues está en `AGENTS.md`. Antes de desplegar algo que toca fotos o una consulta nueva: `scripts/prodcopy/up.sh <tag>` y `node scripts/prodcopy/check.mjs` (copia local de producción).
+
 v3.1.0 desplegada el **2026-11-20**. La etiqueta `v3.1.0` y `origin/main` apuntan a `389a1b3`. `release/v3.1` añade el registro documental `f455a37`. Flyway **V1–V17** en producción, con V14–V17 aplicadas en este despliegue. Backup previo en el servidor: `~/backups/pre-v3.1-20261120T2038.sql.gz`.
 
 - **Servidor:** AWS EC2 `awg-prod`, t4g.small (ARM, 2 GB + 2 GB de swap), Ubuntu 24.04, región **eu-north-1 (Estocolmo)**: la cuenta está en el plan gratis (100 USD de créditos hasta 2027-05-06) y ese plan bloquea Frankfurt. IP fija 13.62.252.19. Código en `/opt/awg`, `.env` con permisos 600 y contraseñas generadas en el propio servidor.
@@ -122,6 +124,10 @@ Los e-mails se envían en segundo plano después de guardar el cambio. Si el SMT
 ## Retención de datos
 
 Cada noche (03:30, hora de Viena) el backend borra las fotos y los datos personales (nombre, e-mail, teléfono, dirección, nombre de la mascota, nota) de los pedidos entregados hace más de 60 días. También borra el número de seguimiento de Correos. Los pedidos que nunca se entregaron se borran al cumplir un año. Se conservan el código, las fechas, los adornos y los importes para la contabilidad. El enlace del formulario deja de funcionar 30 días después de la entrega. Las inscripciones a la lista de espera sin confirmar se borran a los 7 días. Los plazos se cambian con `RETENTION_FORM_LINK_DAYS`, `RETENTION_PERSONAL_DATA_DAYS`, `RETENTION_STALE_ORDER_DAYS` y `RETENTION_WAITLIST_UNCONFIRMED_DAYS`; confírmalos con tu asesor.
+
+## Límites de subida en el camino (comprobado 2026-12-06)
+
+De fuera hacia dentro: Cloudflare 100 MB → **Caddy del servidor 60 MB** (`request_body { max_size 60MB }` en `/etc/caddy/Caddyfile`; no está en el repositorio ni lo toca `deploy/deploy.sh`) → nginx 64 MB en `/api/forms/` y `/api/shop/checkout` → Tomcat 64 MB y 130 partes → 32 MB por foto guardada tal cual. El más pequeño es Caddy: el navegador nunca arma un envío de más de 56 MB (`SEND_MAX_BYTES` en `frontend/src/lib/photoValidation.ts`). Si se cambia un límite, revisar los demás y esa constante. Prueba sin datos: un `POST` multipart de 50 MB a `/api/forms/<enlace inexistente>` debe responder 400 `VALIDATION`, nunca 413.
 
 ## IP del cliente y límites de intentos
 

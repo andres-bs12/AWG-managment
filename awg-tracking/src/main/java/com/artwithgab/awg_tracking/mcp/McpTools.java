@@ -65,6 +65,8 @@ public class McpTools {
     private static final int MAX_SEASON_DAYS = 120;
     private static final Map<Character, String> STOCK_COLORS = Map.of('R', "red", 'W', "wine", 'G', "green", 'C', "beige");
     private static final Map<Character, String> STOCK_FINISHES = Map.of('S', "shiny", 'M', "matte");
+    /** The ten pieces seeded in V15: their photo ships with the staff app, so their photo column is empty. */
+    private static final Set<String> STOCK_WITH_BUNDLED_PHOTO = Set.of("RM01", "RM02", "RM03", "RM04", "RM05", "WS01", "WM01", "GS01", "CS01", "CS02");
 
     private final OrderService orderService;
     private final AgendaService agendaService;
@@ -78,6 +80,8 @@ public class McpTools {
     private final org.springframework.transaction.support.TransactionTemplate transactions;
     private final Clock clock;
     private final ZoneId zone;
+    /** Origin of the staff app, for links the chat hands to the owner; empty when not configured. */
+    private final String siteUrl;
 
     public McpTools(OrderService orderService, AgendaService agendaService, MarketService marketService,
                     MarketStockService marketStockService, InventoryService inventoryService, JsonMapper json,
@@ -98,6 +102,8 @@ public class McpTools {
         this.json = json;
         this.clock = clock;
         this.zone = ZoneId.of(props.zone() == null ? "Europe/Vienna" : props.zone());
+        String site = props.shop() == null ? null : props.shop().publicBaseUrl();
+        this.siteUrl = site == null ? "" : site.trim().replaceAll("/+$", "");
     }
 
     public List<SyncToolSpecification> specifications() {
@@ -122,6 +128,12 @@ public class McpTools {
                         schema(Map.of("color", str("red, wine, green or beige"), "finish", str("shiny or matte"),
                                 "status", str("unpainted, painted or sold")), List.of()),
                         this::marketStock),
+                read("next_free_stock_piece", "Next free stock piece",
+                        "The first numbered stock piece of a colour and finish that is still free: status unpainted and never had a photo. Use it for 'add this new one to shiny red'. "
+                                + "Returns its id (e.g. RS07) and stockUrl, the page of that piece in the staff app, where the owner adds the photo and marks it painted. "
+                                + "A photo pasted in the chat cannot be sent to AWG, so give the owner that link instead of trying to upload it.",
+                        schema(Map.of("color", str("red, wine, green or beige"), "finish", str("shiny or matte")), List.of("color", "finish")),
+                        this::nextFreeStockPiece),
                 read("list_inventory", "Base inventory",
                         "Unpainted bases for custom orders per colour, finish and size (big 10 cm / medium 8 cm), and the unnumbered finished-ornament counter.",
                         schema(Map.of(), List.of()),
@@ -220,12 +232,16 @@ public class McpTools {
                         this::changeDelivery),
                 write("record_stock_sale", "Record stock sale",
                         "Records that a numbered ready-made ornament (e.g. WM03) was sold today at a market stall that is open today, paid in full by cash or card and taken away now — the same as New sale → finished → Paid → handed over. "
-                                + "Without confirm=true it only returns a preview with the price; call again with confirm=true after the owner agrees.",
+                                + "Only for ready-made pieces: a personalised ornament needs New sale in the staff app. "
+                                + "Leave marketId out when the owner does not name the stall: with one stall open today it is that one, with two open the answer lists them and the owner chooses. "
+                                + "soldFor is the price actually charged when it was sold for less than the list price (never more); leave it out for the list price. "
+                                + "Without confirm=true it only returns a preview with the stall and the price; call again with confirm=true after the owner agrees.",
                         schema(Map.of(
                                 "ornamentId", str("Numbered piece, e.g. WM03"),
-                                "marketId", str("Market UUID from list_markets; it must be open today"),
+                                "marketId", str("Market UUID from list_markets, open today; omit to use the only stall open today"),
                                 "paymentMethod", str("cash or card"),
-                                "confirm", confirmSchema()), List.of("ornamentId", "marketId", "paymentMethod")),
+                                "soldFor", Map.of("type", "number", "description", "Price charged in EUR, e.g. 30; omit for the list price"),
+                                "confirm", confirmSchema()), List.of("ornamentId", "paymentMethod")),
                         this::recordStockSale),
                 destructive("delete_market_day", "Delete market day",
                         "Removes one opening day from a stall market (use list_markets for the id). The app refuses when that day has orders, sales, pickups or painting, so only empty days can go. "
@@ -293,6 +309,47 @@ public class McpTools {
         out.put("availableToSell", counts.get("painted"));
         out.put("pieces", rows);
         return out;
+    }
+
+    /** The lowest-numbered piece of a colour and finish that nobody has used: unpainted and never photographed. */
+    private Object nextFreeStockPiece(Map<String, Object> a) {
+        String color = lower(requiredString(a, "color"));
+        String finish = lower(requiredString(a, "finish"));
+        // The stock id says C for champagne; staff and customers call it beige.
+        if ("champagne".equals(color)) color = "beige";
+        if (!STOCK_COLORS.containsValue(color)) throw new ToolInputException("Colour must be red, wine, green or beige.");
+        if (!STOCK_FINISHES.containsValue(finish)) throw new ToolInputException("Finish must be shiny or matte.");
+        String wantedColor = color;
+        List<MarketStockService.Ornament> group = marketStockService.list().stream()
+                .filter(o -> o.id().length() >= 2 && wantedColor.equals(STOCK_COLORS.get(o.id().charAt(0)))
+                        && finish.equals(STOCK_FINISHES.get(o.id().charAt(1))))
+                .sorted(Comparator.comparingInt((MarketStockService.Ornament o) -> pieceNumber(o.id())).thenComparing(MarketStockService.Ornament::id))
+                .toList();
+        List<MarketStockService.Ornament> free = group.stream()
+                .filter(o -> "unpainted".equals(o.status()) && !o.hasUploadedPhoto() && !STOCK_WITH_BUNDLED_PHOTO.contains(o.id())).toList();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("color", color);
+        out.put("finish", finish);
+        out.put("pieces", group.size());
+        out.put("free", free.size());
+        if (free.isEmpty()) {
+            out.put("message", "No free " + color + " " + finish + " piece: every one is painted, sold or already has a photo. Nothing was changed.");
+            return out;
+        }
+        String id = free.getFirst().id();
+        out.put("id", id);
+        out.put("stockUrl", siteUrl + "/staff/inventory?ornament=" + id);
+        out.put("nextStep", "The owner opens stockUrl in the staff app, taps Add photo and then Mark painted. A photo from this chat cannot be uploaded.");
+        return out;
+    }
+
+    /** RS07 → 7; an id without a number sorts last. */
+    private static int pieceNumber(String id) {
+        try {
+            return Integer.parseInt(id.substring(2));
+        } catch (NumberFormatException e) {
+            return Integer.MAX_VALUE;
+        }
     }
 
     private Object markets() {
@@ -705,7 +762,7 @@ public class McpTools {
 
     private McpSchema.CallToolResult recordStockSale(Map<String, Object> a, StaffUser user) {
         String ornamentId = requiredString(a, "ornamentId").toUpperCase(Locale.ROOT);
-        UUID marketId = uuid(requiredString(a, "marketId"), "marketId");
+        String marketText = optionalString(a, "marketId");
         String method = lower(requiredString(a, "paymentMethod"));
         if (!method.equals("cash") && !method.equals("card")) throw new ToolInputException("paymentMethod must be cash or card.");
         var piece = marketStockService.list().stream().filter(o -> o.id().equals(ornamentId)).findFirst()
@@ -715,18 +772,47 @@ public class McpTools {
                     ? " (order " + piece.orderCode() + ")" : "") + ", so it cannot be sold now.");
         }
         LocalDate today = LocalDate.now(clock.withZone(zone));
-        MarketDto market = marketService.listMarkets().stream().filter(m -> m.id().equals(marketId.toString())).findFirst()
-                .orElseThrow(() -> new ToolInputException("Market not found. Use list_markets for the id."));
-        MarketDayDto day = marketService.listMarketDays(marketId).stream().filter(d -> LocalDate.parse(d.date()).equals(today)).findFirst()
-                .orElseThrow(() -> new ToolInputException(market.name() + " is not open today, so the sale cannot be recorded there."));
-        if (market.startDate() == null) throw new ToolInputException("Sales are recorded at a market stall, not at home.");
+        MarketDto market;
+        MarketDayDto day;
+        if (marketText != null) {
+            UUID given = uuid(marketText, "marketId");
+            market = marketService.listMarkets().stream().filter(m -> m.id().equals(given.toString())).findFirst()
+                    .orElseThrow(() -> new ToolInputException("Market not found. Use list_markets for the id."));
+            String name = market.name();
+            day = marketService.listMarketDays(given).stream().filter(d -> LocalDate.parse(d.date()).equals(today)).findFirst()
+                    .orElseThrow(() -> new ToolInputException(name + " is not open today, so the sale cannot be recorded there."));
+            if (market.startDate() == null) throw new ToolInputException("Sales are recorded at a market stall, not at home.");
+        } else {
+            // The server does not know where the owner is standing ("I'm at" is kept on each device):
+            // the stall is only certain when one is open today.
+            List<Map.Entry<MarketDto, MarketDayDto>> open = new ArrayList<>();
+            for (MarketDto m : marketService.listMarkets()) {
+                if (m.startDate() == null) continue;
+                marketService.listMarketDays(UUID.fromString(m.id())).stream().filter(d -> LocalDate.parse(d.date()).equals(today))
+                        .findFirst().ifPresent(d -> open.add(Map.entry(m, d)));
+            }
+            if (open.isEmpty()) throw new ToolInputException("No market stall is open today, so the sale cannot be recorded. Nothing was saved.");
+            if (open.size() > 1) {
+                throw new ToolInputException(open.size() + " stalls are open today: " + String.join("; ", open.stream()
+                        .map(e -> e.getKey().name() + " (marketId " + e.getKey().id() + ")").toList())
+                        + ". Ask the owner at which one it was sold and call again with that marketId. Nothing was saved.");
+            }
+            market = open.getFirst().getKey();
+            day = open.getFirst().getValue();
+        }
+        UUID marketId = UUID.fromString(market.id());
 
+        BigDecimal listPrice = pricingService.current().finishedPrice();
+        BigDecimal charged = soldFor(a, listPrice);
         String c = STOCK_COLORS.getOrDefault(ornamentId.charAt(0), "?");
         String f = ornamentId.length() > 1 ? STOCK_FINISHES.getOrDefault(ornamentId.charAt(1), "?") : "?";
         String summary = "Sell " + ornamentId + " (" + c + ", " + f + ") at " + market.name() + " today, paid in full by "
                 + method + ", handed over now.";
+        String price = charged == null ? "EUR " + listPrice.toPlainString()
+                : "EUR " + charged.toPlainString() + " (list price EUR " + listPrice.toPlainString() + ", discount EUR "
+                + listPrice.subtract(charged).toPlainString() + ")";
         if (!isConfirmed(a)) {
-            return preview(summary + " Price: EUR " + pricingService.current().finishedPrice().toPlainString() + ".",
+            return preview(summary + " Price: " + price + ".",
                     List.of("This records a payment; it can only be undone in the staff app (cancel the order)."));
         }
 
@@ -734,7 +820,8 @@ public class McpTools {
         var item = new com.artwithgab.awg_tracking.dto.order.CreateSaleItemRequest(
                 com.artwithgab.awg_tracking.enums.ItemKind.GENERIC, false, null, null, null, null, null, null,
                 com.artwithgab.awg_tracking.enums.DeliveryKind.MARKET, marketId, dayId, null, null, ornamentId);
-        var request = new com.artwithgab.awg_tracking.dto.order.CreateSaleRequest(null, null, null, null, List.of(item), dayId, null);
+        // A price below the list price is the order's charged total: the difference is kept as its discount.
+        var request = new com.artwithgab.awg_tracking.dto.order.CreateSaleRequest(null, null, null, null, List.of(item), dayId, charged);
         // All or nothing: never a sale without its payment, or a payment without the handover.
         OrderDto sold = transactions.execute(status -> {
             // No idempotency key: a retry finds the piece already sold (the service refuses MARKET_STOCK_SOLD),
@@ -746,7 +833,25 @@ public class McpTools {
             return orderService.getOrder(UUID.fromString(created.id()));
         });
         log.info("MCP record_stock_sale by staff user {}: {} order {}", user.getId(), ornamentId, sold.id());
-        return done("Sold. " + ornamentId + " · order " + sold.code() + " · EUR " + sold.total().toPlainString() + " paid by " + method + ".", sold);
+        return done("Sold. " + ornamentId + " · order " + sold.code() + " · EUR " + sold.total().toPlainString() + " paid by " + method
+                + " at " + market.name() + (charged == null ? "" : " (list price EUR " + listPrice.toPlainString() + ")") + ".", sold);
+    }
+
+    /** The price actually charged, when it is below the list price; null keeps the list price. Never above it. */
+    private static BigDecimal soldFor(Map<String, Object> a, BigDecimal listPrice) {
+        if (a.get("soldFor") == null) return null;
+        // The tool schema already refuses anything that is not a number.
+        BigDecimal value = BigDecimal.valueOf(requiredNumber(a, "soldFor"));
+        if (value.signum() <= 0) {
+            throw new ToolInputException("soldFor must be more than 0. Leave it out to charge the list price of EUR " + listPrice.toPlainString() + ".");
+        }
+        if (value.stripTrailingZeros().scale() > 2) throw new ToolInputException("soldFor has at most two decimals, e.g. 29.50.");
+        BigDecimal charged = value.setScale(2, java.math.RoundingMode.UNNECESSARY);
+        if (charged.compareTo(listPrice) > 0) {
+            throw new ToolInputException("soldFor (EUR " + charged.toPlainString() + ") is above the list price of EUR " + listPrice.toPlainString()
+                    + ". A sale is never recorded above the list price. Nothing was saved.");
+        }
+        return charged.compareTo(listPrice) == 0 ? null : charged;
     }
 
     private record AddDayPlan(MarketDto market, SaveMarketRequest request, List<String> notes) {}

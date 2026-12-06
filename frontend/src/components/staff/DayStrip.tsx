@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../ui/Button'
 import { StaffText } from './StaffText'
+import { workloadLabel } from '../../lib/leftToPaint'
 import styles from './DayStrip.module.css'
+
+const ICON = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const
 
 export type DayStripOption = {
   value: string
@@ -9,6 +12,10 @@ export type DayStripOption = {
   markets?: string
   /** Sessions of this day that were not painted on time: the chip carries a red dot. */
   late?: number
+  /** Ornaments still to paint that day: a brush and the number, on the left. */
+  toPaint?: number
+  /** Pickups, Post parcels and deliveries of that day: a box and the number, on the right. */
+  handovers?: number
 }
 
 type Props = {
@@ -24,6 +31,8 @@ export function DayStrip({ days, value, onChange, today }: Props) {
   const held = useRef(false)
   const [marketHint, setMarketHint] = useState('')
   const index = Math.max(0, days.findIndex((day) => day.value === value))
+  // The row for the numbers exists on every chip or on none, so the days stay the same height.
+  const counted = days.some(day => day.toPaint || day.handovers)
 
   function clearHold() {
     window.clearTimeout(hold.current?.timer)
@@ -96,7 +105,7 @@ export function DayStrip({ days, value, onChange, today }: Props) {
                 className={styles.chip}
                 aria-pressed={selected}
                 aria-current={day.value === today ? 'date' : undefined}
-                aria-label={[label, day.markets, day.late ? `${day.late} not painted` : null].filter(Boolean).join(', ')}
+                aria-label={[label, day.markets, day.late ? `${day.late} not painted` : null, workloadLabel(day.toPaint ?? 0, day.handovers ?? 0)].filter(Boolean).join(', ')}
                 data-late={day.late ? 'true' : undefined}
                 title={day.markets}
                 data-selected={selected ? 'true' : 'false'}
@@ -132,7 +141,17 @@ export function DayStrip({ days, value, onChange, today }: Props) {
                 {day.late ? <i className={styles.late} aria-hidden="true" /> : null}
                 <span>{weekday}</span>
                 <strong>{dateLabel.join(' ')}</strong>
-                {day.markets && <svg className={styles.stall} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {counted && <span className={styles.counts} aria-hidden="true">
+                  {day.toPaint ? <span className={styles.count} data-count="paint" title={`${day.toPaint} to paint`}>
+                    <svg {...ICON}><path d="M12.5 11.5 20.5 3.5" /><path d="M10 12c-2.5-.5-4.5 1.5-4.5 4 0 2-1 3.5-2.5 4.5 3.5 1 7 0 8.5-2.5 1.3-2.2.5-5-1.5-6Z" /></svg>
+                    {day.toPaint}
+                  </span> : null}
+                  {day.handovers ? <span className={styles.count} data-count="handover" title={workloadLabel(0, day.handovers)}>
+                    <svg {...ICON}><path d="M12 3 3.5 7.5v9L12 21l8.5-4.5v-9L12 3Z" /><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9M7.7 5.3l8.6 4.5" /></svg>
+                    {day.handovers}
+                  </span> : null}
+                </span>}
+                {day.markets && <svg className={styles.stall} data-icon="stall" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M2 7l2-4h8l2 4v2H2V7Zm0 0h12M6 7l1-4m3 4-1-4M4 9v4h8V9M2 13h12" />
                 </svg>}
               </button>

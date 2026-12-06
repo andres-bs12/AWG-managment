@@ -8,6 +8,8 @@ import type {
   AgendaDay,
   AgendaDelivery,
   AgendaSlot,
+  LeftToPaint,
+  LeftToPaintRow,
   CapacityResult,
   CreateSaleInput,
   Customer,
@@ -1088,6 +1090,48 @@ export function getAgendaDay(date: string): AgendaDay {
     slots: blocksForDate(marketDay.date).map(slotView).map(slot => isCheckoutHold(slot.order) ? { block: slot.block, held: true, order: null, item: null, customer: null, photoUrl: null } : slot),
     deliveries: deliveriesForDate(marketDay.date),
   }
+}
+
+/** Everything still to paint, on any day. Mirrors GET /api/agenda/left-to-paint. */
+export function leftToPaint(): LeftToPaint {
+  const today = todayDay().date
+  const rows: LeftToPaintRow[] = []
+  for (const item of state.items) {
+    const order = state.orders.find(row => row.id === item.orderId)
+    const customer = order ? state.customers.find(row => row.id === order.customerId) : null
+    if (!order || !customer || order.status === 'CANCELLED' || isCheckoutHold(order)) continue
+    if (item.productionStatus === 'finished' || (item.handedOver ?? order.handedOver)) continue
+    const block = state.blocks.find(row => row.orderItemId === item.id)
+    if (item.kind !== 'custom' && !block) continue
+    const paintDate = block ? marketDayDate(block.marketDayId) ?? block.marketDayId.replace(/^home-/, '') : null
+    const pickup = item.delivery.kind === 'market' ? pickupDayForItem(item) : undefined
+    rows.push({
+      itemId: item.id,
+      orderId: order.id,
+      orderCode: order.code,
+      customerName: customer.name,
+      petName: item.petName,
+      color: item.color,
+      finish: item.finish,
+      size: item.size,
+      backName: item.backName,
+      productionStatus: item.productionStatus,
+      waitingForCustomer: item.kind === 'custom' && (!item.photos.length || (item.withName && !item.backName)),
+      photoUrl: item.photos[0]?.dataUrl || null,
+      paintDate,
+      startHour: block?.startHour ?? null,
+      endHour: block?.endHour ?? null,
+      late: Boolean(block && paintDate && (paintDate < today
+        || (paintDate === today && item.productionStatus === 'not_started' && block.endHour <= DEMO_NOW_HOUR))),
+      deliveryKind: item.delivery.kind,
+      handoffDate: deliveryDateForItem(item),
+      pickupHour: item.delivery.kind === 'market' ? item.delivery.pickupHour ?? null : null,
+      marketName: pickup ? state.markets.find(row => row.id === pickup.marketId && row.kind === 'market')?.name ?? null : null,
+    })
+  }
+  rows.sort((a, b) => (a.paintDate ?? '').localeCompare(b.paintDate ?? '')
+    || (a.startHour ?? 0) - (b.startHour ?? 0) || a.itemId.localeCompare(b.itemId))
+  return { today, rows }
 }
 
 export function listAgendaDays(): AgendaDay[] {

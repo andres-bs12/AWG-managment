@@ -17,6 +17,7 @@ import {
   createSale,
   findMoveSuggestion,
   getAgendaDay,
+  leftToPaint,
   getForm,
   getOrder,
   getOrderBundle,
@@ -130,6 +131,7 @@ export const mockApi: Api = {
   agenda: {
     listDays: () => later(() => listAgendaDays()),
     getDay: (date) => later(() => getAgendaDay(date)),
+    leftToPaint: () => later(() => leftToPaint()),
     moveBlock: (blockId, date, startHour, endHour) =>
       later(() => {
         moveBlock(blockId, date, startHour, endHour)

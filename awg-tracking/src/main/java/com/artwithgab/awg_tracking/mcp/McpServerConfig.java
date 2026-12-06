@@ -42,6 +42,8 @@ public class McpServerConfig {
             Dates are ISO (YYYY-MM-DD) in Europe/Vienna; hours are decimals (14.5 = 14:30).
             Market stock ids: first letter is the colour (R red, W wine, G green, C champagne shown as beige),
             second letter the finish (S shiny, M matte), then a number, e.g. WM03.
+            A photo in the chat cannot be sent to AWG: to add a new stock piece, call next_free_stock_piece and give
+            the owner its stockUrl, where the photo is added in the staff app.
             Write tools never act without confirm=true: call them first without it, show the owner the preview,
             and only repeat with confirm=true after the owner explicitly agrees.
             Customer data is personal data: only show what the owner asked for.""";

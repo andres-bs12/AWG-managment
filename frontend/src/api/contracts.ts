@@ -50,6 +50,8 @@ export type MarketService = {
 export type AgendaService = {
   listDays: () => Promise<AgendaDay[]>
   getDay: (date: string) => Promise<AgendaDay>
+  /** Every ornament still to paint, on any day: without a session first, then the oldest session. */
+  leftToPaint: () => Promise<import('../domain/types').LeftToPaint>
   /** `endHour` changes the session's length; without it the length is kept. */
   moveBlock: (blockId: string, date: string, startHour: number, endHour?: number) => Promise<void>
   checkCapacity: (input: {

@@ -29,6 +29,12 @@ public class AgendaController {
         return agendaService.getDay(date);
     }
 
+    /** Every ornament still to paint, on any day, soonest session first. */
+    @GetMapping("/left-to-paint")
+    public LeftToPaintDto leftToPaint() {
+        return agendaService.leftToPaint();
+    }
+
     @PatchMapping("/blocks/{blockId}")
     public ResponseEntity<Void> moveBlock(@PathVariable UUID blockId, @Valid @RequestBody MoveBlockRequest body) {
         agendaService.moveBlock(blockId, body.date(), body.startHour(), body.endHour());
