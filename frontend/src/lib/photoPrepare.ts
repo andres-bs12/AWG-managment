@@ -5,10 +5,13 @@ import { ORIGINAL_MAX_BYTES, photoType } from './photoValidation.ts'
 export const PHOTO_MAX_EDGE = 2400
 
 /**
- * Most a redrawn photo weighs. The fullest order (60 photos) then fits in one 64 MiB request,
- * and a photo uploads in seconds on a market's mobile signal.
+ * Most a redrawn photo weighs. The fullest order (60 photos) then weighs 54 MB and passes the smallest limit
+ * on the way to the server (the host proxy's 60 MB), and a photo uploads in seconds on a market's mobile signal.
  */
-export const PHOTO_TARGET_BYTES = 1_000_000
+export const PHOTO_TARGET_BYTES = 900_000
+
+/** Longest file name sent. The server keeps 120 characters and refuses the whole form for a name over 200. */
+export const PHOTO_NAME_MAX = 120
 
 /** Tried in order until the JPEG fits PHOTO_TARGET_BYTES. Nearly every photo fits at the first or second step. */
 const STEPS: readonly (readonly [edge: number, quality: number])[] = [[PHOTO_MAX_EDGE, 0.9], [PHOTO_MAX_EDGE, 0.8], [PHOTO_MAX_EDGE, 0.7], [1800, 0.7], [1200, 0.7], [800, 0.6]]
@@ -75,8 +78,17 @@ export async function normalizePhoto(file: Blob): Promise<Blob | null> {
 
 /** The file name the redrawn copy travels under. */
 export function jpegName(name: string): string {
-  const base = name.replace(/\.[^./\\]+$/, '')
+  // By character, not by code unit: half of an emoji is not a valid name.
+  const base = Array.from(name.replace(/\.[^./\\]+$/, '')).slice(0, PHOTO_NAME_MAX - 4).join('')
   return `${base || 'photo'}.jpg`
+}
+
+/** A name the server takes, with its extension: a file saved from a web page can carry a name of 250 characters. */
+export function shortName(name: string): string {
+  const characters = Array.from(name)
+  if (characters.length <= PHOTO_NAME_MAX) return name
+  const extension = Array.from(/\.[^./\\]{1,8}$/.exec(name)?.[0] ?? '')
+  return [...characters.slice(0, PHOTO_NAME_MAX - extension.length), ...extension].join('')
 }
 
 /**
@@ -91,7 +103,7 @@ export async function preparePhoto(file: File, redraw: (file: Blob) => Promise<B
   if (drawn) return { blob: drawn, name: jpegName(file.name) }
   if (!type) throw new Error('PHOTO_INVALID')
   if (file.size > ORIGINAL_MAX_BYTES) throw new Error('PHOTO_TOO_LARGE')
-  return { blob: source, name: file.name }
+  return { blob: source, name: shortName(file.name) }
 }
 
 /** Reads a chosen file into the photo a form keeps until it is sent. */
@@ -106,11 +118,21 @@ export async function photoFromFile(file: File): Promise<Photo> {
   return { id: `pho-${Math.random().toString(36).slice(2, 9)}`, name, dataUrl }
 }
 
+/** The reads still to finish, of every ornament on the page. */
+let reading: Promise<unknown> = Promise.resolve()
+
 /**
- * Reads the chosen files one after another. Several camera photos decoded at the same time can use up
- * a phone's memory, and then the browser reloads the page and the customer loses what they typed.
+ * Reads the chosen files one after another, also when two ornaments ask at the same time. Several camera
+ * photos decoded at once can use up a phone's memory, and then the browser reloads the page and the customer
+ * loses what they typed.
  */
-export async function readPhotos(files: readonly File[], toPhoto: (file: File) => Promise<Photo>): Promise<PromiseSettledResult<Photo>[]> {
+export function readPhotos(files: readonly File[], toPhoto: (file: File) => Promise<Photo>): Promise<PromiseSettledResult<Photo>[]> {
+  const run = reading.then(() => readInOrder(files, toPhoto))
+  reading = run.catch(() => {})
+  return run
+}
+
+async function readInOrder(files: readonly File[], toPhoto: (file: File) => Promise<Photo>): Promise<PromiseSettledResult<Photo>[]> {
   const results: PromiseSettledResult<Photo>[] = []
   for (const file of files) {
     try {

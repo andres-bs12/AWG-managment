@@ -230,6 +230,37 @@ test('late sessions lead the list in red, oldest first', async ({ page }) => {
   await shot(page, 'list-late-phone-390')
 })
 
+// Found on a copy of production with a real phone screenshot (1107 x 2400): the picture kept its own height,
+// 139 px in a 64 px box, and covered the row below. The demo photos are square, so no test saw it.
+test('a tall or wide reference photo stays a square inside its row', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await httpFixture(page)
+  const picture = (width: number, height: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#a33"/></svg>`)}`
+  const row = (code: string, photoUrl: string | null) => ({
+    itemId: `item-${code}`, orderId: `order-${code}`, orderCode: code, customerName: 'Test Customer', petName: '', color: 'green', finish: 'matte', size: 'medium',
+    backName: '', productionStatus: 'not_started', waitingForCustomer: false, photoUrl, paintDate: today, startHour: 16, endHour: 17, late: false,
+    deliveryKind: 'post', handoffDate: '2026-11-10', pickupHour: null, marketName: null,
+  })
+  await page.route('**/api/agenda/left-to-paint', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ today, rows: [
+    // Rows of one session are listed by code.
+    row('AWG1TALL', picture(1107, 2400)), row('AWG2WIDE', picture(2400, 600)), row('AWG3NONE', null),
+  ] }) }))
+  await signedIn(page, '/staff/left-to-paint')
+  const rows = page.locator('#staff-main').getByRole('link').filter({ hasText: /AWG[123](TALL|WIDE|NONE)/ })
+  await expect(rows).toHaveCount(3)
+  await expect.poll(() => rows.locator('img').evaluateAll(images => images.every(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0))).toBe(true)
+  const boxes = await rows.evaluateAll(links => links.map(link => {
+    const row = link.getBoundingClientRect()
+    const image = link.querySelector('img')?.getBoundingClientRect()
+    return { top: Math.round(row.top), bottom: Math.round(row.bottom), image: image ? { width: Math.round(image.width), height: Math.round(image.height), inside: image.top >= row.top && image.bottom <= row.bottom } : null }
+  }))
+  expect(boxes.map(box => box.image)).toEqual([{ width: 64, height: 64, inside: true }, { width: 64, height: 64, inside: true }, null])
+  // No row reaches into the next one.
+  expect(boxes[0].bottom).toBeLessThanOrEqual(boxes[1].top)
+  expect(boxes[1].bottom).toBeLessThanOrEqual(boxes[2].top)
+  await shot(page, 'list-photos-phone-390')
+})
+
 test('when the list cannot be read the Agenda keeps working and the page offers to try again', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1180 })
   await httpFixture(page)

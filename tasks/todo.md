@@ -1,10 +1,21 @@
 # Tareas AWG
 
+## Domingo 6 dic (lo primero)
+
+Contexto en [AGENTS.md → Domingo 6 dic](../AGENTS.md).
+
+- [ ] **Dueño · Probar el formulario QR en un iPhone real** (Safari y, si se puede, el navegador de Instagram): un pedido real del puesto, una captura de pantalla de una foto y una foto de cámara; debe guardar y verse en Track, en la ficha y en «Left to paint». Es lo único que no pude probar: en producción no creo pedidos sin tu sí.
+- [ ] **Dueño · Reconectar el conector de Claude** (claude.ai → Conectores → AWG → desconectar y conectar): una sesión abierta antes del despliegue no ve `next_free_stock_piece` ni los parámetros nuevos de `record_stock_sale`.
+- [ ] **Dueño · Decidir el límite de Caddy** (`request_body max_size 60MB` en el servidor, por debajo de los 64 MB de nginx): hoy no molesta porque el navegador no arma envíos de más de 56 MB. Subirlo a 68 MB es una línea y un `systemctl reload caddy`; lo hago con tu sí.
+- [ ] **Fotos que viajan tal cual (revisión de Argon, hallazgo 4):** una foto que el navegador no puede redibujar se guarda en memoria como texto base64 (hasta ~200 MB de pico con una de 32 MB) y puede recargar la pestaña en un teléfono con poca memoria. Guardar el `Blob` y mostrarlo con `URL.createObjectURL`. Caso raro (HEIC en un navegador que no lo dibuja).
+- [ ] **Conector (revisión de Argon, hallazgo 5):** `confirm=true` no está atado a la vista previa (igual que en las demás herramientas de escritura). Token corto de confirmación ligado a pieza, puesto, método y precio.
+- [ ] **`/buy`, error sin campo en la revisión (Argon, hallazgo 1c):** un 413 sin campo se muestra al final del paso sin llevar el foco. Con el tope de 56 MB ya no debería ocurrir; llevar el foco igualmente.
+
 ## Sábado 5 dic (lo primero)
 
 Contexto en [AGENTS.md → Sábado 5 dic](../AGENTS.md).
 
-- [ ] **Dueño · Desplegar el arreglo del screenshot «too large»** (rama `fix/photo-too-large-2026-12-05`): hasta entonces un screenshot de una foto sigue rechazado en producción. Mientras tanto: pedir la foto original en lugar del screenshot.
+- [x] **Desplegar el arreglo del screenshot «too large»**: en producción desde el 6 dic 00:35 (`b6e05c4`); la captura del incidente se acepta en vivo.
 - [ ] **Dueño · Pedido del incidente:** comprobar en su ficha que la foto que llegó es la buena (el envío «no se hizo correctamente»).
 - [ ] **Dueño · Desplegar después «Left to paint» y los contadores por día** (rama `feat/left-to-paint-2026-12-05`, sale del arreglo de fotos): ver [AGENTS.md → Sábado 5 dic, noche](../AGENTS.md).
 - [ ] **«Left to paint» en teléfono:** con nombre de mercado largo, la línea de sesión y entrega ocupa hasta tres líneas a 360 px (corta en los separadores, sin desbordar). Si molesta en uso real, separar sesión y entrega en dos líneas.

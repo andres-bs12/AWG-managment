@@ -113,7 +113,7 @@ function ShopFixture() {
     t, draft, config: state === 'sold-out' ? { ...guideConfig, colors: guideConfig.colors.map(option => ({ ...option, inStock: false })) } : guideConfig, itemPrice: item => (item.size === 'medium' ? guideConfig.customMediumPrice : guideConfig.customPrice) + (item.withName ? guideConfig.nameExtra : 0), patch, patchItem,
     err: key => state === 'error' ? t(key.startsWith('photos') ? 'photoInvalid' : 'required') : undefined,
     described: key => state === 'error' ? `${key}-error` : undefined,
-    photoErrors: state === 'upload-error' ? { [active.uid]: t('photoInvalid') } : {},
+    photoErrors: state === 'upload-error' ? { [active.uid]: t('photoInvalid') } : {}, readingUids: [],
     addFiles: async uid => patchItem(uid, { photos: Array.from({ length: Math.min(6, photos + 1) }, (_, i) => ({ id: `guide-photo-${i}`, name: 'reference.png', dataUrl: referencePhoto })) }),
     shippingQuote: state === 'empty' ? { available: false, collectionDate: null, arrivalFrom: null, arrivalTo: null } : guideQuote, shippingState: state === 'loading' ? 'loading' : state === 'network-error' ? 'error' : 'ready', setDatesRetry, pickupDays: [], pickupState: 'idle',
     formatDate: date => new Intl.DateTimeFormat(locale === 'de' ? 'de-AT' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${date}T12:00:00`)),

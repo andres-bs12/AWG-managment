@@ -21,7 +21,7 @@ import { petNameFromBack } from '../../lib/petName'
 import { phoneValid } from '../../lib/phone'
 import { AUSTRIAN_POSTAL_REGEX } from '../../lib/postShipping'
 import { readPhotos } from '../../lib/photoPrepare'
-import { photoErrorKey } from '../../lib/photoValidation'
+import { fitSend, photoErrorKey } from '../../lib/photoValidation'
 import styles from './BuyPage.module.css'
 import { MAX_PHOTOS, pickupTimes, selectedPickupDay } from './buy/shared'
 import { OrnamentOverview } from '../../components/public/OrnamentOverview'
@@ -73,6 +73,8 @@ export function BuyPage() {
   // Photos being read: one read per ornament at a time, and the step waits for them.
   const uploads = useRef(new Set<string>())
   const [reading, setReading] = useState(0)
+  // Which ornaments are reading photos: the photo block of one that is opened again mid-read still says so.
+  const [readingUids, setReadingUids] = useState<string[]>([])
   const editorBar = useRef<HTMLDivElement>(null)
   const [barStuck, setBarStuck] = useState(false)
 
@@ -280,11 +282,13 @@ export function BuyPage() {
     if (!files || uploads.current.has(uid)) return
     const available = MAX_PHOTOS - (draft.items.find((item) => item.uid === uid)?.photos.length ?? MAX_PHOTOS)
     const selected = files.slice(0, available)
-    uploads.current.add(uid); setReading(count => count + 1)
+    uploads.current.add(uid); setReading(count => count + 1); setReadingUids(current => [...current, uid])
     let results: PromiseSettledResult<Photo>[]
-    try { results = await readPhotos(selected, api.uploads.toPhoto) } finally { uploads.current.delete(uid); setReading(count => count - 1) }
-    const added = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []) as Photo[]
-    setPhotoErrors((current) => ({ ...current, [uid]: photoErrorKey(results) || (files.length > available ? 'shopPhotoLimit' : '') }))
+    try { results = await readPhotos(selected, api.uploads.toPhoto) } finally { uploads.current.delete(uid); setReading(count => count - 1); setReadingUids(current => current.filter(other => other !== uid)) }
+    const read = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []) as Photo[]
+    // Photos sent as they are (the browser could not redraw them) can pass what one send carries: refuse them here, at their ornament.
+    const { kept: added, refused } = fitSend(draft.items.flatMap(item => item.photos), read)
+    setPhotoErrors((current) => ({ ...current, [uid]: refused ? 'photoTooLarge' : photoErrorKey(results) || (files.length > available ? 'shopPhotoLimit' : '') }))
     setDraft((current) => ({ ...current, items: current.items.map((item) => item.uid === uid ? { ...item, photos: [...item.photos, ...added].slice(0, MAX_PHOTOS), photosNeedReload: added.length ? false : item.photosNeedReload } : item) }))
     if (added.length) void api.metrics.track({ event: 'buy_photo_added' }).catch(() => {})
     if (added.length) setErrors(current => { const next = { ...current }; delete next[`photos-${uid}`]; return next })
@@ -375,7 +379,7 @@ export function BuyPage() {
     }
   }
 
-  const stepProps = { t, draft, config, itemPrice, patch, patchItem, err, described, photoErrors: Object.fromEntries(Object.entries(photoErrors).map(([key, value]) => [key, value ? t(value) : ''])), addFiles, shippingQuote, shippingState, setDatesRetry, pickupDays, pickupState, formatDate, serverError }
+  const stepProps = { t, draft, config, itemPrice, patch, patchItem, err, described, photoErrors: Object.fromEntries(Object.entries(photoErrors).map(([key, value]) => [key, value ? t(value) : ''])), addFiles, readingUids, shippingQuote, shippingState, setDatesRetry, pickupDays, pickupState, formatDate, serverError }
 
   const activeItem = draft.items.find(item => item.uid === activeUid) ?? draft.items[0]
   function next() {

@@ -79,6 +79,52 @@ test('the step waits while a photo is still being read', async ({ page }) => {
   await expect(submit).toHaveText('Continue')
 })
 
+// Second review (Gemini Argon, 2026-12-06). The shop shows one ornament at a time, so its photo block starts again
+// when the customer comes back to it: mid-read it looked free, and a photo picked then was dropped without a word.
+test('an ornament opened again while its photos are read still says so, and nothing picked is lost', async ({ page }) => {
+  await open(page, 'en'); await choose(page)
+  await page.evaluate(async () => {
+    const path = '/src/api/client.ts'; const { api } = await import(path)
+    const read = api.uploads.toPhoto
+    const gate = new Promise<void>(resolve => { (window as unknown as { releasePhoto: () => void }).releasePhoto = resolve })
+    api.uploads.toPhoto = async (file: File) => { await gate; return read(file) }
+  })
+  await page.locator('input[type=file]').setInputFiles(photo)
+  const rows = page.getByRole('list', { name: 'In your order' }).locator(':scope > li[data-ornament]')
+  await page.locator('#buy-add').click()
+  await expect(page.locator('#ornament-editor-heading')).toContainText('Ornament 2 of 2')
+  await rows.nth(0).getByRole('button', { name: /Edit/ }).click()
+  await expect(page.locator('#ornament-editor-heading')).toContainText('Ornament 1 of 2')
+  // Back at ornament 1, still reading: the add tile says so and does not open the picker.
+  const add = page.locator('button[id^="photos-"]')
+  await expect(add).toHaveText('Reading photos…')
+  await expect(add).toHaveAttribute('aria-disabled', 'true')
+  await page.evaluate(() => (window as unknown as { releasePhoto: () => void }).releasePhoto())
+  await expect(page.locator('img[alt^="Photo 1"]')).toBeVisible()
+  await expect(add).not.toHaveAttribute('aria-disabled', 'true')
+  // A second pick now is taken.
+  await page.locator('input[type=file]').setInputFiles(photo)
+  await expect(page.locator('img[alt^="Photo 2"]')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+// Second review (Gemini Argon, 2026-12-06). A photo the browser cannot redraw travels as it is, up to 32 MB each;
+// two of them pass the host proxy's 60 MB and the send failed with a message no retry could fix.
+test('a photo that would not fit in the send is refused when it is added, at its ornament', async ({ page }) => {
+  await open(page, 'en'); await choose(page)
+  await page.locator('input[type=file]').setInputFiles(photo)
+  await expect(page.locator('img[alt^="Photo 1"]')).toBeVisible()
+  await page.evaluate(async () => {
+    const path = '/src/api/client.ts'; const { api } = await import(path)
+    // An original of 57 MB that could not be redrawn (never shown: it is refused before it reaches the page).
+    api.uploads.toPhoto = async (file: File) => ({ id: 'pho-huge', name: file.name, dataUrl: `data:image/png;base64,${'A'.repeat(76_000_000)}` })
+  })
+  await page.locator('input[type=file]').setInputFiles(photo)
+  await expect(page.getByRole('alert').filter({ hasText: 'This photo is too large. Please choose another one.' })).toBeVisible()
+  await expect(page.locator('img[alt^="Photo"]')).toHaveCount(1)
+  await expect(page.locator('form button[type=submit]')).toBeEnabled()
+})
+
 test('a photo the server refuses is reported at the photos, also when all six are there', async ({ page }) => {
   await open(page, 'en'); await choose(page)
   await page.locator('input[type=file]').setInputFiles(Array.from({ length: 6 }, () => photo))

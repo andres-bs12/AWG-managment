@@ -29,7 +29,8 @@
 .row[data-late='true'] { border-color: var(--staff-danger); background: var(--color-error-surface); }
 
 .media { display: grid; place-items: center; width: var(--space-8); height: var(--space-8); }
-.media img { width: 100%; height: 100%; border-radius: var(--radius-small); object-fit: cover; }
+/* A fixed box, not a percentage: inside the grid's automatic row a tall phone photo kept its own height and covered the next row. */
+.media img { width: var(--space-8); height: var(--space-8); border-radius: var(--radius-small); object-fit: cover; background: var(--staff-slot-idle); }
 .swatch { width: var(--space-6); height: var(--space-6); border: var(--border-thin) solid var(--ornament-swatch-border); border-radius: var(--radius-circle); }
 
 .text { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
