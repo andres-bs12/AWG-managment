@@ -4,6 +4,8 @@ Este despliegue ejecuta PostgreSQL, el backend y el frontend. El frontend queda 
 
 ## Producción actual
 
+**Estado al 2026-12-06:** producción sirve `3bc1e25` (rama `feat/left-to-paint-2026-12-05`, PR #31 y #32 sin mezclar en `main`), Flyway V1–V25, copias `~/backups/pre-deploy-20261206T0033.sql.gz` y `pre-deploy-20261206T0114.sql.gz`. El historial de despliegues está en `AGENTS.md`. Antes de desplegar algo que toca fotos o una consulta nueva: `scripts/prodcopy/up.sh <tag>` y `node scripts/prodcopy/check.mjs` (copia local de producción).
+
 v3.1.0 desplegada el **2026-11-20**. La etiqueta `v3.1.0` y `origin/main` apuntan a `389a1b3`. `release/v3.1` añade el registro documental `f455a37`. Flyway **V1–V17** en producción, con V14–V17 aplicadas en este despliegue. Backup previo en el servidor: `~/backups/pre-v3.1-20261120T2038.sql.gz`.
 
 - **Servidor:** AWS EC2 `awg-prod`, t4g.small (ARM, 2 GB + 2 GB de swap), Ubuntu 24.04, región **eu-north-1 (Estocolmo)**: la cuenta está en el plan gratis (100 USD de créditos hasta 2027-05-06) y ese plan bloquea Frankfurt. IP fija 13.62.252.19. Código en `/opt/awg`, `.env` con permisos 600 y contraseñas generadas en el propio servidor.
