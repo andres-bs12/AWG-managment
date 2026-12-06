@@ -54,7 +54,7 @@ export function StaffLayout() {
   const onSearch = location.pathname === '/staff/search'
   const selected = (path: string) => location.pathname.startsWith(path)
   // Pages reached through More keep a current tab, so the shell always shows where you are.
-  const inMore = ['/staff/sales', '/staff/stats'].includes(location.pathname) || ['/staff/attention', '/staff/deliveries', '/staff/inventory', '/staff/markets', '/staff/painting-days', '/staff/password'].some(selected)
+  const inMore = ['/staff/sales', '/staff/stats'].includes(location.pathname) || ['/staff/attention', '/staff/left-to-paint', '/staff/deliveries', '/staff/inventory', '/staff/markets', '/staff/painting-days', '/staff/password'].some(selected)
   useEffect(() => {
     rememberStaffHub(location.pathname + location.search)
     setMenuOpen(false)
@@ -132,6 +132,7 @@ export function StaffLayout() {
   const more = <>
     {stalls.length > 1 && <Button tone="staff" variant="ghost" onClick={openMarkets}>Change market</Button>}
     <ButtonLink to="/staff/attention" tone="staff" variant="ghost" selected={selected('/staff/attention')}>Needs attention{attention !== null ? ` (${attention})` : ''}</ButtonLink>
+    <ButtonLink to="/staff/left-to-paint" tone="staff" variant="ghost" selected={selected('/staff/left-to-paint')}>Left to paint</ButtonLink>
     <ButtonLink to="/staff/deliveries" tone="staff" variant="ghost" selected={selected('/staff/deliveries')}>Deliveries</ButtonLink>
     <ButtonLink to="/staff/sales" tone="staff" variant="ghost" selected={location.pathname === '/staff/sales'}>Sales</ButtonLink>
     <ButtonLink to="/staff/stats" tone="staff" variant="ghost" selected={location.pathname === '/staff/stats'}>Statistics</ButtonLink>

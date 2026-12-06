@@ -1,5 +1,4 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
 import type { ShippingQuote, ShopConfig } from '../src/domain/types'
 import { choose, delivery, next, open, photo } from './helpers'
 
@@ -104,7 +103,6 @@ for (const locale of ['de', 'en'] as const) {
     await expectReview(page, total, locale)
     await page.locator('#buy-terms').check()
 
-    const fixture = await readFile(photo)
     let captured: unknown
     let checkoutCount = 0
     await page.route('**/api/shop/checkout', async route => {
@@ -124,15 +122,16 @@ for (const locale of ['de', 'en'] as const) {
       expect(parsed).toEqual({
         ...contact, deliveryKind: 'post', address, expectedArrivalTo: quote.arrivalTo, acceptTerms: true, locale,
         items: [{ kind: 'custom', size: 'big', color: 'red', finish: 'shiny', withName: true,
-          backName: 'Luna', petName: 'Luna', note, photos: [{ id: expect.stringMatching(/^pho-/), name: 'pet.png' }] }],
+          backName: 'Luna', petName: 'Luna', note, photos: [{ id: expect.stringMatching(/^pho-/), name: 'pet.jpg' }] }],
       })
       expect(parsed.items[0].photos).toHaveLength(1)
       const photoId = parsed.items[0].photos[0].id
       expect([...form.keys()].sort()).toEqual(['payload', `photo-${photoId}`].sort())
       const upload = form.get(`photo-${photoId}`) as File
-      expect(upload.name).toBe('pet.png')
-      expect(upload.type).toBe('image/png')
-      expect(Buffer.from(await upload.arrayBuffer())).toEqual(fixture)
+      // Every photo travels as the small JPEG the browser redrew, never as the file the phone wrote.
+      expect(upload.name).toBe('pet.jpg')
+      expect(upload.type).toBe('image/jpeg')
+      expect([...Buffer.from(await upload.arrayBuffer()).subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff])
       captured = parsed
       await route.fulfill({ json: { orderCode: 'AWG-JOURNEY-DEEP', formToken: 'journey-test-token', checkoutUrl: `${new URL(request.url()).origin}/e2e-checkout` } })
     })

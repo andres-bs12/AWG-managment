@@ -30,6 +30,7 @@ Todos los cuerpos y respuestas tienen la forma de `frontend/src/domain/types.ts`
 | `auth.login` / `me` / `logout` | `POST /api/staff/login`, `GET /api/staff/me`, `POST /api/staff/logout` | login público |
 | `markets.*` | `GET /api/markets`, `GET /api/market-days[?marketId=]`, `POST /api/markets`, `DELETE /api/markets/{id}`, `DELETE /api/market-days/{id}` | staff |
 | `agenda.*` | `GET /api/agenda/days`, `GET /api/agenda/days/{date}`, `PATCH /api/agenda/blocks/{itemId}`, `POST /api/agenda/capacity`, `POST /api/agenda/move-suggestion` (204 = ninguna) | staff |
+| `agenda.leftToPaint` | `GET /api/agenda/left-to-paint` | staff |
 | `agenda.makeRoomForBlock` / `makeRoom` | `POST /api/agenda/blocks/{itemId}/make-room`, `POST /api/agenda/make-room` | staff |
 | `paintingDays.*` | `GET /api/painting-days?from=&to=`, `PATCH /api/painting-days/{date}` | staff |
 | `marketStock.*` | `GET /api/market-stock`, `PATCH /api/market-stock/{id}`, `GET/PUT /api/market-stock/{id}/photo` | staff |
@@ -60,7 +61,7 @@ Notas: no hay entidad `TimeBlock`; el bloque se deriva de `OrderItem.paintStart/
 ## 5. Fotos y Stripe
 
 - Mock: `FileReader` → `dataUrl` en memoria.
-- Real: `toPhoto` sigue leyendo el archivo en el navegador (vista previa); `submitForm`/`shop.checkout` suben los archivos en multipart. El backend detecta el tipo por bytes (JPEG/PNG/WebP/HEIC, máx. 10 MB), los guarda en `UPLOADS_DIR` y devuelve `/api/photos/{id}`.
+- Real: `toPhoto` sigue leyendo el archivo en el navegador (vista previa); `submitForm`/`shop.checkout` suben los archivos en multipart. El backend detecta el tipo por bytes (JPEG/PNG/WebP/HEIC, máx. 32 MB por foto y 60 fotos nuevas por petición, dentro de los 64 MB de la petición; el contenedor admite hasta 130 partes y 4 KB de cabecera por parte para que esos límites los responda siempre la aplicación), los guarda en `UPLOADS_DIR` y devuelve `/api/photos/{id}`.
 - Pagos en el puesto: el staff verifica el cobro y marca el estado; la app no cobra. Pagos online: solo la tienda web, con Stripe Checkout (ver `docs/README.md`).
 
 En HTTP el login oculta credenciales demo y «Reset demo data».
@@ -102,6 +103,8 @@ Payment and handover are separate server operations. If payment succeeds and han
 
 `PATCH /api/agenda/blocks/{id}` (a session placed by hand) may end exactly at the pickup hour and may put a Post ornament on its collection day. Since 2026-11-30 there is no handling time anywhere: `POST /api/orders`, capacity and suggestions also accept a session that ends exactly at the pickup hour. The automatic planners still paint Post ornaments at least a day before collection.
 
+`GET /api/agenda/left-to-paint` (staff, 2026-12-05) answers `{ today, rows }`: every ornament still to paint on any day, ordered by paint session (those without one first). A row is listed when it is not painted (`productionStatus` not `finished`), not handed over, its order is not an unconfirmed web checkout, and it is a personalised ornament or has a paint session. Each row: `itemId`, `orderId`, `orderCode`, `customerName`, `petName`, `color`, `finish`, `size`, `backName`, `productionStatus`, `waitingForCustomer` (no photos yet, or a name still missing), `photoUrl`, `paintDate` / `startHour` / `endHour` (null without a session), `late` (the same rule as the red sessions of the Agenda), `deliveryKind`, `handoffDate`, `pickupHour`, `marketName`. The page groups the rows in the browser (`lib/leftToPaint.ts`). No contact data.
+
 `POST /api/agenda/blocks/{id}/make-room?preview=true` answers the same `MakeRoomResult` the move would give (same 409 codes) without moving anything and without taking the schedule lock; the Agenda shows it and repeats the call without `preview` only after staff confirm. Without the parameter the endpoint moves at once, as before.
 
 Staff note: `OrderItem.staffNote` (staff payloads only; absent from the customer form view, Track and the shop). `POST /api/orders` items accept an optional `staffNote` (max 1000). `PATCH /api/orders/{id}/items/{itemId}/staff-note` with `{ "note": "..." }` sets it (trimmed, max 1000 → 400 `VALIDATION` field `note`), a blank note clears it, 204. Refused on a cancelled order.
@@ -110,7 +113,7 @@ Same-day rule: `PAINT_NOT_AT_THIS_MARKET` now applies only when the paint date i
 
 `PATCH /api/agenda/blocks/{id}` accepts an optional `endHour`: the session then runs from `startHour` to `endHour` (at least 15 minutes, 400 `VALIDATION` field `endHour` otherwise); without it the length is kept. A session in progress keeps its day and start (only the end may change, also when that start is in the past); a finished session answers 409.
 
-Photos: the server accepts a JPEG whose decoder only warns about padding before a marker (phone cameras); any other decoder warning or error is still `PHOTO_INVALID`. The HTTP client uploads a redrawn JPEG of at most 2400 px when the browser can draw the photo.
+Photos: the server accepts a JPEG whose decoder only warns about padding before a marker (phone cameras); any other decoder warning or error is still `PHOTO_INVALID`. The client (`lib/photoPrepare.ts`, shared by mock and HTTP) redraws every photo the browser can draw as a JPEG of at most 2400 px and 1 MB before anything else, whatever the original weighs or is called; photos are read one at a time. Only a file the browser cannot draw travels as it is, and only then its type (JPEG, PNG, WebP, HEIC) and size (32 MB) matter. Size errors carry a code the client translates: `PHOTO_TOO_LARGE` (400), `TOO_MANY_PHOTOS` (400, field `photos`, more than 60 new photos) and `TOO_LARGE` (413; the client also sets it when the proxy answers 413 without JSON). A refused photo (`PHOTO_TOO_LARGE`, `PHOTO_INVALID`) names its ornament: field `items[n].photos`, `n` being the position in the request's `items`; both forms open that ornament and focus its photos. The servlet container never answers for a photo: its own limits (`spring.servlet.multipart.max-file-size=64MB`, `server.tomcat.max-part-count=130`, `server.tomcat.max-part-header-size=4KB`) sit above the application's (32 MB per photo, 60 new photos, a file name of any usual length), because the container's refusal is a bare 413 that reads as "too large" whatever the real cause.
 
 `GET`/`POST /api/forms/{token}` of a cancelled order answer 404 `FORM_CANCELLED` (an expired link keeps `FORM_EXPIRED`). `CustomerFormView.discount` carries the stall discount already taken off `total`.
 

@@ -7,6 +7,12 @@ const copy = {
   en: { instagram: 'Questions? Message us on Instagram', email: 'Or write to artwithgab@gmail.com', change: 'Change delivery address' },
 } as const
 
+// The demo markets end on 6 Dec 2026: with the real date, a web order finds no pickup day from that day on
+// (CI went red at midnight on 6 Dec). Every test here runs inside the demo season, like the shop tests (helpers.open).
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-05T12:00:00Z'))
+})
+
 for (const locale of ['de', 'en'] as const) {
   test(`Track offers Instagram and e-mail contact and no address change (${locale})`, async ({ page }) => {
     await page.addInitScript(lang => localStorage.setItem('awg-locale', lang), locale)

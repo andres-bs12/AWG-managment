@@ -11,6 +11,8 @@ import { phoneValid } from '../../lib/phone'
 import { formatDateLabel, formatHour } from '../../lib/time'
 import { deliveryDatePhrase } from '../../lib/deliveryWindow'
 import { AUSTRIAN_POSTAL_REGEX, formatArrivalRange } from '../../lib/postShipping'
+import { readPhotos } from '../../lib/photoPrepare'
+import { fitSend, photoErrorKey } from '../../lib/photoValidation'
 import { formDraftKey, restoreFormDraft, serializeFormDraft, type FormDraft, type FormItemDraft } from '../../lib/formDraft'
 import { PublicPage, PageHeader, PublicState, ErrorSummary, FormActions } from '../../components/public/PublicForm'
 import shell from '../../components/public/PublicForm.module.css'
@@ -194,11 +196,13 @@ function CustomerForm({ token }: { token: string }) {
     uploads.current.add(id); setReading(count => count + 1)
     const room = MAX_PHOTOS - current.photos.length
     try {
-      const results = await Promise.allSettled(files.slice(0, room).map(file => api.uploads.toPhoto(file)))
-      const photos = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+      const results = await readPhotos(files.slice(0, room), api.uploads.toPhoto)
+      const read = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+      // Photos sent as they are (the browser could not redraw them) can pass what one send carries: refuse them here, at their ornament.
+      const { kept: photos, refused } = fitSend(draft.items.flatMap(item => item.photos), read)
       setDraft(previous => ({ ...previous, items: previous.items.map(item => item.orderItemId === id ? { ...item, photos: [...item.photos, ...photos].slice(0, MAX_PHOTOS), photosNeedReload: photos.length ? false : item.photosNeedReload } : item) }))
       if (photos.length) clear([`photos-${id}`])
-      setPhotoErrors(previous => ({ ...previous, [id]: results.some(result => result.status === 'rejected') ? files.slice(0, room).some(file => file.size > 10 * 1024 * 1024) ? 'photoTooLarge' : 'photoInvalid' : files.length > room ? 'shopPhotoLimit' : '' }))
+      setPhotoErrors(previous => ({ ...previous, [id]: refused ? 'photoTooLarge' : photoErrorKey(results) || (files.length > room ? 'shopPhotoLimit' : '') }))
     } finally { uploads.current.delete(id); setReading(count => count - 1) }
   }
   async function submit() {

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -168,6 +169,60 @@ class FormTrackApiTests extends ApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.IMAGE_JPEG))
                 .andExpect(content().bytes(JPEG));
+    }
+
+    /**
+     * Incident of 2026-12-05: a customer sent an iPhone screenshot of her photo and the form called it too large.
+     * A screenshot of a photo is a 16-bit PNG of 12 to 17 MB; when it arrives as the phone wrote it, it is stored.
+     */
+    @Test
+    void aPhoneScreenshotOfAPhotoIsStoredAsItIs() throws Exception {
+        String staff = login();
+        Created c = customOrder(staff, "market", SAT, 14.0);
+        byte[] screenshot = TestImages.screenshotPng();
+        assertTrue(screenshot.length > 17 * 1024 * 1024, "the test image must outweigh a real screenshot: " + screenshot.length);
+        MvcResult res = submit(c, new MockMultipartFile("photo-p1", "IMG_4821.PNG", "image/png", screenshot));
+        assertEquals(200, res.getResponse().getStatus(), res.getResponse().getContentAsString());
+        mvc.perform(get("/api/orders/" + c.orderId() + "/bundle").header("Authorization", bearer(staff)))
+                .andExpect(jsonPath("$.items[0].photos.length()").value(1))
+                .andExpect(jsonPath("$.items[0].formComplete").value(true));
+    }
+
+    /** Beyond the limit the answer names the photos, so the form can say what to do right where they are. */
+    @Test
+    void aPhotoBeyondTheLimitIsRefusedAtThePhotos() throws Exception {
+        Created c = customOrder(login(), "market", SAT, 14.0);
+        byte[] beyond = java.util.Arrays.copyOf(JPEG, 32 * 1024 * 1024 + 1);
+        MvcResult res = submit(c, new MockMultipartFile("photo-p1", "huge.jpg", "image/jpeg", beyond));
+        assertEquals(400, res.getResponse().getStatus());
+        assertEquals("PHOTO_TOO_LARGE", this.<String>read(res, "$.code"));
+        assertEquals("items[0].photos", this.<String>read(res, "$.field"));
+    }
+
+    /** With several ornaments the answer names the ornament of the refused photo, not always the first one. */
+    @Test
+    void aRefusedPhotoIsAnsweredAtItsOwnOrnament() throws Exception {
+        String staff = login();
+        String sat = dayId(staff, SAT);
+        String orderId = saleOk(staff, customItem(false, TUE, 10.0, 11.0, "market", sat, 14.0),
+                customItem(false, TUE, 11.0, 12.0, "market", sat, 14.0));
+        MvcResult order = mvc.perform(get("/api/orders/" + orderId).header("Authorization", bearer(staff))).andReturn();
+        MvcResult bundle = mvc.perform(get("/api/orders/" + orderId + "/bundle").header("Authorization", bearer(staff))).andReturn();
+        List<String> items = com.jayway.jsonpath.JsonPath.read(bundle.getResponse().getContentAsString(), "$.items[*].id");
+        Map<String, Object> payload = Map.of(
+                "customerName", "Maria Muster", "phone", "+43 660 1234567", "email", "maria@example.com",
+                "items", List.of(
+                        Map.of("orderItemId", items.get(0), "petName", "Bella", "backName", "", "note", "",
+                                "photos", List.of(Map.of("id", "p1", "name", "bella.jpg"))),
+                        Map.of("orderItemId", items.get(1), "petName", "Luna", "backName", "", "note", "",
+                                "photos", List.of(Map.of("id", "p2", "name", "luna.jpg")))));
+        MvcResult res = mvc.perform(withIp(multipart("/api/forms/" + this.<String>read(order, "$.formToken"))
+                .file(new MockMultipartFile("payload", "payload", "application/json", json(payload).getBytes()))
+                .file(new MockMultipartFile("photo-p1", "bella.jpg", "image/jpeg", JPEG))
+                .file(new MockMultipartFile("photo-p2", "luna.jpg", "image/jpeg", "<html>not an image</html>".getBytes())))).andReturn();
+        assertEquals(400, res.getResponse().getStatus());
+        assertEquals("PHOTO_INVALID", this.<String>read(res, "$.code"));
+        assertEquals("items[1].photos", this.<String>read(res, "$.field"));
     }
 
     @Test

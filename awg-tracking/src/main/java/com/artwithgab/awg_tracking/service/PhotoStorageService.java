@@ -32,10 +32,23 @@ public class PhotoStorageService {
     public record PhotoFile(Path path, String contentType) {
     }
 
+    /**
+     * Stores a photo of the n-th ornament of a request. A refused photo is answered at that ornament
+     * ({@code items[n].photos}), so the form shows the message where the photo is.
+     */
+    public StoredPhoto store(MultipartFile file, UUID orderItemId, String displayName, int itemIndex) {
+        try {
+            return store(file, orderItemId, displayName);
+        } catch (com.artwithgab.awg_tracking.exception.ApiException e) {
+            if ("photos".equals(e.getField())) e.field("items[" + itemIndex + "].photos");
+            throw e;
+        }
+    }
+
     public StoredPhoto store(MultipartFile file, UUID orderItemId, String displayName) {
         if (file.isEmpty()) throw new BadRequestException("A photo is empty. Add it again.");
         if (file.getSize() > props.uploads().maxBytes()) {
-            throw new BadRequestException("Each photo must be " + (props.uploads().maxBytes() / (1024 * 1024)) + " MB or smaller.");
+            throw new BadRequestException("A photo is too large. Use a smaller image.").code("PHOTO_TOO_LARGE").field("photos");
         }
         byte[] head = new byte[16];
         int read;
@@ -156,7 +169,7 @@ public class PhotoStorageService {
                 int w = reader.getWidth(0);
                 int h = reader.getHeight(0);
                 if (w < 1 || h < 1 || w > 12000 || h > 12000 || (long) w * h > 80_000_000L) {
-                    throw new BadRequestException("A photo is too large. Use a smaller image.").code("PHOTO_INVALID").field("photos");
+                    throw new BadRequestException("A photo is too large. Use a smaller image.").code("PHOTO_TOO_LARGE").field("photos");
                 }
                 // Decode every pixel row (subsampled, so memory stays small): truncated or corrupt data fails here.
                 javax.imageio.ImageReadParam param = reader.getDefaultReadParam();

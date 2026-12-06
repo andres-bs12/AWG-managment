@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose, chooseFirstDate, next, open, photo } from './helpers'
+import { readFile } from 'node:fs/promises'
+import { choose, chooseFirstDate, next, open, photo, screenshotPng } from './helpers'
 import { DEFAULT_BACK_NAME_MAX } from '../src/lib/paintedName'
 
 // Scroll-geometry checks are timing-sensitive: this file runs its tests in order even with
@@ -374,4 +375,27 @@ test('typing the back name keeps the page still (/buy, one and two ornaments, an
   await expect(page.locator('#form-heading')).toBeVisible()
   await page.locator('input[id^="back-"]').first().fill('')
   await typeAndTrack(page, page.locator('input[id^="back-"]').first(), 'otto')
+})
+
+// Incident of 2026-12-05, on an iPhone: this runs in WebKit, the engine the customer had.
+// PW_REAL_PHOTO=/path/to/IMG_0000.PNG checks a real phone file locally (a customer's photo is never committed).
+test('a phone screenshot of a photo is taken by the QR form, whatever it weighs', async ({ page }, testInfo) => {
+  // The picture pipeline does not depend on the screen size: one WebKit phone and the Chromium one are enough.
+  test.skip(!['phone-393x852', 'phone-412x780'].includes(testInfo.project.name), 'one WebKit and one Chromium phone')
+  // Building and redrawing a 20 MB picture takes seconds; several at once on a cold server pass the usual 30 s.
+  test.slow()
+  const file = process.env.PW_REAL_PHOTO ? await readFile(process.env.PW_REAL_PHOTO) : screenshotPng()
+  expect(file.length).toBeGreaterThan(10 * 1024 * 1024)
+  await open(page)
+  await page.goto('/form/frm-wait')
+  await expect(page.locator('#form-heading')).toBeVisible()
+  await page.locator('input[type=file]').setInputFiles({ name: 'IMG_7979.PNG', mimeType: 'image/png', buffer: file })
+  const tile = page.getByRole('img', { name: /^Foto 1 von/ })
+  await expect(tile).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  const kept = await tile.evaluate((img: HTMLImageElement) => ({ type: img.src.slice(0, 23), bytes: Math.round((img.src.length - 23) * 3 / 4), edge: Math.max(img.naturalWidth, img.naturalHeight) }))
+  expect(kept.type).toBe('data:image/jpeg;base64,')
+  expect(kept.bytes).toBeLessThanOrEqual(1_000_000)
+  expect(kept.edge).toBe(2400)
+  testInfo.annotations.push({ type: 'photo', description: `${file.length} bytes in, ${kept.bytes} bytes sent` })
 })

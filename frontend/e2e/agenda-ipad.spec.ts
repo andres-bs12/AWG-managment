@@ -21,7 +21,9 @@ test.describe('Agenda iPad', () => {
     const heading = page.getByRole('heading', { name: 'Agenda', exact: true })
     const gear = page.getByRole('button', { name: /^Painting hours for Fri,? 6 Nov$/, exact: true })
     await expect(heading.locator('..').getByRole('button')).toHaveCount(1)
-    await expect(heading.locator('..')).toHaveText('Agenda')
+    // The header carries the title, the way to everything left to paint and the gear: nothing else.
+    await expect(heading.locator('..')).toHaveText('AgendaLeft to paint · 0')
+    await expect(heading.locator('..').getByRole('link')).toHaveCount(1)
     await expect(page.locator('#staff-main').getByRole('button', { name: 'Today', exact: true })).toHaveCount(0)
 
     const paintHeading = page.getByRole('heading', { name: 'Paint sessions', exact: true, level: 2 })
@@ -231,7 +233,7 @@ test.describe('Agenda iPad', () => {
     const day = page.getByRole('group', { name: 'Agenda day' }).getByRole('button', { name: /Sat 28 Nov.*(Rathausplatz|Spittelberg)/ })
     await expect(day).toHaveAccessibleName(/Sat 28 Nov.*(?:Rathausplatz.*Spittelberg|Spittelberg.*Rathausplatz)/)
     await expect(day).toHaveAttribute('title', /Rathausplatz.*Spittelberg|Spittelberg.*Rathausplatz/)
-    await expect(day.locator('svg')).toBeVisible()
+    await expect(day.locator('svg[data-icon="stall"]')).toBeVisible()
 
     // Hold reveals the names while leaving the selected day alone.
     const nextDay = page.getByRole('group', { name: 'Agenda day' }).getByRole('button', { name: /Sun 29 Nov/ })

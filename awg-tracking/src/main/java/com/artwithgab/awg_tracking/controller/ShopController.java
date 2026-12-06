@@ -80,7 +80,7 @@ public class ShopController {
         request.getFileMap().forEach((name, file) -> {
             if (name.startsWith("photo-")) files.put(name, file);
         });
-        if (files.size() > 60) throw new BadRequestException("Too many photos.");
+        if (files.size() > 60) throw new BadRequestException("Too many photos.").code("TOO_MANY_PHOTOS").field("photos");
         return shopService.checkout(payload, files, request.getRemoteAddr());
     }
 

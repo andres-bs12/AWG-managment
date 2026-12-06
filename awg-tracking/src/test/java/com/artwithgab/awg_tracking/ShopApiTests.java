@@ -169,6 +169,28 @@ class ShopApiTests extends ApiTestSupport {
                 .file(new MockMultipartFile("photo-p0", "luna.jpg", "image/jpeg", JPEG)))).andReturn();
     }
 
+    /** The answer names the ornament of the refused photo, by its place in the request: the shop opens that one. */
+    @Test
+    void aRefusedPhotoIsAnsweredAtItsOwnOrnament() throws Exception {
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            // The second ornament carries the name: it is planned first, and still answers as items[1].
+            items.add(Map.of("kind", "custom", "size", "big", "withName", i == 1, "color", "red", "finish", "shiny", "petName", "Luna" + i,
+                    "backName", "luna", "photos", List.of(Map.of("id", "p" + i, "name", "luna.jpg"))));
+        }
+        Map<String, Object> payload = Map.of("customerName", "Eva Gruber", "email", "eva@example.com", "phone", "+43 1 234",
+                "address", Map.of("line1", "Hauptplatz 1", "city", "Linz", "postalCode", "1070"),
+                "expectedArrivalTo", "2026-12-04", "acceptTerms", true, "items", items);
+        var res = mvc.perform(withIp(multipart("/api/shop/checkout")
+                .file(new MockMultipartFile("payload", "", "application/json", json(payload).getBytes()))
+                .file(new MockMultipartFile("photo-p0", "luna.jpg", "image/jpeg", JPEG))
+                .file(new MockMultipartFile("photo-p1", "luna.jpg", "image/jpeg", "<html>not an image</html>".getBytes())))).andReturn();
+        assertThat(res.getResponse().getStatus()).isEqualTo(400);
+        assertThat(this.<String>read(res, "$.code")).isEqualTo("PHOTO_INVALID");
+        assertThat(this.<String>read(res, "$.field")).isEqualTo("items[1].photos");
+        org.mockito.Mockito.verify(stripe, org.mockito.Mockito.never()).createCheckoutSession(anyString(), anyString(), anyString(), anyList(), any());
+    }
+
     @Test
     void rejectsLetteringThatExpandsBeyondTheLimitOnUppercase() throws Exception {
         // ß is painted as SS: eleven letters, one over the default limit of 10.

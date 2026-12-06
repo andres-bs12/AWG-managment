@@ -1,10 +1,10 @@
 import { buyMetricForHttp } from '../../lib/buyMetrics'
-import { validatePhoto } from '../../lib/photoValidation'
-import { jpegName, normalizePhoto } from '../../lib/photoPrepare'
+import { photoFromFile } from '../../lib/photoPrepare'
 import type { Api } from '../contracts'
 import { forgetFormToken, readFormToken, rememberFormToken } from '../formTokens'
 import type {
   AgendaDay,
+  LeftToPaint,
   CustomerFormView,
   Order,
   OrderItem,
@@ -95,6 +95,8 @@ async function request<T>(path: string, init: RequestInit = {}, opts: RequestOpt
     } catch {
       /* body was not JSON */
     }
+    // The proxy refuses an oversized body with a page, not JSON: name it so the form can say what to do.
+    if (!code && response.status === 413) code = 'TOO_LARGE'
     throw new HttpError(message || `Request failed (${response.status}).`, response.status, code, field, reason)
   }
 
@@ -150,20 +152,6 @@ function dataUrlToBlob(dataUrl: string): Blob {
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
   return new Blob([bytes], { type: mime })
-}
-
-async function fileToPhoto(file: File): Promise<Photo> {
-  const type = await validatePhoto(file)
-  const original = file.slice(0, file.size, type)
-  // Send a small, plain JPEG whenever the browser can draw the photo; otherwise the file as it is.
-  const prepared = await normalizePhoto(original)
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(new Error('Could not read photo'))
-    reader.readAsDataURL(prepared ?? original)
-  })
-  return { id: `pho-${Math.random().toString(36).slice(2, 9)}`, name: prepared ? jpegName(file.name) : file.name, dataUrl }
 }
 
 /** Multipart body shared by the customer form and the shop checkout: JSON payload plus new photos as files. */
@@ -227,6 +215,10 @@ export const httpApi: Api = {
   agenda: {
     listDays: async () => (await request<AgendaDay[]>('/api/agenda/days', {}, staff)).map(fixDay),
     getDay: async (date) => fixDay(await request<AgendaDay>(`/api/agenda/days/${enc(date)}`, {}, staff)),
+    leftToPaint: async () => {
+      const list = await request<LeftToPaint>('/api/agenda/left-to-paint', {}, staff)
+      return { ...list, rows: list.rows.map(row => ({ ...row, photoUrl: absUrl(row.photoUrl ?? undefined) ?? null })) }
+    },
     moveBlock: (blockId, date, startHour, endHour) =>
       request(`/api/agenda/blocks/${enc(blockId)}`, jsonInit('PATCH', endHour == null ? { date, startHour } : { date, startHour, endHour }), staff),
     checkCapacity: (input) => request('/api/agenda/capacity', jsonInit('POST', input), { ...staff, notify: false }),
@@ -309,7 +301,7 @@ export const httpApi: Api = {
     },
   },
   uploads: {
-    toPhoto: (file) => fileToPhoto(file),
+    toPhoto: photoFromFile,
   },
   metrics: { track: (metric) => request('/api/metrics/buy', jsonInit('POST', buyMetricForHttp(metric))) },
   stats: { get: (from, to) => request(`/api/stats?from=${enc(from)}&to=${enc(to)}`, {}, staff) },

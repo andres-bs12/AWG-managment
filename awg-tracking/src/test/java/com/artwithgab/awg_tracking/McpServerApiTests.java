@@ -87,7 +87,7 @@ class McpServerApiTests extends ApiTestSupport {
 
         List<String> names = JsonPath.read(mcp(accessToken, "tools/list", Map.of()), "$.result.tools[*].name");
         assertThat(names).contains("search_orders", "get_order", "get_agenda_day", "list_market_stock", "list_inventory",
-                "list_markets", "list_needs_attention", "create_market", "add_market_day", "get_customer_contact", "delete_market_day", "list_recent_orders", "set_painting_hours", "set_painting_market", "record_stock_sale",
+                "list_markets", "list_needs_attention", "create_market", "add_market_day", "get_customer_contact", "delete_market_day", "list_recent_orders", "set_painting_hours", "set_painting_market", "record_stock_sale", "next_free_stock_piece",
                 "list_late_sessions", "move_paint_session", "change_delivery");
         // The only deletion is an empty market day; no payments, cancellations or other deletes.
         assertThat(names).noneMatch(n -> n.contains("cancel") || n.contains("refund") || n.contains("payment")

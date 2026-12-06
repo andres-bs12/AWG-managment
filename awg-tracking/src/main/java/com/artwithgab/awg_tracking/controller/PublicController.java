@@ -94,7 +94,8 @@ public class PublicController {
         request.getFileMap().forEach((name, file) -> {
             if (name.startsWith("photo-")) files.put(name, file);
         });
-        if (files.size() > 40) throw new BadRequestException("Too many photos.");
+        // 60 redrawn photos of 1 MB fit the 64 MB request; the form's own limit is six per ornament.
+        if (files.size() > 60) throw new BadRequestException("Too many photos.").code("TOO_MANY_PHOTOS").field("photos");
         return formService.submit(token, payload, files);
     }
 

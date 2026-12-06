@@ -2,7 +2,10 @@ type Problem = { code?: string; field?: string; message?: string }
 type Locale = 'de' | 'en'
 
 const messages: Record<string, [string, string]> = {
-  PHOTO_INVALID: ['A photo could not be read. Please add it again (JPEG, PNG, WebP or HEIC).', 'Ein Foto konnte nicht gelesen werden. Bitte füge es erneut hinzu (JPEG, PNG, WebP oder HEIC).'],
+  PHOTO_INVALID: ['A photo could not be read. Please add it again or choose another one.', 'Ein Foto konnte nicht gelesen werden. Bitte füge es erneut hinzu oder wähle ein anderes.'],
+  PHOTO_TOO_LARGE: ['A photo is too large. Please choose another one.', 'Ein Foto ist zu groß. Bitte wähle ein anderes.'],
+  TOO_MANY_PHOTOS: ['These are too many photos at once. Please remove a few and send again.', 'Das sind zu viele Fotos auf einmal. Bitte entferne ein paar und sende noch einmal.'],
+  TOO_LARGE: ['The photos are too large together. Please remove one and send again.', 'Die Fotos sind zusammen zu groß. Bitte entferne eines und sende noch einmal.'],
   VALIDATION: ['Please check this value.', 'Bitte überprüfe diese Angabe.'],
   NOT_FOUND: ['This item could not be found.', 'Dieser Eintrag wurde nicht gefunden.'],
   ORDER_NOT_FOUND: ['There is no order with this code. Check the letters and numbers.', 'Zu diesem Code gibt es keine Bestellung. Prüfe Buchstaben und Zahlen.'],

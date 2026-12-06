@@ -145,7 +145,7 @@ public class FormService {
             if (item.getItemKind() == ItemKind.CUSTOM && row.photos().isEmpty()) {
                 throw new BadRequestException("Add at least one photo for each ornament.");
             }
-            replacePhotos(item, row, files);
+            replacePhotos(item, row, files, payload.items().indexOf(row));
         }
         boolean first = !order.isFormSubmitted();
         order.setFormSubmitted(true);
@@ -158,14 +158,14 @@ public class FormService {
         return new SubmitFormResponse(order.getCode());
     }
 
-    private void replacePhotos(OrderItem item, ItemFormRequest row, Map<String, MultipartFile> files) {
+    private void replacePhotos(OrderItem item, ItemFormRequest row, Map<String, MultipartFile> files, int index) {
         Set<UUID> current = new HashSet<>();
         item.getPhotos().forEach(p -> current.add(p.getPhotoId()));
         List<PhotoRef> next = new ArrayList<>();
         for (FormPhotoRef ref : row.photos()) {
             MultipartFile file = files.get("photo-" + ref.id());
             if (file != null) {
-                StoredPhoto stored = photoStorage.store(file, item.getId(), ref.name());
+                StoredPhoto stored = photoStorage.store(file, item.getId(), ref.name(), index);
                 next.add(new PhotoRef(stored.getId(), stored.getOriginalName()));
                 continue;
             }

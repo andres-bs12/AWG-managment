@@ -92,6 +92,130 @@ class McpStockSaleApiTests extends ApiTestSupport {
         assertThat(stockStatus(app, piece)).isEqualTo("painted");
     }
 
+    /** "I sold RS07 for 30, card": no stall named, one open today, a price below the list price. */
+    @Test
+    void withoutAMarketTheOnlyStallOpenTodayIsUsedAndTheChargedPriceIsWhatWasPaid() throws Exception {
+        String app = login();
+        String token = connect();
+        String piece = readyMarketPiece();
+        String stall = stallName(app);
+
+        Map<String, Object> args = new LinkedHashMap<>(Map.of("ornamentId", piece, "paymentMethod", "card", "soldFor", 30));
+        String preview = tool(token, "record_stock_sale", args, false);
+        assertThat(preview).startsWith("PREVIEW").contains("at " + stall + " today")
+                .contains("Price: EUR 30.00 (list price EUR 35.00, discount EUR 5.00)");
+        assertThat(stockStatus(app, piece)).isEqualTo("painted");
+
+        args.put("confirm", true);
+        String sold = tool(token, "record_stock_sale", args, false);
+        assertThat(sold).startsWith("Sold.").contains("EUR 30.00 paid by card at " + stall).contains("list price EUR 35.00");
+        String code = sold.replaceAll("(?s).*order (\\w+).*", "$1");
+        var order = mvc.perform(get("/api/orders").param("code", code).header("Authorization", bearer(app)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(((Number) JsonPath.read(order, "$.total")).doubleValue()).isEqualTo(30.0);
+        assertThat(((Number) JsonPath.read(order, "$.discount")).doubleValue()).isEqualTo(5.0);
+        assertThat(((Number) JsonPath.read(order, "$.amountPaid")).doubleValue()).isEqualTo(30.0);
+        assertThat((String) JsonPath.read(order, "$.paymentState")).isEqualTo("paid");
+        assertThat((String) JsonPath.read(order, "$.paymentMethod")).isEqualTo("card");
+        assertThat((Boolean) JsonPath.read(order, "$.handedOver")).isTrue();
+        assertThat(stockStatus(app, piece)).isEqualTo("sold");
+    }
+
+    @Test
+    void theChargedPriceIsANumberNeverAboveTheListPriceNorZero() throws Exception {
+        String app = login();
+        String token = connect();
+        String piece = readyMarketPiece();
+
+        assertThat(tool(token, "record_stock_sale", Map.of("ornamentId", piece, "paymentMethod", "cash", "soldFor", 40, "confirm", true), true))
+                .contains("above the list price of EUR 35.00").contains("Nothing was saved");
+        assertThat(tool(token, "record_stock_sale", Map.of("ornamentId", piece, "paymentMethod", "cash", "soldFor", 0, "confirm", true), true))
+                .contains("more than 0");
+        assertThat(tool(token, "record_stock_sale", Map.of("ornamentId", piece, "paymentMethod", "cash", "soldFor", 29.999, "confirm", true), true))
+                .contains("two decimals");
+        // An amount written as text never reaches the sale: the tool's schema asks for a number.
+        assertThat(tool(token, "record_stock_sale", Map.of("ornamentId", piece, "paymentMethod", "cash", "soldFor", "29,50 €", "confirm", true), true))
+                .contains("soldFor").contains("number expected");
+        assertThat(stockStatus(app, piece)).isEqualTo("painted");
+
+        assertThat(tool(token, "record_stock_sale", Map.of("ornamentId", piece, "paymentMethod", "cash", "soldFor", 29.5), false))
+                .contains("Price: EUR 29.50 (list price EUR 35.00, discount EUR 5.50)");
+        // The list price is not a discount.
+        assertThat(tool(token, "record_stock_sale", Map.of("ornamentId", piece, "paymentMethod", "cash", "soldFor", 35), false))
+                .contains("Price: EUR 35.00.").doesNotContain("discount");
+        assertThat(stockStatus(app, piece)).isEqualTo("painted");
+    }
+
+    /** The server does not know where the owner stands: with two stalls open it asks, it never guesses. */
+    @Test
+    void withTwoStallsOpenTodayTheSaleAsksWhichOne() throws Exception {
+        String app = login();
+        String token = connect();
+        String piece = readyMarketPiece();
+        String first = stallName(app);
+        String other = JsonPath.read(tool(token, "create_market", Map.of("name", "Second Stall", "startDate", SAT,
+                "finishDate", SAT, "stall", 7, "confirm", true,
+                "days", List.of(Map.of("date", SAT, "openHour", 11, "closeHour", 19))), false)
+                .replaceFirst("(?s)^[^\\n{]*", ""), "$.market.id");
+
+        String asked = tool(token, "record_stock_sale", Map.of("ornamentId", piece, "paymentMethod", "cash", "confirm", true), true);
+        assertThat(asked).contains("2 stalls are open today").contains(first).contains("Second Stall (marketId " + other + ")")
+                .contains("Nothing was saved");
+        assertThat(stockStatus(app, piece)).isEqualTo("painted");
+
+        assertThat(tool(token, "record_stock_sale", Map.of("ornamentId", piece, "marketId", other, "paymentMethod", "cash"), false))
+                .startsWith("PREVIEW").contains("at Second Stall today");
+    }
+
+    /** "Add this one to matte green": the lowest number that is unpainted and never had a photo. */
+    @Test
+    void theNextFreePieceIsTheLowestNumberThatWasNeverUsed() throws Exception {
+        String token = connect();
+        stockPiece("GM01", "painted", false);
+        stockPiece("GM02", "unpainted", true);
+        stockPiece("GM10", "unpainted", false);
+        stockPiece("GM03", "unpainted", false);
+        stockPiece("GM04", "sold", false);
+        stockPiece("GS01", "unpainted", false);
+
+        String next = tool(token, "next_free_stock_piece", Map.of("color", "Green", "finish", "matte"), false);
+        assertThat((String) JsonPath.read(next, "$.id")).isEqualTo("GM03");
+        assertThat((Integer) JsonPath.read(next, "$.free")).isEqualTo(2);
+        assertThat((Integer) JsonPath.read(next, "$.pieces")).isEqualTo(5);
+        assertThat((String) JsonPath.read(next, "$.stockUrl")).endsWith("/staff/inventory?ornament=GM03");
+
+        // GS01 is one of the ten pieces whose photo ships with the app: set back to unpainted, it is still not free.
+        stockPiece("GS02", "unpainted", false);
+        String shiny = tool(token, "next_free_stock_piece", Map.of("color", "green", "finish", "shiny"), false);
+        assertThat((String) JsonPath.read(shiny, "$.id")).isEqualTo("GS02");
+        assertThat((Integer) JsonPath.read(shiny, "$.free")).isEqualTo(1);
+
+        // Nothing free: it says so and names no piece.
+        stockPiece("WS01", "painted", false);
+        String none = tool(token, "next_free_stock_piece", Map.of("color", "wine", "finish", "shiny"), false);
+        assertThat((Integer) JsonPath.read(none, "$.free")).isZero();
+        assertThat(none).contains("No free wine shiny piece").doesNotContain("stockUrl");
+
+        assertThat(tool(token, "next_free_stock_piece", Map.of("color", "purple", "finish", "shiny"), true)).contains("Colour must be");
+        // The stock id says champagne; staff say beige.
+        assertThat((Integer) JsonPath.read(tool(token, "next_free_stock_piece", Map.of("color", "champagne", "finish", "matte"), false), "$.pieces")).isZero();
+    }
+
+    private void stockPiece(String id, String status, boolean photo) {
+        var ornament = new com.artwithgab.awg_tracking.model.MarketOrnament();
+        ornament.setId(id);
+        ornament.setStatus(status);
+        if (photo) ornament.setPhoto(TestImages.jpeg());
+        if ("sold".equals(status)) ornament.setSoldAt(java.time.Instant.parse("2026-11-27T15:00:00Z"));
+        marketStock.saveAndFlush(ornament);
+    }
+
+    private String stallName(String app) throws Exception {
+        String agenda = mvc.perform(get("/api/agenda/days/" + SAT).header("Authorization", bearer(app)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return JsonPath.read(agenda, "$.market.name");
+    }
+
     private String stallOpenToday(String app) throws Exception {
         String agenda = mvc.perform(get("/api/agenda/days/" + SAT).header("Authorization", bearer(app)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

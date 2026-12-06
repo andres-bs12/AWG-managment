@@ -16,6 +16,8 @@ export type BuyStepProps = {
   err: (key: string) => string | undefined
   described: (key: string, hint?: boolean) => string | undefined
   photoErrors: Record<string, string>
+  /** Ornaments whose photos are being read right now. */
+  readingUids: string[]
   addFiles: (uid: string, files: File[] | null) => Promise<void>
   shippingQuote: ShippingQuote | null
   shippingState: 'idle' | 'loading' | 'ready' | 'error'

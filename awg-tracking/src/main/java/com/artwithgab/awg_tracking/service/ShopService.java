@@ -501,8 +501,10 @@ public class ShopService {
             for (var entry : sources.entrySet()) {
                 ShopItemRequest row = entry.getValue();
                 if (row.photos() == null) continue;
+                // The position in the request, not in `sources`: custom ornaments are planned first.
+                int index = req.items().indexOf(row);
                 for (FormPhotoRef ref : row.photos()) {
-                    StoredPhoto stored = photoStorage.store(files.get("photo-" + ref.id()), entry.getKey().getId(), ref.name());
+                    StoredPhoto stored = photoStorage.store(files.get("photo-" + ref.id()), entry.getKey().getId(), ref.name(), index);
                     written.add(stored);
                     entry.getKey().getPhotos().add(new PhotoRef(stored.getId(), stored.getOriginalName()));
                 }

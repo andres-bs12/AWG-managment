@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import type { CustomerFormView, OrderItem } from '../src/domain/types'
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { axe, photo } from './helpers'
+import { axe, photo, screenshotPng } from './helpers'
 
 // Real seed token: seed.ts ord-wait / orn-wait (big red shiny, name bought, no photo, pickup Sat 28 Nov 18:00).
 // Every browser context starts isolated.
@@ -741,6 +741,78 @@ test('a camera-sized photo is sent as a small plain JPEG', async ({ page }) => {
     return { name: photo.name, type: photo.dataUrl.slice(0, 23), width: image.naturalWidth, height: image.naturalHeight }
   })
   expect(sent).toEqual({ name: 'IMG_0042.jpg', type: 'data:image/jpeg;base64,', width: 2400, height: 1800 })
+})
+
+// Incident of 2026-12-05: a customer screenshotted her photo on an iPhone and the form answered "too large".
+// The 10 MB check ran on the original, before the form shrank it; a screenshot of a photo weighs 12 MB and more.
+test('a phone screenshot of a photo is taken as it comes and sent as a small JPEG', async ({ page }) => {
+  // Building and redrawing a 20 MB picture takes seconds; several at once on a cold server pass the usual 30 s.
+  test.slow()
+  const screenshot = screenshotPng()
+  expect(screenshot.length).toBeGreaterThan(10 * 1024 * 1024)
+  await openForm(page)
+  await page.locator('input[id^="back-"]').fill('Luna')
+  await page.locator('input[type="file"]').setInputFiles({ name: 'IMG_7979.PNG', mimeType: 'image/png', buffer: screenshot })
+  const tile = page.getByRole('img', { name: 'Foto 1 von Luna' })
+  await expect(tile).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[id$="-file-error"]')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  const kept = await tile.evaluate((img: HTMLImageElement) => ({ type: img.src.slice(0, 23), bytes: Math.round((img.src.length - 23) * 3 / 4), width: img.naturalWidth, height: img.naturalHeight }))
+  expect(kept.type).toBe('data:image/jpeg;base64,')
+  expect(kept.bytes).toBeLessThanOrEqual(1_000_000)
+  expect([kept.width, kept.height]).toEqual([1107, 2400])
+  await expect(page.getByRole('button', { name: 'Foto IMG_7979.jpg entfernen' })).toBeVisible()
+  await page.locator('#form-name').fill('Test Customer')
+  await page.locator('#form-email').fill('test@example.com')
+  await page.locator('#form-phone').fill('+43 660 1234567')
+  await send(page).click()
+  await savedOnTrack(page)
+})
+
+test('a photo full of detail is stepped down until it weighs at most 1 MB', async ({ page }) => {
+  // Building and redrawing a 20 MB picture takes seconds; several at once on a cold server pass the usual 30 s.
+  test.slow()
+  await openForm(page)
+  const sent = await page.evaluate(async () => {
+    const preparePath = '/src/lib/photoPrepare.ts'
+    const { photoFromFile } = await import(preparePath)
+    // Noise is the heaviest picture a JPEG can hold: at full size and quality it weighs several MB.
+    const canvas = document.createElement('canvas')
+    canvas.width = 3000; canvas.height = 2400
+    const context = canvas.getContext('2d')!
+    const pixels = context.createImageData(3000, 2400)
+    for (let at = 0; at < pixels.data.length; at += 65536) crypto.getRandomValues(pixels.data.subarray(at, at + 65536))
+    for (let at = 3; at < pixels.data.length; at += 4) pixels.data[at] = 255
+    context.putImageData(pixels, 0, 0)
+    const original = await new Promise<Blob>(resolve => canvas.toBlob(file => resolve(file!), 'image/png'))
+    const photo = await photoFromFile(new File([original], 'detail.png', { type: 'image/png' }))
+    const image = new Image()
+    await new Promise(resolve => { image.onload = resolve; image.src = photo.dataUrl })
+    return { original: original.size, type: photo.dataUrl.slice(0, 23), bytes: Math.round((photo.dataUrl.length - 23) * 3 / 4), edge: Math.max(image.naturalWidth, image.naturalHeight) }
+  })
+  expect(sent.original).toBeGreaterThan(10 * 1024 * 1024)
+  expect(sent.type).toBe('data:image/jpeg;base64,')
+  expect(sent.bytes).toBeLessThanOrEqual(1_000_000)
+  expect(sent.edge).toBeLessThanOrEqual(2400)
+  expect(sent.edge).toBeGreaterThanOrEqual(800)
+})
+
+test('a send refused as too large says what to do, in German, where the customer is', async ({ page }) => {
+  await openForm(page); await fillForm(page)
+  // The proxy answers an oversized body with its own page, not with the API's JSON.
+  await page.route('**/api/forms/*', route => route.fulfill({ status: 413, contentType: 'text/html', body: '<html><body><h1>413 Request Entity Too Large</h1></body></html>' }))
+  await page.evaluate(async () => {
+    const clientPath = '/src/api/client.ts', httpPath = '/src/api/http/services.ts'
+    const { api } = await import(clientPath); const { httpApi } = await import(httpPath)
+    api.forms.submitForm = httpApi.forms.submitForm
+  })
+  await send(page).click()
+  const problem = page.locator('#form-issue')
+  await expect(problem).toHaveText('Die Fotos sind zusammen zu groß. Bitte entferne eines und sende noch einmal.')
+  await expect(problem).toBeFocused()
+  await expect(problem).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('img', { name: 'Foto 1 von Luna' })).toBeAttached()
+  await expect(send(page)).toBeEnabled()
 })
 
 test('photo remove control is a small corner glyph with a full-size touch target', async ({ page }) => {
