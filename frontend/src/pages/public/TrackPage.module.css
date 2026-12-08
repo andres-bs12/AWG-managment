@@ -125,6 +125,11 @@
   text-decoration-color: var(--color-control-border);
 }
 .another:hover { color: var(--color-text); }
+/* The same quiet row as a link (back to the form): centred like the button beside it. */
+a.another { display: grid; place-items: center; text-align: center; text-wrap: balance; }
+a.another:focus-visible { outline: none; box-shadow: var(--focus); }
+/* The form is still missing: one note and the one action that fixes it, 24px from the steps above. */
+.formMissing { display: grid; gap: var(--space-3); margin-top: var(--space-5); text-align: left; }
 .openBtn { margin-top: var(--space-5); }
 
 /* Saved confirmation: the first row of the card, as wide as the card's content, 24px above the rest. */

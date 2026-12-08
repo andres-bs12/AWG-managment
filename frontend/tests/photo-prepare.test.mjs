@@ -1,7 +1,8 @@
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
-import { fitWithin, jpegName, normalizePhoto, preparePhoto, readPhotos, shortName, PHOTO_MAX_EDGE, PHOTO_NAME_MAX, PHOTO_TARGET_BYTES } from '../src/lib/photoPrepare.ts'
+import { fitWithin, jpegName, normalizePhoto, preparePhoto, readPhotos, shortName, within, PHOTO_MAX_EDGE, PHOTO_NAME_MAX, PHOTO_READ_MS, PHOTO_STEP_MS, PHOTO_TARGET_BYTES } from '../src/lib/photoPrepare.ts'
 import { ORIGINAL_MAX_BYTES, SEND_MAX_BYTES, fitSend, pendingBytes, photoErrorKey, photoType } from '../src/lib/photoValidation.ts'
+import { countPickerTap, PICKER_WINDOW_MS } from '../src/lib/pickerTaps.ts'
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]
 const JPEG = [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]
@@ -169,4 +170,125 @@ test('a photo that does not fit in the send is refused when it is added, the res
   assert.equal(refused, 1)
   // Photos the server already keeps do not count: a saved form with six photos takes new ones.
   assert.equal(fitSend(Array.from({ length: 6 }, () => stored), [pending('n', 900)], 1000).refused, 0)
+})
+
+// Stall, 2026-12-06: a customer left the form and came back, and the add-photo button no longer answered.
+// The button waits for the photo being read; a read the phone never finishes kept it waiting for ever.
+const never = () => new Promise(() => {})
+const message = reason => reason instanceof Error ? reason.message : String(reason)
+
+test('work the phone never answers for is given up, and answered work is passed on untouched', async () => {
+  const started = Date.now()
+  await assert.rejects(within(never(), 300), { message: 'PHOTO_TIMEOUT' })
+  assert.ok(Date.now() - started < 2000)
+  assert.equal(await within(Promise.resolve('done'), 300), 'done')
+  await assert.rejects(within(Promise.reject(new Error('PHOTO_INVALID')), 300), { message: 'PHOTO_INVALID' })
+  // The limits leave room for a slow phone and still end well before a customer gives up.
+  assert.ok(PHOTO_STEP_MS >= 10_000 && PHOTO_STEP_MS < PHOTO_READ_MS && PHOTO_READ_MS <= 60_000)
+})
+
+test('time with the page in the background does not count against a photo', async () => {
+  globalThis.document = { visibilityState: 'hidden' }
+  try {
+    let outcome = 'waiting'
+    const work = within(never(), 300).catch(reason => { outcome = message(reason) })
+    await new Promise(resolve => setTimeout(resolve, 900))
+    assert.equal(outcome, 'waiting')
+    globalThis.document.visibilityState = 'visible'
+    await work
+    assert.equal(outcome, 'PHOTO_TIMEOUT')
+  } finally { delete globalThis.document }
+})
+
+test('a photo that never finishes frees the picker: the rest of that choice is dropped and the next choice is read', async () => {
+  const asked = []
+  const signals = {}
+  const toPhoto = (file, signal) => { asked.push(file.name); signals[file.name] = signal; return file.name === 'frozen.jpg' ? never() : Promise.resolve({ id: file.name, name: file.name, dataUrl: 'data:image/jpeg;base64,AA==' }) }
+  const files = names => names.map(name => new File(['x'], name))
+  const stuck = await readPhotos(files(['ok.jpg', 'frozen.jpg', 'after.jpg']), toPhoto, 300)
+  assert.deepEqual(stuck.map(result => result.status), ['fulfilled', 'rejected', 'rejected'])
+  assert.deepEqual(stuck.slice(1).map(result => message(result.reason)), ['PHOTO_TIMEOUT', 'PHOTO_TIMEOUT'])
+  // The photo after the frozen one is not tried: it would only wait as long again.
+  assert.deepEqual(asked, ['ok.jpg', 'frozen.jpg'])
+  assert.equal(photoErrorKey(stuck), 'photoRetryMany')
+  // The photo given up is told to stop, so it frees its memory before the next try; a photo that was read is left alone.
+  assert.equal(signals['frozen.jpg'].aborted, true)
+  assert.equal(signals['ok.jpg'].aborted, false)
+  const next = await readPhotos(files(['again.jpg']), toPhoto, 300)
+  assert.deepEqual(next.map(result => result.status), ['fulfilled'])
+})
+
+test('a photo given up stops its own work at once and never goes on drawing behind the next try', async () => {
+  const stop = new AbortController()
+  let outcome = 'waiting'
+  const step = within(never(), 60_000, stop.signal).catch(reason => { outcome = message(reason) })
+  stop.abort()
+  await step
+  assert.equal(outcome, 'PHOTO_TIMEOUT')
+  // Work asked for after the photo was given up does not start a wait of its own.
+  await assert.rejects(within(never(), 60_000, stop.signal), { message: 'PHOTO_TIMEOUT' })
+  // The drawing is told as well, and a photo that finished drawing after it was given up is not kept.
+  const given = new AbortController()
+  let told
+  const redraw = async (_file, signal) => { told = signal; given.abort(); return new Blob(['x'], { type: 'image/jpeg' }) }
+  await assert.rejects(preparePhoto(fileOf(JPEG, 9_000_000, 'IMG_0002.jpg'), redraw, given.signal), { message: 'PHOTO_TIMEOUT' })
+  assert.equal(told, given.signal)
+})
+
+test('the limit is the clock\'s time: a phone that runs its timers late still gives up on time, and a frozen page costs one second', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 })
+  try {
+    let outcome = 'waiting'
+    const slow = within(never(), 2000).catch(reason => { outcome = message(reason) })
+    // Low power: the 250 ms timer only runs once a second. Two runs are two seconds, not half a second.
+    mock.timers.setTime(1_000_750); mock.timers.tick(250)
+    await Promise.resolve()
+    assert.equal(outcome, 'waiting')
+    mock.timers.setTime(1_001_750); mock.timers.tick(250)
+    await slow
+    assert.equal(outcome, 'PHOTO_TIMEOUT')
+
+    outcome = 'waiting'
+    const frozen = within(never(), 2000).catch(reason => { outcome = message(reason) })
+    // The phone froze the page for ten minutes with the photo half read: that is one late tick, not a failed photo.
+    mock.timers.setTime(Date.now() + 600_000); mock.timers.tick(250)
+    await Promise.resolve()
+    assert.equal(outcome, 'waiting')
+    mock.timers.tick(1000)
+    await frozen
+    assert.equal(outcome, 'PHOTO_TIMEOUT')
+  } finally { mock.timers.reset() }
+})
+
+test('taps on the photo button: a double tap is one try, a quick second try or three tries mean the picker is not opening', () => {
+  const tap = (taps, at) => countPickerTap(taps, at)
+  const first = tap([], 10_000)
+  assert.deepEqual(first, { taps: [10_000], stuck: false })
+  // An impatient double tap while the phone's sheet is still sliding up.
+  assert.deepEqual(tap(first.taps, 10_300), { taps: [10_000], stuck: false })
+  // A second try a second later: nothing came up in between.
+  assert.equal(tap(first.taps, 11_200).stuck, true)
+  // Opened, closed without a word from the browser, opened again later: not yet.
+  const second = tap(first.taps, 16_000)
+  assert.deepEqual(second, { taps: [10_000, 16_000], stuck: false })
+  // A third try with no answer.
+  assert.equal(tap(second.taps, 22_000).stuck, true)
+  // Tries from long ago are forgotten.
+  assert.deepEqual(tap(second.taps, 16_000 + PICKER_WINDOW_MS + 1), { taps: [16_000 + PICKER_WINDOW_MS + 1], stuck: false })
+  // A double tap never counts twice, however often.
+  assert.deepEqual(tap(tap(tap([], 0).taps, 200).taps, 390), { taps: [0], stuck: false })
+})
+
+test('a photo given up on asks to add it again; a broken file still asks for another one', () => {
+  const failed = reason => ({ status: 'rejected', reason: new Error(reason) })
+  assert.equal(photoErrorKey([failed('PHOTO_TIMEOUT')]), 'photoRetry')
+  assert.equal(photoErrorKey([failed('PHOTO_TIMEOUT'), failed('PHOTO_TIMEOUT')]), 'photoRetryMany')
+  assert.equal(photoErrorKey([failed('PHOTO_TIMEOUT'), failed('PHOTO_INVALID')]), 'photoInvalid')
+  assert.equal(photoErrorKey([failed('PHOTO_TIMEOUT'), failed('PHOTO_TOO_LARGE')]), 'photoTooLarge')
+  assert.equal(photoErrorKey([{ status: 'fulfilled', value: {} }]), '')
+})
+
+test('a drawing step that never answers is an error, never a reason to send the heavy original', async () => {
+  const frozen = async () => { throw new Error('PHOTO_TIMEOUT') }
+  await assert.rejects(preparePhoto(fileOf(JPEG, 9_000_000, 'IMG_0001.jpg'), frozen), { message: 'PHOTO_TIMEOUT' })
 })

@@ -1,5 +1,20 @@
 # Tareas AWG
 
+## Martes 8 dic (lo primero)
+
+Contexto en [AGENTS.md → Domingo 6 dic, mediodía](../AGENTS.md).
+
+- [ ] **Dueño · Orden de desplegar la rama `fix/form-return-2026-12-06`** (solo frontend, sin migraciones): el teléfono recuerda su formulario, Track enlaza a él, límite de tiempo en las fotos y selector nativo. Revisada por Gemini el 8 dic (primer veredicto «not safe to ship»; 9 hallazgos corregidos con prueba, ver AGENTS.md). Fuera del horario de mercado, con copia antes y CI completo en verde para el commit exacto. Mezclar el PR a `main` también espera su OK.
+- [ ] **Dueño · Probar en un iPhone real tras desplegar:** abrir el formulario por QR, tocar «Foto hinzufügen», salir de Safari con el selector abierto, volver y tocar otra vez; después cerrar la pestaña y abrir artwithgab.com (debe llevar al formulario). Es lo que no se puede probar sin teléfono: este Mac no tiene Xcode.
+- [ ] **Dueño · ¿Qué vio la clienta del 6 dic?** (no pasaba nada al tocar, el recuadro decía «Fotos werden gelesen…» sin terminar, o eligió la foto y no apareció). Con eso se sabe cuál de las causas posibles fue.
+- [ ] **Propuesta, sin hacer:** dejar enviar el formulario sin foto (la clienta la manda después por el enlace) para que un selector roto nunca bloquee el pedido. Decide el dueño.
+- [ ] **Propuesta, sin hacer:** instalar Xcode en el Mac (gratis, unos 12 GB) para probar en un Safari de iPhone simulado antes de cada despliegue del formulario.
+- [ ] **Diagnóstico:** el servidor no registra fallos de fotos del navegador. Un evento anónimo (`form_photo_failed` con el motivo, sin datos personales) diría la próxima vez qué pasó; necesita un cambio de backend.
+- [ ] **Home no dice que falta el formulario:** si la clienta llega a Home por un enlace interno (el logo) con el formulario sin enviar, el camino de vuelta es «Bestellung verfolgen» → su pedido → «Jetzt ausfüllen». Una línea en Home («Deine Fotos fehlen noch · Jetzt ausfüllen») lo haría evidente; es interfaz nueva en la portada: decide el dueño.
+- [ ] **Revisión de Gemini, no aplicado:** vida más corta (48–72 h) para un enlace sin enviar. Se dejó en 45 días a propósito (la clienta que rellena días después); revisar si el dueño prefiere menos por privacidad en teléfonos compartidos.
+- [ ] **Observado en la copia local, sin tocar (no es de esta rama):** si la página cambia de dirección mientras se carga una pantalla nueva, Vite deja un error «Unable to preload CSS» en la página que se abandona. Inofensivo ahí, pero una pestaña abierta durante un despliegue pide archivos que ya no existen: comprobar que la app recarga sola en ese caso (`vite:preloadError`).
+- [ ] **Envío sin límite de tiempo:** el `fetch` que envía el formulario no tiene tope; con señal muy mala «Wird gesendet…» puede quedarse mucho rato. No es lo del 6 dic; revisar con cuidado (un tope corto cortaría subidas lentas que sí avanzan).
+
 ## Domingo 6 dic (lo primero)
 
 Contexto en [AGENTS.md → Domingo 6 dic](../AGENTS.md).

@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { knownOrders } from '../../api/formTokens'
+import { formToResume, markFormResumed } from '../../lib/formReturn'
 import { api } from '../../api/client'
 import { CabinScene } from '../../components/public/CabinScene'
 import { Countdown } from '../../components/public/Countdown'
@@ -16,7 +18,19 @@ export function HomePage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const staffDevice = useSearchParams()[0].get('staff') === '1'
   // One anonymous page view per visit; the stall iPad (?staff=1) is not a visitor.
-  useEffect(() => { if (!staffDevice) void api.metrics.track({ event: 'home_view' }).catch(() => {}) }, [staffDevice])
+  // This phone opened a form and has not sent it: the site takes it back there, once per tab.
+  // Only when the visit starts here (the address typed, a bookmark, a link from outside). A link inside the site
+  // that leads home, such as the logo on the form itself, shows the home page: nobody is bounced back.
+  const arrivedHere = useLocation().key === 'default'
+  const resume = useRef(staffDevice || !arrivedHere ? null : formToResume()).current
+  // Noted and left in one step: the note is what keeps the home page reachable afterwards.
+  useEffect(() => {
+    if (!resume) return
+    markFormResumed(resume.code)
+    void navigate(`/form/${encodeURIComponent(resume.token)}`, { replace: true })
+  }, [resume, navigate])
+  useEffect(() => { if (!staffDevice && !resume) void api.metrics.track({ event: 'home_view' }).catch(() => {}) }, [staffDevice, resume])
+  if (resume) return null
 
   return (
     <div className={styles.hero}>
@@ -41,7 +55,12 @@ export function HomePage() {
         <ButtonLink to="/buy" size="lg" fullWidth>
           {t('buyCta')}
         </ButtonLink>
-        <Button variant="secondary" size="lg" fullWidth onClick={() => setDialogOpen(true)}>
+        <Button variant="secondary" size="lg" fullWidth onClick={() => {
+          // A phone that already has an order goes to it; another code can be entered there.
+          const known = staffDevice ? undefined : knownOrders()[0]
+          if (known) navigate(`/track/${encodeURIComponent(known.code)}`)
+          else setDialogOpen(true)
+        }}>
           {t('trackCta')}
         </Button>
       </div>

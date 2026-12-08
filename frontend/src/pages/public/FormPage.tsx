@@ -14,6 +14,8 @@ import { AUSTRIAN_POSTAL_REGEX, formatArrivalRange } from '../../lib/postShippin
 import { readPhotos } from '../../lib/photoPrepare'
 import { fitSend, photoErrorKey } from '../../lib/photoValidation'
 import { formDraftKey, restoreFormDraft, serializeFormDraft, type FormDraft, type FormItemDraft } from '../../lib/formDraft'
+import { forgetFormLink, noteFormOpened, settleFormLink } from '../../api/formTokens'
+import { formLinkEnd, formLinkGone, type FormLinkEnd } from '../../lib/formLinkEnd'
 import { PublicPage, PageHeader, PublicState, ErrorSummary, FormActions } from '../../components/public/PublicForm'
 import shell from '../../components/public/PublicForm.module.css'
 import { ContactFields, type ContactValues } from '../../components/public/ContactFields'
@@ -25,7 +27,8 @@ import { ButtonLink } from '../../components/ui/ButtonLink'
 import { FormItems } from './form/FormItems'
 import styles from './FormPage.module.css'
 
-type Terminal = 'expired' | 'cancelled' | 'invalid' | 'locked' | null
+type Terminal = FormLinkEnd
+const terminalFor = formLinkEnd
 const terminalTitle = { expired: 'formExpiredTitle', cancelled: 'formCancelledTitle', invalid: 'formInvalidTitle', locked: 'formLockedTitle' } as const
 const empty: FormDraft = { customerName: '', phone: '', email: '', address: { line1: '', line2: '', postalCode: '', city: '' }, items: [] }
 function targets(view: CustomerFormView): OrderItem[] {
@@ -37,15 +40,6 @@ function fromView(view: CustomerFormView): FormDraft {
     address: view.address ?? empty.address,
     items: targets(view).map(item => ({ orderItemId: item.id, petName: item.petName, backName: item.backName, note: item.note, photos: item.photos, photosNeedReload: false })),
   }
-}
-function terminalFor(error: unknown): Terminal {
-  const problem = error as { code?: string; status?: number; message?: string } | null
-  if (problem?.code === 'FORM_EXPIRED') return 'expired'
-  // Staff cancelled this order (often to change the sale): the customer needs the new QR code, not this link.
-  if (problem?.code === 'FORM_CANCELLED') return 'cancelled'
-  if (problem?.code === 'FORM_LOCKED') return 'locked'
-  if (problem?.status === 404 || problem?.code === 'NOT_FOUND' || problem?.message === 'This form link is not valid.') return 'invalid'
-  return null
 }
 
 export function FormPage() {
@@ -99,13 +93,24 @@ function CustomerForm({ token }: { token: string }) {
     let active = true
     api.forms.getForm(token).then(data => {
       if (!active) return
+      // The customer's phone keeps the way back to this form from the first time it opens it; the stall iPad keeps nothing.
+      // A form that takes no more changes needs no way back: a phone that never held its link does not start now.
+      if (data.editable || staffHandoff) noteFormOpened(data.orderCode, token, data.alreadySubmitted, !staffHandoff)
+      else settleFormLink(token)
       const source = fromView(data)
       let restored = source
       try { const raw = sessionStorage.getItem(formDraftKey(token)); if (raw) restored = restoreFormDraft(raw, source) } catch { setStorageError(true) }
       setDraft(restored); setView(data); setTerminal(data.editable ? null : 'locked')
-    }).catch(error => { if (active) { setIssue(error); setTerminal(terminalFor(error)) } }).finally(() => { if (active) setLoading(false) })
+    }).catch(error => {
+      if (!active) return
+      const end = terminalFor(error)
+      // A link that is cancelled, expired or not valid is not offered to this phone again; one that closed is no longer waiting.
+      if (end === 'locked') settleFormLink(token)
+      else if (formLinkGone(error)) forgetFormLink(token)
+      setIssue(error); setTerminal(end)
+    }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [token, retry])
+  }, [token, retry, staffHandoff])
 
   useEffect(() => {
     if (loading || !view || terminal) return
@@ -218,7 +223,12 @@ function CustomerForm({ token }: { token: string }) {
       void navigate(`/track/${encodeURIComponent(result.orderCode)}${staffHandoff ? '?staff=1' : ''}`, { replace: true, state: { formSaved: true } })
     } catch (error) {
       const terminal = terminalFor(error)
-      if (terminal) { setTerminal(terminal); setIssue(error); return }
+      if (terminal) {
+        // The same as on opening: a closed form is no longer waiting, a dead link is not offered again.
+        if (terminal === 'locked') settleFormLink(token)
+        else if (formLinkGone(error)) forgetFormLink(token)
+        setTerminal(terminal); setIssue(error); return
+      }
       const field = apiError(error, locale, t('formSaveError')).field ?? ''
       const match = field.match(/^items\[(\d+)\]\.(\w+)/)
       const item = match ? draft.items[Number(match[1])] : ['photos', 'petName', 'backName'].includes(field) ? draft.items[0] : undefined

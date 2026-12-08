@@ -267,7 +267,7 @@ for (const transport of ['http', 'mock'] as const) {
       const code = new URLSearchParams(location.search).get('code')!
       return JSON.parse(localStorage.getItem(`awg-form-token:${code}`) ?? 'null')
     })
-    expect(saved).toEqual({ token: expect.any(String), savedAt: Date.parse('2026-11-05T12:00:00Z') })
+    expect(saved).toEqual({ token: expect.any(String), savedAt: Date.parse('2026-11-05T12:00:00Z'), sent: true, seenAt: Date.parse('2026-11-05T12:00:00Z') })
     if (transport === 'http') await useHttpMetrics(page)
     await page.getByRole('group', { name: 'Wie einfach war die Bestellung?' }).getByRole('radio', { name: '3', exact: true }).check()
     await expect(page.getByRole('status').filter({ hasText: 'Danke für dein Feedback.' })).toBeVisible()
@@ -321,7 +321,7 @@ test('HTTP checkout stores a dated token only on success and restores customer T
   checkoutFails = false
   expect(await checkout()).toBe(true)
   const raw = await stored()
-  expect(JSON.parse(raw!)).toEqual({ token: 'checkout-customer-token', savedAt: Date.parse('2026-11-05T12:00:00Z') })
+  expect(JSON.parse(raw!)).toEqual({ token: 'checkout-customer-token', savedAt: Date.parse('2026-11-05T12:00:00Z'), sent: true, seenAt: Date.parse('2026-11-05T12:00:00Z') })
   await showThanks(page)
   await expect(page.getByRole('heading', { name: 'Danke für deine Bestellung!' })).toBeVisible()
   expect(tokenHeaders).toContain('checkout-customer-token')

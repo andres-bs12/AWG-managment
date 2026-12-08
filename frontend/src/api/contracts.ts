@@ -142,7 +142,7 @@ export type FormService = {
 }
 
 export type UploadService = {
-  toPhoto: (file: File) => Promise<Photo>
+  toPhoto: (file: File, signal?: AbortSignal) => Promise<Photo>
 }
 
 export type ShopService = {
