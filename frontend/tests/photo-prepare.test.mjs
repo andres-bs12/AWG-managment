@@ -2,7 +2,6 @@ import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { fitWithin, jpegName, normalizePhoto, preparePhoto, readPhotos, shortName, within, PHOTO_MAX_EDGE, PHOTO_NAME_MAX, PHOTO_READ_MS, PHOTO_STEP_MS, PHOTO_TARGET_BYTES } from '../src/lib/photoPrepare.ts'
 import { ORIGINAL_MAX_BYTES, SEND_MAX_BYTES, fitSend, pendingBytes, photoErrorKey, photoType } from '../src/lib/photoValidation.ts'
-import { countPickerTap, PICKER_WINDOW_MS } from '../src/lib/pickerTaps.ts'
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]
 const JPEG = [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]
@@ -258,25 +257,6 @@ test('the limit is the clock\'s time: a phone that runs its timers late still gi
     await frozen
     assert.equal(outcome, 'PHOTO_TIMEOUT')
   } finally { mock.timers.reset() }
-})
-
-test('taps on the photo button: a double tap is one try, a quick second try or three tries mean the picker is not opening', () => {
-  const tap = (taps, at) => countPickerTap(taps, at)
-  const first = tap([], 10_000)
-  assert.deepEqual(first, { taps: [10_000], stuck: false })
-  // An impatient double tap while the phone's sheet is still sliding up.
-  assert.deepEqual(tap(first.taps, 10_300), { taps: [10_000], stuck: false })
-  // A second try a second later: nothing came up in between.
-  assert.equal(tap(first.taps, 11_200).stuck, true)
-  // Opened, closed without a word from the browser, opened again later: not yet.
-  const second = tap(first.taps, 16_000)
-  assert.deepEqual(second, { taps: [10_000, 16_000], stuck: false })
-  // A third try with no answer.
-  assert.equal(tap(second.taps, 22_000).stuck, true)
-  // Tries from long ago are forgotten.
-  assert.deepEqual(tap(second.taps, 16_000 + PICKER_WINDOW_MS + 1), { taps: [16_000 + PICKER_WINDOW_MS + 1], stuck: false })
-  // A double tap never counts twice, however often.
-  assert.deepEqual(tap(tap(tap([], 0).taps, 200).taps, 390), { taps: [0], stuck: false })
 })
 
 test('a photo given up on asks to add it again; a broken file still asks for another one', () => {

@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Photo } from '../../domain/types'
 import { useLocale } from '../../i18n/LocaleContext'
 import { InsetNote } from './PublicForm'
-import { countPickerTap } from '../../lib/pickerTaps'
 import styles from './PhotoTiles.module.css'
 
 export const MAX_PHOTOS = 6
@@ -34,39 +33,23 @@ export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError
   const focusPending = useRef(false)
   const id = `photos-${uid}`
   const atLimit = photos.length >= MAX_PHOTOS
-  // A picker that opened always answers, with a choice or a cancel. Taps that get no answer mean the phone did not
-  // open it: Safari on iPhone can keep a picker it was interrupted in (the customer left the browser, or backed out
-  // of the camera) and then ignores every later tap, also after a reload. The page cannot open it either, so it says
-  // what does work (stall, 2026-12-06).
-  const [stuck, setStuck] = useState(false)
-  const taps = useRef<number[]>([])
-  const answered = () => { taps.current = []; setStuck(false) }
   useEffect(() => {
     const input = picker.current
     if (!input) return
-    const cancelled = () => {
-      taps.current = []; setStuck(false)
-      // A click leaves the focus on the input, which assistive technology cannot see: hand it to the visible button.
-      if (document.activeElement === input) add.current?.focus({ preventScroll: true })
-    }
+    // A click leaves the focus on the input, which assistive technology cannot see: hand it to the visible button.
+    const cancelled = () => { if (document.activeElement === input) add.current?.focus({ preventScroll: true }) }
     input.addEventListener('cancel', cancelled)
     return () => input.removeEventListener('cancel', cancelled)
     // The input moves between the tile and the end of the block at the six-photo limit: listen on the one in the page.
   }, [atLimit])
-  function tapped() {
-    const counted = countPickerTap(taps.current, Date.now())
-    taps.current = counted.taps
-    if (counted.stuck) setStuck(true)
-  }
   /** Keyboard and screen readers: the button opens the input. A pointer never gets here, the input is on top. */
   function open() {
     if (picking.current || busy) return
     picker.current?.click()
   }
-  const input = <input ref={picker} id={`gallery-${uid}`} className={atLimit ? 'visually-hidden' : styles.picker} type="file" accept="image/*" multiple tabIndex={-1} aria-hidden="true" title="" disabled={!atLimit && reading} onClick={tapped} onChange={event => {
+  const input = <input ref={picker} id={`gallery-${uid}`} className={atLimit ? 'visually-hidden' : styles.picker} type="file" accept="image/*" multiple tabIndex={-1} aria-hidden="true" title="" disabled={!atLimit && reading} onChange={event => {
     const files = Array.from(event.target.files ?? [])
     event.target.value = ''
-    answered()
     if (!files.length || picking.current || busy) return
     picking.current = true; setOwn(true)
     void onAdd(files).finally(() => { picking.current = false; focusPending.current = true; setOwn(false) })
@@ -96,7 +79,6 @@ export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError
     </div>
     <p ref={count} id={`${id}-count`} className={styles.count} role="status" tabIndex={-1}>{reading ? t('photoReading') : t('shopPhotosCount', { n: photos.length, max: MAX_PHOTOS })}</p>
     {atLimit && input}
-    {stuck && <p className={styles.warning} role="status">{t('photoPickerStuck')}</p>}
     {error && <p className={styles.error} id={`${id}-error`} role={announceErrors ? 'alert' : undefined}>{error}</p>}
     {fileError && <p className={styles.error} id={`${id}-file-error`} role="alert">{fileError}</p>}
   </div>

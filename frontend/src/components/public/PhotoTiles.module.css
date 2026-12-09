@@ -1,6 +1,6 @@
 .block { min-width: 0; }
 .label { margin: 0; font-size: var(--type-label-size); line-height: var(--type-label-line); font-weight: var(--type-label-weight); }
-.hint, .count, .warning { text-wrap: pretty; margin: var(--space-1) 0 0; color: var(--color-text-muted); font-size: var(--type-hint-size); line-height: var(--type-hint-line); }
+.hint, .count { text-wrap: pretty; margin: var(--space-1) 0 0; color: var(--color-text-muted); font-size: var(--type-hint-size); line-height: var(--type-hint-line); }
 .tiles { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-2); }
 .tile, .add, .addSlot { position: relative; flex: 0 0 var(--size-photo); width: var(--size-photo); height: var(--size-photo); border-radius: var(--radius-control); }
 /* The file input itself, invisible and exactly over the add tile: the tap opens the phone's picker natively. */

@@ -3,8 +3,8 @@ import { axe } from './helpers'
 
 // AWG0103: Vienna delivery, in the workshop (seed.ts).
 const copy = {
-  de: { instagram: 'Fragen? Schreib uns auf Instagram', email: 'Oder schreib an artwithgab@gmail.com', change: 'Lieferadresse ändern' },
-  en: { instagram: 'Questions? Message us on Instagram', email: 'Or write to artwithgab@gmail.com', change: 'Change delivery address' },
+  de: { contact: 'Fragen? Schreib uns.', change: 'Lieferadresse ändern' },
+  en: { contact: 'Questions? Message us.', change: 'Change delivery address' },
 } as const
 
 // The demo markets end on 6 Dec 2026: with the real date, a web order finds no pickup day from that day on
@@ -21,26 +21,36 @@ for (const locale of ['de', 'en'] as const) {
     await expect(card.getByRole('heading', { level: 1 })).toBeVisible()
     await card.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)))
 
-    const link = card.getByRole('link', { name: copy[locale].instagram, exact: true })
+    // One title, then two buttons: Instagram in its own colours and the e-mail address. No sentence inside a button.
+    const contact = card.getByRole('region', { name: copy[locale].contact, exact: true })
+    await expect(contact.getByRole('heading', { level: 2, name: copy[locale].contact, exact: true })).toBeVisible()
+    await expect(contact.getByRole('link')).toHaveCount(2)
+    const link = contact.getByRole('link', { name: 'Instagram', exact: true })
     await expect(link).toHaveAttribute('href', 'https://www.instagram.com/art_withgab_')
     await expect(link).toHaveAttribute('target', '_blank')
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
-    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-    // The row stays inside the card's content and its label does not overflow.
-    expect(await link.evaluate(node => {
-      const own = node.getBoundingClientRect(), parent = node.parentElement!.getBoundingClientRect()
-      return own.left >= parent.left && own.right <= parent.right && node.scrollWidth <= node.clientWidth
-    })).toBe(true)
-    const mail = card.getByRole('link', { name: copy[locale].email, exact: true })
+    expect(await link.evaluate(node => getComputedStyle(node).backgroundImage)).toContain('linear-gradient')
+    const mail = contact.getByRole('link', { name: 'artwithgab@gmail.com', exact: true })
     await expect(mail).toHaveAttribute('href', 'mailto:artwithgab@gmail.com?subject=AWG0103')
-    expect((await mail.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-    expect(await mail.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
-    // The contact rows follow the receipt and come before the page actions.
-    expect(await link.evaluate(node => {
-      const content = node.parentElement!.parentElement!
+    // Same width and height, 12px apart, each label on one line inside its button; 16px under the title.
+    const [title, first, second] = [await contact.getByRole('heading').boundingBox(), await link.boundingBox(), await mail.boundingBox()]
+    expect(first!.height).toBeGreaterThanOrEqual(48)
+    expect(second!.height).toBe(first!.height)
+    expect(second!.width).toBe(first!.width)
+    expect(second!.x).toBe(first!.x)
+    expect(Math.round(second!.y - (first!.y + first!.height))).toBe(12)
+    expect(Math.round(first!.y - (title!.y + title!.height))).toBe(16)
+    for (const button of [link, mail]) expect(await button.evaluate(node => {
+      const own = node.getBoundingClientRect(), parent = node.parentElement!.getBoundingClientRect(), label = node.querySelector('span')!
+      return own.left >= parent.left && own.right <= parent.right && node.scrollWidth <= node.clientWidth
+        && label.getClientRects().length === 1
+    })).toBe(true)
+    // The contact block follows the receipt and comes before the page actions, 24px above them.
+    expect(await contact.evaluate(node => {
+      const content = node.parentElement!
       const receipt = content.querySelector('section')
       const back = content.querySelector('a[href="/"]')
-      return !!receipt && !!back
+      return !!receipt && receipt !== node && !!back
         && !!(receipt.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)
         && !!(node.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING)
     })).toBe(true)

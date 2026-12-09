@@ -249,16 +249,19 @@ export function TrackPage() {
 
             <OrderReceipt items={view.items} total={view.total} paymentState={view.paymentState} shipping={shippingFee} discount={discount} />
 
-            <div className={styles.contact}>
-              <a className={styles.instagram} href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer">
-                <InstagramIcon className={styles.instagramIcon} />
-                <span>{t('trackInstagram')}</span>
-              </a>
-              <a className={styles.instagram} href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(view.code)}`}>
-                <MailIcon className={styles.instagramIcon} />
-                <span>{t('trackEmail')} <span className={styles.noBreak}>{CONTACT_EMAIL}</span></span>
-              </a>
-            </div>
+            <section className={styles.contact} aria-labelledby="track-contact">
+              <h2 id="track-contact" className={styles.contactTitle}>{t('trackContact')}</h2>
+              <div className={styles.contactActions}>
+                <a className={`${styles.contactBtn} ${styles.instagram}`} href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer">
+                  <InstagramIcon className={styles.contactIcon} />
+                  <span>Instagram</span>
+                </a>
+                <a className={`${styles.contactBtn} ${styles.mail}`} href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(view.code)}`}>
+                  <MailIcon className={styles.contactIcon} />
+                  <span>{CONTACT_EMAIL}</span>
+                </a>
+              </div>
+            </section>
 
             <div className={styles.actions}>
               <ButtonLink to="/" variant="secondary">

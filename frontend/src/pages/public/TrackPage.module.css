@@ -92,26 +92,37 @@
 .trackingLink { display: inline-flex; align-items: center; min-height: var(--touch); margin-top: var(--space-1); color: var(--color-text); font-weight: var(--type-button-weight); text-decoration: underline; text-underline-offset: var(--space-1); }
 .code { font-family: var(--font-sans); font-size: var(--type-h3-size); font-weight: var(--type-h3-weight); overflow-wrap: anywhere; user-select: all; }
 
-/* Contact on Instagram and by e-mail: quiet, full-width rows after the receipt. */
-.contact { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-5); }
-.instagram {
+/* Contact after the receipt: one title, then the Instagram button in Instagram's own colours and the e-mail button
+   (owner, 2026-12-09: a question inside one button and "or write to" inside the other read as neither title nor button). */
+.contact { margin-top: var(--space-6); }
+.contactTitle { font-size: var(--type-h3-size); font-weight: var(--type-h3-weight); line-height: var(--type-h3-line); text-wrap: balance; }
+.contactActions { display: grid; gap: var(--space-3); margin-top: var(--space-4); }
+.contactBtn {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: var(--touch);
-  padding: var(--space-3) var(--space-4);
-  border: var(--border-thin) solid var(--color-border);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-  font-weight: var(--type-label-weight);
-  text-align: left;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--size-control);
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-thin) solid transparent;
+  border-radius: var(--radius);
+  font: var(--type-button-weight) var(--type-button-size)/var(--type-button-line) var(--font-sans);
   text-decoration: none;
+  transition: transform var(--dur-press) var(--ease-press), background var(--dur-press) var(--ease-press);
 }
-.instagram span { min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
-.instagramIcon { flex: none; width: var(--space-5); height: var(--space-5); }
-@media (hover: hover) { .instagram:hover { border-color: var(--color-control-border); text-decoration: underline; } }
-.actions { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-3); }
+.contactBtn span { min-width: 0; overflow-wrap: anywhere; }
+.contactBtn:active { transform: translateY(var(--border-thin)); }
+.contactBtn:focus-visible { outline: none; box-shadow: var(--focus); }
+.contactIcon { flex: none; width: var(--size-icon); height: var(--size-icon); }
+.instagram { background: var(--brand-instagram); color: var(--color-on-primary); }
+.mail { background: var(--color-surface-raised); border-color: var(--color-control-border); color: var(--color-text); }
+@media (hover: hover) {
+  .instagram:hover { background: var(--brand-instagram-hover); }
+  .mail:hover { background: var(--color-selection-hover); }
+}
+@media (prefers-reduced-motion: reduce) { .contactBtn { transition: none; } .contactBtn:active { transform: none; } }
+.actions { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-5); }
 
 .another {
   width: 100%;

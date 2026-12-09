@@ -263,45 +263,26 @@ test('a photo the phone never finishes reading frees the picker and the send but
   await expect(page.getByText('Das Foto wurde nicht hinzugefügt.')).toHaveCount(0)
 })
 
-test('taps on "add photo" that open no picker bring the way out; a picker that answers never does', async ({ page }) => {
-  // A running clock: the rule tells a double tap from a second try by the time between them.
-  await page.clock.install({ time: new Date('2026-11-05T12:00:00Z') })
+test('a tap on "add photo" lands on the file input itself, and closing the picker leaves the focus on the visible button', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('awg-locale', 'de'))
   await page.goto(`/form/${token}`); await formLoaded(page)
   const add = page.locator('button[id^="photos-"]')
-  const hint = page.getByText('Die Fotos öffnen sich nicht? Schließe den Browser ganz und öffne diese Seite noch einmal.')
   const picker = page.locator('input[type="file"]')
-  // The tap lands on the file input itself, which lies exactly over the tile: the browser opens the picker, no script does.
+  // The file input lies exactly over the tile: the browser opens the picker, no script does.
   const [tile, over] = [await add.boundingBox(), await picker.boundingBox()]
   expect(over).toEqual(tile)
   expect(await add.evaluate(node => { const box = node.getBoundingClientRect(); return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.matches('input[type="file"]') })).toBe(true)
-  // A picker that opens and is closed again answers with a cancel, however often and however fast.
-  for (let round = 0; round < 4; round++) {
+  // The picker opens again after every cancel, however often.
+  for (let round = 0; round < 3; round++) {
     const chooser = page.waitForEvent('filechooser')
     await picker.click(); await chooser
     await picker.dispatchEvent('cancel')
-    await page.clock.fastForward(1000)
   }
-  await expect(hint).toHaveCount(0)
   // Closing the picker leaves the focus on the visible button, not on the input assistive technology cannot see.
   await picker.focus()
   await picker.dispatchEvent('cancel')
   await expect(add).toBeFocused()
-  // Safari kept an interrupted picker: taps reach the page and nothing answers.
-  await picker.evaluate(node => node.addEventListener('click', event => event.preventDefault()))
-  await picker.click()
-  await expect(hint).toHaveCount(0)
-  // An impatient double tap is one try.
-  await page.clock.fastForward(200)
-  await picker.click()
-  await expect(hint).toHaveCount(0)
-  // A second try a moment later is not.
-  await page.clock.fastForward(1000)
-  await picker.click()
-  await expect(hint).toBeVisible()
-  await axe(page); await noOverflow(page)
-  // A photo that does arrive clears it.
   await picker.setInputFiles(photo)
   await expect(page.getByRole('img', { name: /Foto 1 von/ })).toBeVisible()
-  await expect(hint).toHaveCount(0)
+  await axe(page); await noOverflow(page)
 })
