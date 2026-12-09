@@ -1,4 +1,5 @@
 .page {
+  position: relative;
   height: 100%;
   min-height: 0;
   min-width: 0;
@@ -7,24 +8,46 @@
   grid-template-rows: auto 1fr;
   background: var(--staff-canvas);
   overscroll-behavior: none;
+  /* Clip, not hide: a bar slid out of view never makes this a scroll container that focus could scroll. */
+  overflow: hidden;
+  overflow: clip;
 }
 
 .top {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-3);
-  padding: max(var(--space-3), env(safe-area-inset-top)) var(--space-3) var(--space-3);
+  gap: var(--space-2) var(--space-3);
+  padding: max(var(--space-3), env(safe-area-inset-top)) var(--space-4) var(--space-3);
   background: var(--staff-surface);
   color: var(--staff-ink);
   border-bottom: var(--border-thin) solid var(--staff-line);
   position: sticky;
   top: 0;
-  z-index: 6;
+  z-index: var(--z-sticky);
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   max-width: 100%;
+}
+
+/* Painting mode: the photo takes the whole page and the bar floats over it, sliding away while Gaby paints. */
+.page[data-immersive] {
+  display: block;
+}
+
+.page[data-immersive] .top {
+  position: absolute;
+  inset: 0 0 auto;
+  box-shadow: var(--shadow-2);
+  transition: transform var(--dur-enter) var(--ease-enter), opacity var(--dur-change) var(--ease-enter);
+}
+
+.page[data-immersive][data-chrome='hidden'] .top {
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(calc(-100% - var(--space-3)));
+  transition: transform var(--dur-exit) var(--ease-exit), opacity var(--dur-exit) var(--ease-exit);
 }
 
 /* Grid children may shrink: a nowrap line would otherwise widen the whole page. */
@@ -36,34 +59,143 @@
 .back {
   flex-shrink: 0;
   justify-self: start;
+  gap: var(--space-1);
+}
+
+.backIcon,
+.slotIcon {
+  width: calc(var(--space-5) - var(--space-1));
+  height: calc(var(--space-5) - var(--space-1));
+  flex: none;
 }
 
 .who {
+  display: grid;
+  gap: var(--space-2);
   min-width: 0;
 }
 
-.who h1 {
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
+.titleRow h1 {
+  min-width: 0;
   font-size: var(--type-staff-h1-size);
   overflow-wrap: anywhere;
 }
 
-.handoff {
-  margin: var(--border-control) 0 0;
-  font-size: var(--type-staff-meta-size);
-  font-weight: 700;
-  color: var(--staff-ink);
-  overflow-wrap: anywhere;
-}
-
-.meta {
+.line {
+  min-width: 0;
   color: var(--staff-muted);
   font-size: var(--type-staff-meta-size);
-  margin: var(--border-control) 0 0;
   overflow-wrap: anywhere;
 }
 
-.paintFacts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: var(--space-1) 0 0; font-size: var(--type-staff-meta-size); min-width: 0; overflow-wrap: anywhere; }
-.paintNote { margin: var(--space-1) 0 0; font-size: var(--type-staff-meta-size); overflow-wrap: anywhere; }
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--space-6);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--staff-bg);
+  font-size: var(--type-staff-meta-size);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nameChip {
+  padding-inline: var(--space-3);
+}
+
+.nameChip strong {
+  letter-spacing: 0.04em;
+}
+
+.chipKey {
+  color: var(--staff-muted);
+  font-weight: 400;
+}
+
+/* The ornament itself: its colour, a gloss highlight when shiny, its size (Big 10 cm, Medium 8 cm) in proportion. */
+.ball {
+  --ball: var(--ornament-grey);
+  display: grid;
+  place-items: end center;
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+}
+
+.ball[data-color='red'] { --ball: var(--ornament-red); }
+.ball[data-color='wine'] { --ball: var(--ornament-wine); }
+.ball[data-color='green'] { --ball: var(--ornament-green); }
+.ball[data-color='beige'] { --ball: var(--ornament-beige); }
+.ball[data-color='white'] { --ball: var(--ornament-white); }
+
+.ball > span {
+  position: relative;
+  width: var(--size-paint-ball-big);
+  height: var(--size-paint-ball-big);
+  border-radius: var(--radius-circle);
+  background: radial-gradient(circle at 38% 34%, color-mix(in srgb, var(--ball) 70%, white) 0, var(--ball) 52%, color-mix(in srgb, var(--ball) 72%, black) 100%);
+}
+
+.ball[data-size='medium'] > span {
+  width: var(--size-paint-ball-medium);
+  height: var(--size-paint-ball-medium);
+}
+
+/* The gold cap on top. */
+.ball > span::before {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  width: calc(var(--space-1) * 1.5);
+  height: var(--space-1);
+  margin-left: calc(var(--space-1) * -0.75);
+  border-radius: var(--border-thin) var(--border-thin) 0 0;
+  background: var(--ornament-cap);
+  content: '';
+}
+
+.ball[data-finish='shiny'] > span::after {
+  position: absolute;
+  top: 13%;
+  left: 20%;
+  width: 36%;
+  height: 26%;
+  border-radius: var(--radius-circle);
+  background: white;
+  opacity: 0.92;
+  transform: rotate(-28deg);
+  content: '';
+}
+
+.ball[data-finish='matte'] > span {
+  background: radial-gradient(circle at 42% 40%, color-mix(in srgb, var(--ball) 88%, white) 0, var(--ball) 75%);
+}
+
+.sizeIcon {
+  width: var(--size-icon);
+  height: var(--size-icon);
+  flex: none;
+  color: var(--staff-muted);
+}
 
 .actions {
   display: flex;
@@ -75,8 +207,40 @@
   max-width: 100%;
 }
 
-.done {
-  justify-self: end;
+.slot {
+  gap: var(--space-2);
+}
+
+.notes {
+  grid-column: 2 / -1;
+  display: grid;
+  gap: var(--space-1);
+  max-height: calc(var(--type-staff-meta-size) * var(--type-staff-meta-line) * 5);
+  overflow: auto;
+  font-size: var(--type-staff-meta-size);
+}
+
+.note {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag {
+  flex: none;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-warning-surface);
+  color: var(--staff-warn);
+  font-weight: 700;
+}
+
+.staffTag {
+  background: var(--staff-slot);
+  color: var(--staff-slot-ink);
 }
 
 .message {
@@ -84,18 +248,57 @@
   color: var(--staff-canvas-text);
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 760px) {
   .top {
     grid-template-columns: auto minmax(0, 1fr);
+    padding-inline: var(--space-3);
+  }
+
+  .top .back {
+    width: var(--touch);
+    padding: 0;
+  }
+
+  .backLabel {
+    display: none;
   }
 
   .actions {
     grid-column: 1 / -1;
-    justify-content: stretch;
+    flex-wrap: nowrap;
   }
 
-  .actions a,
-  .done {
-    flex: 1;
+  .top .actions > * {
+    flex: 1 1 0;
+    padding-inline: var(--space-2);
+    text-align: center;
+    white-space: normal;
+  }
+
+  .top .actions > .slot {
+    flex: 0 0 auto;
+  }
+
+  .notes {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Narrow phones: the paint slot keeps its calendar button; the time stays in the button's name. */
+@media (max-width: 420px) {
+  .top .actions > .slot {
+    width: var(--touch);
+    padding: 0;
+  }
+
+  .slotLabel {
+    display: none;
+  }
+}
+
+/* Short screens: long notes scroll inside the bar instead of covering the photo. */
+@media (max-height: 700px) {
+  .notes {
+    max-height: calc(var(--type-staff-meta-size) * var(--type-staff-meta-line) * 3);
   }
 }

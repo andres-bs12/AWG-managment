@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paint mode prototype</title>
+<meta name="claude:search" content="Interactive prototype of a staff painting screen: a full-screen reference photo of a cat with top and bottom control bars that hide while painting and come back with a tap or by pointing at the screen edge. It shows the ornament's colour, finish and size as small visual chips and has a vertical zoom slider that pops up like a video player's volume control. Prototype settings let the viewer try other ornaments, notes and photo counts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a working tool, calm and exact; the photo is the whole point.
+   IDEA: a painter's reference board; the app's chrome steps back like a video player's controls.
+   PICTURE: the reference photo itself, edge to edge.
+   COLOUR and TYPE: AWG staff tokens: white bars, ink #152033, green #1f7a4d, dark canvas #141210; IBM Plex Sans.
+   LAYOUT: photo fills the screen; bars float over it and slide away. */
+:root{color-scheme:light;--canvas:#141210;--surface:#fff;--ink:#152033;--muted:#5c6b80;--line:#c6cec9;--bg:#f0f3f3;--btn:#1f7a4d;--sel:#14553a;--sel-bg:#e9f4ee;--hover:#f4f9f6;--r:12px;
+  --red:#b03a2e;--wine:#750f1c;--green:#2f6b3f;--beige:#d8c3a0;--cap:#d2b66f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--canvas)}
+body{font:16px/1.4 'IBM Plex Sans','Segoe UI',system-ui,sans-serif;color:var(--ink);-webkit-tap-highlight-color:transparent}
+button,a{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #2b6cb0;outline-offset:2px}
+.app{position:relative;height:100vh;height:100dvh;overflow:hidden;overflow:clip;background:var(--canvas)}
+.stage{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.stage:active{cursor:grabbing}
+.layer{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+.layer img{display:block;width:100%;height:100%;pointer-events:none;-webkit-user-drag:none}
+/* Bars float over the photo, so showing or hiding them never resizes it. */
+.chrome{position:absolute;inset-inline:0;z-index:3;background:var(--surface);box-shadow:0 0 0 1px var(--line),0 10px 30px rgb(0 0 0/.22);transition:transform .26s cubic-bezier(.2,.8,.2,1),opacity .2s ease}
+.top{top:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px 12px;padding:12px 16px}
+.bottom{bottom:0;display:flex;align-items:center;gap:12px;padding:8px 16px}
+.app[data-chrome=hidden] .chrome{pointer-events:none;opacity:0;transition:transform .2s cubic-bezier(.4,0,1,1),opacity .2s ease}
+.app[data-chrome=hidden] .top{transform:translateY(calc(-100% - 12px))}
+.app[data-chrome=hidden] .bottom{transform:translateY(calc(100% + 12px))}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border:2px solid transparent;border-radius:var(--r);background:none;font-weight:650;text-decoration:none;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--btn);color:#fff}
+.btn.secondary{border-color:var(--line);background:var(--surface)}
+.btn.ghost{padding:0 12px}
+@media (hover:hover){.btn.ghost:hover,.btn.secondary:hover,.seg button:hover:not([aria-pressed=true]),.zoomBtn:hover{background:var(--hover)}.btn.primary:hover{filter:brightness(1.08)}}
+.btn svg,.zoomBtn svg{width:20px;height:20px;flex:none}
+.back .lbl{display:inline}
+.who{display:grid;gap:6px}
+.titleRow{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
+h1{margin:0;font-size:22px;line-height:1.2;overflow-wrap:anywhere}
+.line{font-size:14px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0 12px 0 6px;border-radius:999px;background:var(--bg);font-size:14px;font-weight:600;white-space:nowrap}
+.chip.name{padding-left:12px}
+.chip.name b{letter-spacing:.04em}
+.chip .k{font-weight:400;color:var(--muted)}
+/* The ornament itself: colour, gloss and size read before any word. */
+.orn{position:relative;flex:none;width:24px;height:24px;display:grid;place-items:end center}
+.orn i{display:block;border-radius:50%;background:radial-gradient(circle at 38% 34%,color-mix(in srgb,var(--c) 70%,#fff) 0,var(--c) 52%,color-mix(in srgb,var(--c) 72%,#000) 100%);position:relative}
+.orn b{position:absolute;top:0;left:50%;width:6px;height:4px;margin-left:-3px;border-radius:1px;background:var(--cap)}
+.orn[data-finish=shiny] i::after{content:'';position:absolute;left:20%;top:13%;width:36%;height:26%;border-radius:50%;background:rgb(255 255 255/.92);transform:rotate(-28deg)}
+.orn[data-finish=matte] i{background:radial-gradient(circle at 42% 40%,color-mix(in srgb,var(--c) 88%,#fff) 0,var(--c) 75%)}
+.size{width:24px;height:24px;flex:none;color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.notes{grid-column:2/-1;display:grid;gap:4px;max-height:7.6em;overflow:auto;font-size:14px}
+.note{display:flex;gap:8px;align-items:baseline}
+.tag{flex:none;padding:1px 8px;border-radius:999px;background:#fff4d6;color:#6b4e00;font-size:12px;font-weight:700}
+.note.staff .tag{background:#e6eefb;color:#1d3f74}
+.seg{display:flex;gap:2px;padding:2px;border-radius:var(--r);background:var(--bg);overflow-x:auto;scrollbar-width:none}
+.seg button{flex:none;min-height:40px;min-width:44px;padding:0 12px;border:2px solid transparent;border-radius:10px;background:none;font-weight:600;cursor:pointer}
+.seg button[aria-pressed=true]{border-color:var(--sel);background:var(--sel-bg);color:var(--sel)}
+.seg[data-more=true]{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent)}
+.spacer{flex:1}
+.thumbs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
+.thumb{flex:none;width:44px;height:44px;padding:0;border:2px solid transparent;border-radius:8px;overflow:hidden;background:#1c1914;cursor:pointer}
+.thumb[aria-selected=true]{border-color:var(--sel)}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.zoom{position:relative;flex:none}
+.zoomBtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:2px solid var(--line);border-radius:999px;background:var(--surface);font-weight:650;font-variant-numeric:tabular-nums;cursor:pointer}
+.zoomBtn[aria-expanded=true]{border-color:var(--ink)}
+/* Pops up above its button, like a player's volume slider. */
+.pop{position:absolute;bottom:calc(100% + 12px);right:0;display:grid;justify-items:center;gap:4px;width:64px;padding:8px 0;border-radius:18px;background:rgb(20 18 16/.94);color:#f7f3ea;box-shadow:0 12px 32px rgb(0 0 0/.35);transform-origin:bottom right;transition:transform .16s cubic-bezier(.2,.8,.2,1),opacity .16s}
+.pop[data-open=false]{opacity:0;transform:scale(.92) translateY(6px);pointer-events:none;visibility:hidden}
+.pop button{width:44px;height:44px;border:0;border-radius:50%;background:none;color:inherit;font-size:22px;font-weight:600;cursor:pointer}
+.pop .fit{width:auto;border-radius:10px;padding:0 10px;font-size:14px}
+@media (hover:hover){.pop button:hover{background:rgb(255 255 255/.12)}}
+.vs{position:relative;width:44px;height:clamp(96px,26vh,180px);touch-action:none;cursor:pointer;border-radius:10px}
+.vs::before{content:'';position:absolute;left:50%;top:6px;bottom:6px;width:6px;margin-left:-3px;border-radius:3px;background:rgb(255 255 255/.25)}
+.vs .fill{position:absolute;left:50%;bottom:6px;width:6px;margin-left:-3px;border-radius:3px;background:#fff}
+.vs .knob{position:absolute;left:50%;width:20px;height:20px;margin:0 0 -10px -10px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgb(0 0 0/.4)}
+.hud{position:absolute;right:16px;top:50%;z-index:2;display:grid;justify-items:center;gap:8px;width:52px;padding:12px 0;border-radius:26px;background:rgb(20 18 16/.78);color:#f7f3ea;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none;opacity:0;transform:translateY(-50%) scale(.96);transition:opacity .3s,transform .3s}
+.hud[data-on=true]{opacity:1;transform:translateY(-50%);transition:opacity .1s,transform .1s}
+.hud svg{width:20px;height:20px}
+.hud .bar{position:relative;width:6px;height:120px;border-radius:3px;background:rgb(255 255 255/.25);overflow:hidden}
+.hud .bar i{position:absolute;inset:auto 0 0;background:#fff;border-radius:3px}
+.tip{position:absolute;left:50%;bottom:24px;z-index:2;max-width:calc(100% - 32px);padding:10px 16px;border-radius:999px;background:rgb(20 18 16/.82);color:#f7f3ea;font-size:14px;text-align:center;pointer-events:none;opacity:0;transform:translate(-50%,8px);transition:opacity .25s,transform .25s}
+.tip[data-on=true]{opacity:1;transform:translate(-50%,0)}
+.proto{position:absolute;left:12px;top:65%;z-index:2;transform:translateY(-50%);min-height:44px;padding:0 12px;border:2px dashed #f7f3ea;border-radius:999px;background:rgb(20 18 16/.6);color:#f7f3ea;font-size:13px;font-weight:600;cursor:pointer;transition:opacity .2s}
+.app[data-chrome=hidden] .proto{opacity:0;pointer-events:none}
+dialog{width:min(420px,calc(100% - 32px));border:0;border-radius:20px;padding:20px;color:var(--ink)}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+dialog h2{margin:0 0 12px;font-size:18px}
+dialog label{display:grid;gap:4px;margin-bottom:12px;font-size:14px;font-weight:600}
+dialog select{min-height:44px;font:inherit;font-size:16px;padding:0 8px;border:2px solid var(--line);border-radius:10px;background:#fff}
+.x{position:absolute;right:12px;top:12px;width:44px;height:44px;border:0;background:none;font-size:22px;cursor:pointer}
+@media (max-width:760px){
+  .top{grid-template-columns:auto minmax(0,1fr);padding:8px 12px}
+  .back{padding:0;width:44px}.back .lbl{display:none}
+  .actions{grid-column:1/-1;flex-wrap:nowrap}.actions>.btn{flex:1 1 0;padding:0 8px;white-space:normal;line-height:1.15;text-align:center}.actions>.slot{flex:0 0 auto}
+  .notes{grid-column:1/-1}
+  .bottom{flex-wrap:wrap;padding:8px 12px;gap:8px}
+  .seg{flex:1 1 100%;justify-content:space-between}
+  .seg button{padding:0 10px}
+  .spacer{display:block}
+  .thumbs{order:2}.spacer{order:3}.zoom{order:4}
+}
+/* Narrow phones: the slot keeps its calendar button; its time stays in the button's name. */
+@media (max-width:420px){.actions>.slot{width:44px;padding:0}.slot .lbl{display:none}}
+/* Short screens: long notes scroll inside the bar instead of covering the photo. */
+@media (max-height:700px){.notes{max-height:4.6em}}
+@media (prefers-reduced-motion:reduce){
+  .chrome,.app[data-chrome=hidden] .chrome{transition:opacity .15s linear}
+  .app[data-chrome=hidden] .top,.app[data-chrome=hidden] .bottom{transform:none}
+  .pop,.hud,.tip{transition:opacity .12s linear}
+  .pop[data-open=false],.hud,.tip{transform:none}.hud,.hud[data-on=true]{transform:translateY(-50%)}.tip,.tip[data-on=true]{transform:translateX(-50%)}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app" data-chrome="shown">
+  <div class="stage" id="stage" role="region" aria-label="Painting reference photo">
+    <div class="layer" id="layer"><img id="photo" alt="Luna reference photo" draggable="false"></div>
+  </div>
+
+  <header class="top chrome" id="top">
+    <a class="btn secondary back" href="#" aria-label="Back to order AWGREVIEW"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span class="lbl">Back</span></a>
+    <div class="who">
+      <div class="titleRow"><h1 id="title">Luna</h1><span class="line" id="when"></span></div>
+      <ul class="chips" id="chips" aria-label="Ornament"></ul>
+    </div>
+    <div class="actions" id="actions"></div>
+    <div class="notes" id="notes"></div>
+  </header>
+
+  <footer class="bottom chrome" id="bottom">
+    <div class="seg" role="toolbar" aria-label="Drawing filters" id="filters"></div>
+    <div class="spacer"></div>
+    <div class="thumbs" role="tablist" aria-label="Photos" id="thumbs"></div>
+    <div class="zoom" id="zoom">
+      <button class="zoomBtn" id="zoomBtn" type="button" aria-expanded="false" aria-controls="pop" aria-label="Zoom, 100%">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/></svg><span id="pct">100%</span>
+      </button>
+      <div class="pop" id="pop" data-open="false" role="group" aria-label="Zoom controls">
+        <button type="button" id="zin" aria-label="Zoom in">+</button>
+        <div class="vs" id="vs" role="slider" tabindex="0" aria-label="Zoom" aria-orientation="vertical" aria-valuemin="100" aria-valuemax="1200" aria-valuenow="100" aria-valuetext="100%"><div class="fill" id="vfill"></div><div class="knob" id="vknob"></div></div>
+        <button type="button" id="zout" aria-label="Zoom out">−</button>
+        <button type="button" class="fit" id="zfit">Fit</button>
+      </div>
+    </div>
+  </footer>
+
+  <div class="hud" id="hud" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/></svg>
+    <div class="bar"><i id="hudFill"></i></div><span id="hudPct">100%</span>
+  </div>
+  <div class="tip" id="tip" role="status"></div>
+  <button class="proto" id="protoBtn" type="button">Prototype</button>
+</div>
+
+<dialog id="sheet" aria-labelledby="sheetTitle">
+  <button class="x" type="button" id="sheetX" aria-label="Close">✕</button>
+  <h2 id="sheetTitle">Prototype settings</h2>
+  <form id="protoForm"></form>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id)
+const app = $('app'), stage = $('stage'), layer = $('layer'), img = $('photo'), topBar = $('top'), bottomBar = $('bottom')
+const pop = $('pop'), zoomBtn = $('zoomBtn'), zoomBox = $('zoom'), vs = $('vs'), hud = $('hud'), tip = $('tip'), sheet = $('sheet')
+const IDLE = 3000, FIRST = 4000, EDGE = 64, TAP_DELAY = 290, MAX_REL = 12
+
+// ---------- sample ornament (prototype settings change it) ----------
+const S = { color: 'red', finish: 'shiny', size: 'big', name: 'LUNA', notes: 'short', photos: 2, status: 'not_started', handoff: 'market' }
+const NOTES = {
+  none: [],
+  short: [['Customer', 'Please paint her with the little white spot on the chest.'], ['Staff', 'Customer prefers a lighter background.']],
+  long: [['Customer', 'She is a 9 year old tabby, the white spot on the chest is the most important part for us. Her left ear has a small notch from when she was a kitten, please keep it. Eyes are more yellow than green in real life, the photos make them look greener than they are. Thank you so much!'], ['Staff', 'Second ornament for the same family is Milo (order AWGREVIEW). Keep both backgrounds the same shade.']],
+}
+const COLORS = { red: 'Red', green: 'Green', beige: 'Beige', wine: 'Wine' }
+
+function catSvg(i) {
+  const bg = [['#d7e2cc', '#6d7d63'], ['#e9d8c4', '#8a6d55'], ['#cfd8e6', '#4f6079'], ['#e6d3d8', '#7d5c66'], ['#dfe6c9', '#5e6b3e'], ['#d6e0e3', '#56707a']][i % 6]
+  const flip = i % 2 ? 'translate(1200 0) scale(-1 1)' : ''
+  const vb = i === 1 ? '250 380 700 933' : '0 0 1200 1600'
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1600" viewBox="${vb}"><defs>
+<radialGradient id="b" cx="30%" cy="22%" r="95%"><stop offset="0" stop-color="${bg[0]}"/><stop offset="1" stop-color="${bg[1]}"/></radialGradient>
+<radialGradient id="f" cx="45%" cy="32%" r="75%"><stop offset="0" stop-color="#e8a45a"/><stop offset="1" stop-color="#a8622a"/></radialGradient>
+<radialGradient id="e" cx="50%" cy="45%" r="55%"><stop offset="0" stop-color="#e2cf5a"/><stop offset=".7" stop-color="#8a9a33"/><stop offset="1" stop-color="#3c4a18"/></radialGradient></defs>
+<rect x="-200" y="-200" width="1600" height="2000" fill="url(#b)"/>
+<g fill="#fff" opacity=".18"><circle cx="180" cy="260" r="90"/><circle cx="1010" cy="180" r="60"/><circle cx="1080" cy="520" r="110"/><circle cx="120" cy="900" r="70"/></g>
+<g transform="${flip}">
+<path d="M220 1600C230 1130 420 990 600 990s370 140 380 610Z" fill="url(#f)"/>
+<path d="M520 1060c50-36 110-36 160 0 26 120-20 230-80 260-60-30-106-140-80-260Z" fill="#f4ece0"/>
+<path d="M320 650 352 290l210 210Z" fill="#a8622a"/><path d="M370 600l14-230 140 140Z" fill="#e3a09b"/>
+<path d="M880 650 848 290 638 500Z" fill="#a8622a"/><path d="M830 600 816 370 676 510Z" fill="#e3a09b"/>
+<ellipse cx="600" cy="720" rx="330" ry="295" fill="url(#f)"/>
+<g stroke="#8a4d1e" stroke-width="16" stroke-linecap="round" opacity=".55" fill="none"><path d="M600 450v90M540 462l18 78M660 462l-18 78"/><path d="M300 700h70M290 760h80M900 700h-70M910 760h-80"/></g>
+<ellipse cx="548" cy="848" rx="78" ry="60" fill="#f4ece0"/><ellipse cx="652" cy="848" rx="78" ry="60" fill="#f4ece0"/>
+<ellipse cx="478" cy="700" rx="60" ry="52" fill="url(#e)"/><ellipse cx="722" cy="700" rx="60" ry="52" fill="url(#e)"/>
+<ellipse cx="478" cy="702" rx="15" ry="42" fill="#121212"/><ellipse cx="722" cy="702" rx="15" ry="42" fill="#121212"/>
+<circle cx="496" cy="682" r="11" fill="#fff"/><circle cx="740" cy="682" r="11" fill="#fff"/>
+<path d="M568 792h64l-32 36Z" fill="#c9767a"/>
+<path d="M600 828v22m0 0c-14 18-36 18-50 4m50-4c14 18 36 18 50 4" stroke="#6b4a3a" stroke-width="6" fill="none" stroke-linecap="round"/>
+<g stroke="#fff" stroke-width="4" opacity=".85" stroke-linecap="round"><path d="M470 850l-190-20M470 870l-185 25M730 850l190-20M730 870l185 25"/></g>
+</g></svg>`
+}
+const photos = Array.from({ length: 6 }, (_, i) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(catSvg(i)))
+
+// ---------- rendering of the bars ----------
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+let photoIndex = 0, filter = 'color'
+function renderTop() {
+  $('when').textContent = (S.handoff === 'post' ? 'Post · Tue 8 Dec' : 'Pickup · Fri 6 Nov · 17:00') + ' · AWGREVIEW'
+  const ball = S.size === 'big' ? 22 : 17
+  $('chips').innerHTML = `
+    <li class="chip"><span class="orn" data-finish="${S.finish}" style="--c:var(--${S.color})" aria-hidden="true"><i style="width:${ball}px;height:${ball}px"></i><b></b></span>${COLORS[S.color]} · ${S.finish === 'shiny' ? 'Shiny' : 'Matte'}</li>
+    <li class="chip"><svg class="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="${S.size === 'big' ? 9 : 7}"/><path d="M${S.size === 'big' ? '5 12h14' : '7 12h10'}"/></svg>${S.size === 'big' ? 'Big · 10 cm' : 'Medium · 8 cm'}</li>
+    ${S.name ? `<li class="chip name"><span class="k">Back</span><b>${esc(S.name)}</b></li>` : ''}`
+  const start = S.status === 'not_started' ? '<button class="btn secondary" type="button" data-act="start">Start painting</button>' : ''
+  const done = S.status === 'finished'
+    ? '<button class="btn secondary" type="button" data-act="undo">Not finished</button>'
+    : '<button class="btn primary" type="button" data-act="done">Mark finished</button>'
+  $('actions').innerHTML = `<a class="btn ghost slot" href="#" aria-label="Agenda slot, paint 12:00–13:00"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span class="lbl">12:00–13:00</span></a>${start}${done}`
+  $('notes').innerHTML = NOTES[S.notes].map(([who, text]) => `<p class="note ${who === 'Staff' ? 'staff' : ''}" style="margin:0"><span class="tag">${who}</span><span>${esc(text)}</span></p>`).join('')
+  $('notes').hidden = !NOTES[S.notes].length
+}
+const FILTERS = [['color', 'Color', 'none'], ['bw', 'B&W', 'grayscale(1)'], ['ink', 'Ink', 'grayscale(1) contrast(3)'], ['lines', 'Lines', 'grayscale(1) contrast(5) brightness(1.4)'], ['poster', 'Poster', 'contrast(1.8) saturate(1.5)'], ['soft', 'Soft', 'blur(4px)']]
+function renderBottom() {
+  $('filters').innerHTML = FILTERS.map(([id, label]) => `<button type="button" data-filter="${id}" aria-pressed="${filter === id}">${esc(label)}</button>`).join('')
+  const n = S.photos
+  $('thumbs').hidden = n < 2
+  $('thumbs').innerHTML = n < 2 ? '' : photos.slice(0, n).map((src, i) => `<button class="thumb" type="button" role="tab" aria-selected="${i === photoIndex}" tabindex="${i === photoIndex ? 0 : -1}" aria-label="Photo ${i + 1} of ${n}" data-photo="${i}"><img src="${src}" alt=""></button>`).join('')
+  img.style.filter = FILTERS.find(f => f[0] === filter)[2]
+  segFade()
+}
+$('actions').addEventListener('click', e => {
+  const act = e.target.closest('[data-act]')?.dataset.act
+  if (!act) return
+  S.status = act === 'start' ? 'in_progress' : act === 'done' ? 'finished' : 'in_progress'
+  renderTop()
+})
+function setFilter(id) {
+  filter = id
+  for (const b of $('filters').children) b.setAttribute('aria-pressed', String(b.dataset.filter === id))
+  img.style.filter = FILTERS.find(f => f[0] === id)[2]
+}
+// A fade at the end says more filters scroll in on a narrow phone.
+const segFade = () => { const f = $('filters'); f.dataset.more = String(f.scrollWidth - f.scrollLeft - f.clientWidth > 2) }
+$('filters').addEventListener('scroll', segFade, { passive: true })
+new ResizeObserver(segFade).observe($('filters'))
+$('filters').addEventListener('click', e => { const id = e.target.closest('[data-filter]')?.dataset.filter; if (id) setFilter(id) })
+$('thumbs').addEventListener('click', e => { const i = e.target.closest('[data-photo]')?.dataset.photo; if (i != null) setPhoto(+i) })
+$('thumbs').addEventListener('keydown', e => {
+  if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return
+  e.preventDefault(); e.stopPropagation()
+  setPhoto((photoIndex + (e.key === 'ArrowLeft' ? -1 : 1) + S.photos) % S.photos)
+  $('thumbs').querySelector(`[data-photo="${photoIndex}"]`)?.focus()
+})
+
+// ---------- bars: hide while painting, come back on demand ----------
+let shown = true, ready = false, timer = 0, tipShown = false
+const keep = { hover: false, focus: false, press: false, pop: false }
+const inChrome = el => !!el && (topBar.contains(el) || bottomBar.contains(el))
+function setShown(v) { shown = v; app.dataset.chrome = v ? 'shown' : 'hidden' }
+function schedule(ms = IDLE) {
+  clearTimeout(timer)
+  if (!ready) return
+  timer = setTimeout(() => {
+    if (Object.values(keep).some(Boolean) || document.querySelector('dialog[open]')) return schedule()
+    hideChrome()
+  }, ms)
+}
+function showChrome() { setShown(true); schedule() }
+function hideChrome() {
+  if (!ready || keep.focus || keep.press || document.querySelector('dialog[open]')) return
+  clearTimeout(timer); setPop(false); setShown(false)
+  if (!tipShown) {
+    tipShown = true
+    tip.textContent = lastPointer === 'mouse' ? 'Point at the top or bottom edge for the controls' : 'Tap the photo for the controls'
+    tip.dataset.on = 'true'
+    setTimeout(() => { tip.dataset.on = 'false' }, 2600)
+  }
+}
+let lastPointer = matchMedia('(hover: hover)').matches ? 'mouse' : 'touch'
+window.addEventListener('pointerdown', e => { lastPointer = e.pointerType }, true)
+for (const bar of [topBar, bottomBar]) {
+  bar.addEventListener('pointerdown', () => { keep.press = true; showChrome() })
+  bar.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) { keep.focus = true; showChrome() } })
+  bar.addEventListener('focusout', e => { if (!inChrome(e.relatedTarget)) { keep.focus = false; schedule() } })
+  bar.addEventListener('keydown', () => schedule())
+}
+const release = () => { if (keep.press) { keep.press = false; schedule() } }
+window.addEventListener('pointerup', release); window.addEventListener('pointercancel', release)
+// Pointing at the top or bottom edge brings the bars back, and they stay while the pointer is on them
+// (mouse only: iPad and phones have no hover). Measured from layout, not hit-testing, so a bar that is
+// still sliding in under a resting pointer counts as pointed at.
+app.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || e.buttons || !ready) return
+  const r = app.getBoundingClientRect(), y = e.clientY - r.top, fromBottom = r.height - y
+  if (!shown) { if (y < EDGE || fromBottom < EDGE) { keep.hover = true; showChrome() } return }
+  const over = y < topBar.offsetHeight || fromBottom < bottomBar.offsetHeight
+  if (over !== keep.hover) { keep.hover = over; if (!over) schedule() }
+})
+document.documentElement.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { keep.hover = false; schedule() } })
+
+// ---------- photo: pan, pinch, wheel, double-tap; a single tap shows or hides the bars ----------
+const v = { x: 0, y: 0, scale: 1, fit: 1, cw: 0, ch: 0 }
+let percent = 100, quiet = false
+function apply() {
+  layer.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.scale})`
+  const next = Math.round(v.scale / Math.max(v.fit, 1e-4) * 100)
+  if (next !== percent) { percent = next; onPercent() }
+}
+function clampView() {
+  const W = stage.clientWidth, H = stage.clientHeight, w = v.cw * v.scale, h = v.ch * v.scale
+  v.x = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, v.x))
+  v.y = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, v.y))
+}
+const fitScale = () => (!v.cw || !stage.clientWidth) ? 1 : Math.min(stage.clientWidth / v.cw, stage.clientHeight / v.ch)
+function zoomAt(f, cx, cy) {
+  const next = Math.min(v.fit * MAX_REL, Math.max(v.fit, v.scale * f)), k = next / v.scale
+  v.x = cx - (cx - v.x) * k; v.y = cy - (cy - v.y) * k; v.scale = next; clampView(); apply()
+}
+function fit() { v.fit = fitScale(); v.scale = v.fit; clampView(); apply() }
+const setRel = rel => zoomAt(v.fit * Math.min(MAX_REL, Math.max(1, rel)) / v.scale, stage.clientWidth / 2, stage.clientHeight / 2)
+function setPhoto(i) {
+  photoIndex = i
+  if (img.complete && img.getAttribute('src') === photos[i]) return renderBottom()
+  quiet = true; ready = false
+  img.onload = () => {
+    v.cw = img.naturalWidth || 1200; v.ch = img.naturalHeight || 1600
+    layer.style.width = v.cw + 'px'; layer.style.height = v.ch + 'px'
+    fit(); quiet = false
+    if (!ready) { ready = true; schedule(shown ? FIRST : IDLE) }
+  }
+  img.src = photos[i]
+  renderBottom()
+}
+new ResizeObserver(() => {
+  if (!v.cw) return
+  const rel = v.scale / v.fit, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2
+  const ix = (cx - v.x) / v.scale, iy = (cy - v.y) / v.scale
+  v.fit = fitScale(); v.scale = v.fit * Math.min(MAX_REL, Math.max(1, rel))
+  v.x = cx - ix * v.scale; v.y = cy - iy * v.scale; clampView(); apply()
+}).observe(stage)
+
+const pts = new Map()
+let pinch = null, moved = false, downAt = 0, downPos = null, lastTap = null, tapTimer = 0
+const local = e => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
+// Working the photo means painting: the bars step away at once.
+function photoGesture() { clearTimeout(tapTimer); lastTap = null; if (shown) hideChrome() }
+stage.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  try { stage.setPointerCapture(e.pointerId) } catch { /* synthetic pointers in tests */ }
+  pts.set(e.pointerId, local(e))
+  if (pts.size === 1) { moved = false; downAt = performance.now(); downPos = local(e) }
+  if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: dist(a, b), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; moved = true; photoGesture() }
+})
+stage.addEventListener('pointermove', e => {
+  if (!pts.has(e.pointerId)) return
+  const next = local(e), prev = pts.get(e.pointerId)
+  pts.set(e.pointerId, next)
+  if (pts.size >= 2 && pinch) {
+    const [a, b] = [...pts.values()], d = dist(a, b), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    v.x += m.x - pinch.m.x; v.y += m.y - pinch.m.y
+    const f = d / Math.max(pinch.d, 1); pinch = { d, m }; zoomAt(f, m.x, m.y); return
+  }
+  if (pts.size === 1) {
+    if (!moved && dist(next, downPos) > 8) { moved = true; photoGesture() }
+    v.x += next.x - prev.x; v.y += next.y - prev.y; clampView(); apply()
+  }
+})
+function up(e) {
+  if (!pts.has(e.pointerId)) return
+  const pos = pts.get(e.pointerId)
+  pts.delete(e.pointerId)
+  if (pts.size < 2) pinch = null
+  if (e.type !== 'pointerup' || pts.size || moved || performance.now() - downAt > 500) return
+  const now = performance.now()
+  if (lastTap && now - lastTap.t < 280 && dist(pos, lastTap) < 28) {
+    clearTimeout(tapTimer); lastTap = null
+    const rel = v.scale / v.fit
+    if (rel > 1.15) fit(); else zoomAt(3.4 / rel, pos.x, pos.y)
+    if (shown) hideChrome()
+    return
+  }
+  lastTap = { t: now, x: pos.x, y: pos.y }
+  tapTimer = setTimeout(() => { lastTap = null; if (pop.dataset.open === 'true') return setPop(false); shown ? hideChrome() : showChrome() }, TAP_DELAY)
+}
+stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up)
+stage.addEventListener('wheel', e => { e.preventDefault(); photoGesture(); const p = local(e); zoomAt(Math.exp(-e.deltaY * 0.0018), p.x, p.y) }, { passive: false })
+
+// ---------- zoom: one button; a vertical slider pops up like a player's volume ----------
+const relOf = t => Math.exp(t * Math.log(MAX_REL)), tOf = rel => Math.log(rel) / Math.log(MAX_REL)
+function onPercent() {
+  $('pct').textContent = percent + '%'
+  zoomBtn.setAttribute('aria-label', `Zoom, ${percent}%`)
+  vs.setAttribute('aria-valuenow', percent); vs.setAttribute('aria-valuetext', percent + '%')
+  const t = Math.min(1, Math.max(0, tOf(percent / 100))), H = vs.clientHeight - 12
+  $('vfill').style.height = t * H + 'px'; $('vknob').style.bottom = 6 + t * H + 'px'
+  $('hudFill').style.height = t * 100 + '%'; $('hudPct').textContent = percent + '%'
+  if (!quiet && pop.dataset.open !== 'true') flashHud()
+}
+let hudTimer = 0
+function flashHud() { hud.dataset.on = 'true'; clearTimeout(hudTimer); hudTimer = setTimeout(() => { hud.dataset.on = 'false' }, 900) }
+let closeTimer = 0, btnPointer = ''
+function setPop(open) {
+  clearTimeout(closeTimer)
+  pop.dataset.open = String(open); zoomBtn.setAttribute('aria-expanded', String(open)); keep.pop = open
+  if (open) { hud.dataset.on = 'false'; onPercent() } else schedule()
+}
+zoomBtn.addEventListener('pointerdown', e => { btnPointer = e.pointerType })
+zoomBtn.addEventListener('click', e => {
+  // A mouse already opened it by pointing; a tap or a key toggles it, and a key moves into the slider.
+  const keyboard = e.detail === 0, open = pop.dataset.open === 'true'
+  if (!keyboard && btnPointer === 'mouse' && open) return
+  setPop(!open)
+  if (!open && keyboard) vs.focus()
+})
+zoomBox.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { clearTimeout(closeTimer); setPop(true) } })
+zoomBox.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !vsDrag) closeTimer = setTimeout(() => setPop(false), 400) })
+$('zin').addEventListener('click', () => setRel(v.scale / v.fit * 1.28))
+$('zout').addEventListener('click', () => setRel(v.scale / v.fit / 1.28))
+$('zfit').addEventListener('click', fit)
+let vsDrag = false
+function vsAt(e) { const r = vs.getBoundingClientRect(); setRel(relOf(Math.min(1, Math.max(0, (r.bottom - 6 - e.clientY) / (r.height - 12))))) }
+vs.addEventListener('pointerdown', e => { vsDrag = true; try { vs.setPointerCapture(e.pointerId) } catch { /* synthetic */ } vsAt(e) })
+vs.addEventListener('pointermove', e => { if (vsDrag) vsAt(e) })
+vs.addEventListener('pointerup', () => { vsDrag = false }); vs.addEventListener('pointercancel', () => { vsDrag = false })
+vs.addEventListener('keydown', e => {
+  const t = tOf(v.scale / v.fit), step = { ArrowUp: .05, ArrowRight: .05, ArrowDown: -.05, ArrowLeft: -.05, PageUp: .2, PageDown: -.2 }[e.key]
+  if (step != null) { e.preventDefault(); setRel(relOf(Math.min(1, Math.max(0, t + step)))) }
+  if (e.key === 'Home') { e.preventDefault(); fit() }
+  if (e.key === 'End') { e.preventDefault(); setRel(MAX_REL) }
+})
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && pop.dataset.open === 'true') { setPop(false); zoomBtn.focus(); return }
+  if (document.querySelector('dialog[open]') || e.target.closest?.('[role=tablist],[role=slider],select,input')) return
+  const n = Number(e.key)
+  if (n >= 1 && n <= FILTERS.length) setFilter(FILTERS[n - 1][0])
+  if (e.key === 'ArrowLeft' && photoIndex > 0) setPhoto(photoIndex - 1)
+  if (e.key === 'ArrowRight' && photoIndex < S.photos - 1) setPhoto(photoIndex + 1)
+})
+document.addEventListener('pointerdown', e => { if (pop.dataset.open === 'true' && !zoomBox.contains(e.target) && !stage.contains(e.target)) setPop(false) })
+
+// ---------- prototype settings ----------
+const FIELDS = [['color', 'Colour', COLORS], ['finish', 'Finish', { shiny: 'Shiny', matte: 'Matte' }], ['size', 'Size', { big: 'Big · 10 cm', medium: 'Medium · 8 cm' }],
+  ['name', 'Name on the back', { LUNA: 'LUNA', '': 'No name', MAXIMILIAN: 'MAXIMILIAN' }], ['notes', 'Notes', { short: 'Short notes', long: 'Long notes', none: 'No notes' }],
+  ['photos', 'Photos', { 1: '1 photo', 2: '2 photos', 6: '6 photos' }], ['status', 'Status', { not_started: 'To paint', in_progress: 'Painting', finished: 'Finished' }], ['handoff', 'Handoff', { market: 'Market pickup', post: 'Post' }]]
+$('protoForm').innerHTML = FIELDS.map(([k, label, opts]) => `<label>${label}<select name="${k}">${Object.entries(opts).map(([val, t]) => `<option value="${esc(val)}">${esc(t)}</option>`).join('')}</select></label>`).join('')
+$('protoForm').addEventListener('change', e => {
+  const k = e.target.name; S[k] = k === 'photos' ? +e.target.value : e.target.value
+  if (k === 'photos') setPhoto(Math.min(photoIndex, S.photos - 1)); renderTop(); renderBottom()
+})
+$('protoBtn').addEventListener('click', () => { for (const [k] of FIELDS) $('protoForm').elements[k].value = String(S[k]); sheet.showModal() })
+$('sheetX').addEventListener('click', () => sheet.close())
+sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close() })
+sheet.addEventListener('close', () => schedule())
+
+renderTop(); setPhoto(0)
+window.__paintMode = { keep, state: () => ({ shown, ready, timer }) }
+}
+</script>
+</body>
+</html>

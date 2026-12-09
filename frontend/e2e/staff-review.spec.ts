@@ -660,9 +660,11 @@ test('the reference photo and its zoom survive the background refresh while pain
   const studio = page.getByRole('region', { name: 'Painting reference photo', exact: true })
   const picture = studio.getByRole('img')
   await expect(picture).toBeVisible()
-  await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
-  await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
-  const zoom = await page.getByRole('slider', { name: 'Zoom', exact: true }).inputValue()
+  await page.keyboard.press('+')
+  await page.keyboard.press('+')
+  const zoomButton = page.getByRole('button', { name: /^Zoom, \d+%$/ })
+  const zoom = await zoomButton.getAttribute('aria-label')
+  expect(zoom).not.toBe('Zoom, 100%')
 
   // Every refresh answers with new objects for the same photo: the picture must stay mounted and keep its zoom.
   await picture.evaluate(node => { (node as HTMLElement).dataset.kept = 'yes' })
@@ -674,7 +676,7 @@ test('the reference photo and its zoom survive the background refresh while pain
   }
   await expect(studio.getByRole('status')).toHaveCount(0)
   await expect(picture).toHaveAttribute('data-kept', 'yes')
-  await expect(page.getByRole('slider', { name: 'Zoom', exact: true })).toHaveValue(zoom)
+  await expect(zoomButton).toHaveAttribute('aria-label', zoom!)
 })
 
 test('customer handoff removes staff access before opening the public form', async ({ page }) => {

@@ -303,6 +303,17 @@
   --staff-canvas-raised: #1c1914;
   --staff-canvas-text: #f7f3ea;
   --staff-canvas-muted: #d8d0c2;
+  /* Painting mode: zoom slider and zoom level float over the photo (dark, see-through). */
+  --staff-canvas-scrim: rgba(20, 18, 16, 0.94);
+  --staff-canvas-hud: rgba(20, 18, 16, 0.78);
+  --staff-canvas-track: rgba(247, 243, 234, 0.25);
+  --size-paint-zoom-track: clamp(96px, 26vh, 180px);
+  --size-paint-hud-track: 120px;
+  --size-paint-rail: 6px;
+  --size-paint-knob: 20px;
+  /* The ornament chip draws the ball at its real proportion: Big 10 cm, Medium 8 cm. */
+  --size-paint-ball-big: 20px;
+  --size-paint-ball-medium: 16px;
   --staff-held-pattern: repeating-linear-gradient(135deg, transparent 0 6px, var(--color-control-border) 6px 7px, transparent 7px 13px);
   --size-agenda-hour: 80px;
   --size-staff-name: 180px;

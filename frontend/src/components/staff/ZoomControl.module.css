@@ -1,0 +1,146 @@
+.zoom {
+  position: relative;
+  flex: none;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+  border: var(--border-control) solid var(--staff-line);
+  border-radius: var(--radius-pill);
+  background: var(--staff-surface);
+  color: var(--staff-ink);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.button[aria-expanded='true'] {
+  border-color: var(--staff-ink);
+}
+
+@media (hover: hover) {
+  .button:hover {
+    background: var(--staff-hover);
+  }
+}
+
+.icon {
+  width: calc(var(--space-5) - var(--space-1));
+  height: calc(var(--space-5) - var(--space-1));
+  flex: none;
+}
+
+.percent {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pops up above its button, like a player's volume slider. */
+.pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-3));
+  z-index: var(--z-popover);
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  width: var(--space-8);
+  padding: var(--space-2) 0;
+  border-radius: var(--radius-panel);
+  background: var(--staff-canvas-scrim);
+  color: var(--staff-canvas-text);
+  box-shadow: var(--shadow-2);
+  transform-origin: bottom right;
+  transition: transform var(--dur-change) var(--ease-enter), opacity var(--dur-change) var(--ease-enter);
+}
+
+.pop[data-open='false'] {
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(var(--space-1)) scale(0.92);
+}
+
+.step,
+.fit {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  border: 0;
+  border-radius: var(--radius-circle);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--type-staff-h2-size);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fit {
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-small);
+  font-size: var(--type-staff-meta-size);
+}
+
+@media (hover: hover) {
+  .step:hover,
+  .fit:hover {
+    background: color-mix(in srgb, var(--staff-canvas-text) 12%, transparent);
+  }
+}
+
+.track {
+  --level: 0;
+  position: relative;
+  width: var(--touch);
+  height: var(--size-paint-zoom-track);
+  border-radius: var(--radius-small);
+  touch-action: none;
+  cursor: pointer;
+}
+
+.track::before,
+.fill {
+  position: absolute;
+  left: 50%;
+  width: var(--size-paint-rail);
+  margin-left: calc(var(--size-paint-rail) / -2);
+  border-radius: var(--radius-pill);
+  content: '';
+}
+
+.track::before {
+  top: var(--space-2);
+  bottom: var(--space-2);
+  background: var(--staff-canvas-track);
+}
+
+.fill {
+  bottom: var(--space-2);
+  height: calc(var(--level) * (100% - 2 * var(--space-2)));
+  background: var(--staff-canvas-text);
+}
+
+.knob {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--space-2) + var(--level) * (100% - 2 * var(--space-2)));
+  width: var(--size-paint-knob);
+  height: var(--size-paint-knob);
+  margin: 0 0 calc(var(--size-paint-knob) / -2) calc(var(--size-paint-knob) / -2);
+  border-radius: var(--radius-circle);
+  background: var(--staff-canvas-text);
+  box-shadow: var(--shadow-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pop {
+    transition: opacity var(--dur-reduced-fade) linear;
+  }
+
+  .pop[data-open='false'] {
+    transform: none;
+  }
+}
