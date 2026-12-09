@@ -4,7 +4,7 @@ Este despliegue ejecuta PostgreSQL, el backend y el frontend. El frontend queda 
 
 ## Producción actual
 
-**Estado al 2026-12-06:** producción sirve `3bc1e25` (`main` contiene ese código desde la mezcla de los PR #31 y #32 el 6 dic), Flyway V1–V25, copias `~/backups/pre-deploy-20261206T0033.sql.gz` y `pre-deploy-20261206T0114.sql.gz`. El historial de despliegues está en `AGENTS.md`. Antes de desplegar algo que toca fotos o una consulta nueva: `scripts/prodcopy/up.sh <tag>` y `node scripts/prodcopy/check.mjs` (copia local de producción).
+**Estado al 2026-12-09:** producción sirve `e2942ea` (`main` contiene ese código desde la mezcla del PR #33 el 9 dic), Flyway V1–V25, copia `~/backups/pre-deploy-20261209T1513.sql.gz`. Antes de pedir la orden de desplegar, comprobar el SSH al servidor y `aws sts get-caller-identity --region eu-north-1`; si la sesión caducó, el dueño ejecuta `aws login --region eu-north-1` (siempre con la región). El historial de despliegues está en `AGENTS.md`. Antes de desplegar algo que toca fotos o una consulta nueva: `scripts/prodcopy/up.sh <tag>` y `node scripts/prodcopy/check.mjs` (copia local de producción).
 
 v3.1.0 desplegada el **2026-11-20**. La etiqueta `v3.1.0` y `origin/main` apuntan a `389a1b3`. `release/v3.1` añade el registro documental `f455a37`. Flyway **V1–V17** en producción, con V14–V17 aplicadas en este despliegue. Backup previo en el servidor: `~/backups/pre-v3.1-20261120T2038.sql.gz`.
 

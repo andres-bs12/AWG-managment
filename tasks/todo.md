@@ -1,10 +1,10 @@
 # Tareas AWG
 
-## Martes 8 dic (lo primero)
+## Miércoles 9 dic (lo primero)
 
 Contexto en [AGENTS.md → Domingo 6 dic, mediodía](../AGENTS.md).
 
-- [ ] **Dueño · Orden de desplegar la rama `fix/form-return-2026-12-06`** (solo frontend, sin migraciones): el teléfono recuerda su formulario, Track enlaza a él, límite de tiempo en las fotos y selector nativo. Revisada por Gemini el 8 dic (primer veredicto «not safe to ship»; 9 hallazgos corregidos con prueba, ver AGENTS.md). Fuera del horario de mercado, con copia antes y CI completo en verde para el commit exacto. Mezclar el PR a `main` también espera su OK.
+- [x] **Desplegado el 9 dic 15:14 (`e2942ea`) y mezclado a `main` (PR #33)** por orden del dueño: el teléfono recuerda su formulario, Track enlaza a él, límite de tiempo en las fotos, selector nativo y contacto nuevo en Track. Detalle en AGENTS.md.
 - [ ] **Dueño (pregunta del 9 dic) · ¿El código del pedido debe bastar para llegar al formulario?** Hoy Track ofrece «Jetzt ausfüllen» solo en el teléfono que ya abrió el enlace del QR (el enlace se guarda en ese teléfono). Si la clienta escribe su código en otro teléfono, o borró los datos del navegador, Track no le da el formulario. Darlo solo con el código necesita backend y una decisión: el formulario muestra el nombre y el teléfono que el staff apuntó en la venta, y el código es más corto y más visible que el enlace. Opción prudente: permitirlo solo mientras el formulario no se haya enviado nunca.
 - [x] **9 dic, correcciones del dueño (misma rama):** contacto de Track = título + botón «Instagram» con sus colores + botón con el correo; aviso «Die Fotos öffnen sich nicht?…» quitado.
 - [ ] **Dueño · Probar en un iPhone real tras desplegar:** abrir el formulario por QR, tocar «Foto hinzufügen», salir de Safari con el selector abierto, volver y tocar otra vez; después cerrar la pestaña y abrir artwithgab.com (debe llevar al formulario). Es lo que no se puede probar sin teléfono: este Mac no tiene Xcode.
