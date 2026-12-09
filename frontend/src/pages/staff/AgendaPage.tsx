@@ -25,6 +25,7 @@ import { bookedPaintRange, hasPaintOverlap, paintElapsedUntil } from '../../lib/
 import { formatDateLabel, formatHour, formatMinutes, parseHour, hourToY, weekdayShort, yToHour } from '../../lib/time'
 import { isHandedOverAtSale } from '../../lib/staffDeliveries'
 import { dayWorkload, defaultPickupMarket } from '../../lib/leftToPaint'
+import { buildFreeSlots, readPaintingDaysFor, type FreeSlotsData } from './freeSlotsData'
 import styles from './AgendaPage.module.css'
 
 const HOLD_MS = 350
@@ -247,6 +248,8 @@ export function AgendaPage() {
   const [days, setDays] = useState<AgendaDay[]>([])
   // Everything still to paint, on any day: the number on the "Left to paint" button. Null until read.
   const [leftToPaint, setLeftToPaint] = useState<number | null>(null)
+  // Each day's capacity with the same list: the number on the "Free slots" button. Null until read.
+  const [freeSlotsData, setFreeSlotsData] = useState<FreeSlotsData | null>(null)
   const [date, setDate] = useState('')
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null)
   const [draggingBlockId, setDraggingBlockId] = useState<string | null>(null)
@@ -292,7 +295,14 @@ export function AgendaPage() {
   useEffect(() => {
     let active = true
     // The button works without its number: a failed read never gets in the way of the Agenda.
-    api.agenda.leftToPaint().then(list => { if (active) setLeftToPaint(list.rows.length) }).catch(() => { if (active) setLeftToPaint(null) })
+    // Two reads: the painting days failing (an older server) never takes the number off "Left to paint".
+    api.agenda.leftToPaint().then(list => {
+      if (!active) return
+      setLeftToPaint(list.rows.length)
+      readPaintingDaysFor(list).then(next => { if (active) setFreeSlotsData(next) }).catch(() => { if (active) setFreeSlotsData(null) })
+    }).catch(() => {
+      if (active) { setLeftToPaint(null); setFreeSlotsData(null) }
+    })
     return () => { active = false }
     // Read together with the days (also on a change of day), so the button and the day numbers never disagree.
   }, [version, dateParam, retry])
@@ -753,14 +763,24 @@ export function AgendaPage() {
     ...dayWorkload(row, row.marketDay.date === day.marketDay.date ? pickupMarket : pickupMarketOf(row)),
   }))
 
+  // The same count the Free slots screen shows (its first number and its green slots).
+  const freeSlots = freeSlotsData
+    ? buildFreeSlots(freeSlotsData, new Set(days.map(row => row.marketDay.date)), { date: clockDate, hour: nowHour }).free
+    : null
+
   return (
     <section style={{ '--hour-h': `${HOUR_H}px` } as CSSProperties}>
       <div className={styles.head}>
         <h1>Agenda</h1>
         <div className={styles.headActions}>
-          <ButtonLink to="/staff/left-to-paint" tone="staff" variant="secondary" data-left-to-paint="true">
-            {leftToPaint === null ? 'Left to paint' : `Left to paint · ${leftToPaint}`}
-          </ButtonLink>
+          <div className={styles.headLinks}>
+            <ButtonLink to="/staff/left-to-paint" tone="staff" variant="secondary" data-left-to-paint="true">
+              {leftToPaint === null ? 'Left to paint' : `Left to paint · ${leftToPaint}`}
+            </ButtonLink>
+            <ButtonLink to="/staff/free-slots" tone="staff" variant="secondary" data-free-slots="true">
+              {freeSlots === null ? 'Free slots' : `Free slots · ${freeSlots}`}
+            </ButtonLink>
+          </div>
           <Button tone="staff" variant="secondary" className={styles.settings} aria-label={`Painting hours for ${formatDateLabel(day.marketDay.date)}`} onClick={() => setPaintingEditor(true)}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 3-1 3-3 1-2 5 2 5 3 1 1 3h6l1-3 3-1 2-5-2-5-3-1-1-3Z"/><circle cx="12" cy="12" r="3"/></svg>
           </Button>

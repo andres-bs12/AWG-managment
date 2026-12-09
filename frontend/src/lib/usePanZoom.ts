@@ -3,6 +3,14 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 const MIN_REL = 1
 const MAX_REL = 12
 const ZOOM_STEP = 1.28
+/** A press that moves less than this and lifts quickly is a tap, not a drag. */
+const TAP_SLOP = 8
+const TAP_MAX_MS = 500
+/** A second press within this time after the first tap lifts, and this close, makes a double tap (zoom). */
+const DOUBLE_TAP_MS = 280
+const DOUBLE_TAP_SLOP = 28
+/** A single tap waits out the double-tap window before it counts. */
+const SINGLE_TAP_DELAY_MS = DOUBLE_TAP_MS + 10
 
 type View = {
   x: number
@@ -21,6 +29,15 @@ type Args = {
   width: number
   height: number
   resetKey: string | number
+  /** A single tap on the photo (not a drag, a pinch or half of a double tap). */
+  onTap?: () => void
+  /** The photo is being worked: a drag, a pinch, the wheel or a double tap. */
+  onGesture?: () => void
+}
+
+/** Share of the zoom range, on a log scale so each step of a slider feels the same. */
+export function zoomLevel(percent: number, minPercent: number, maxPercent: number) {
+  return Math.min(1, Math.max(0, Math.log(percent / minPercent) / Math.log(maxPercent / minPercent)))
 }
 
 function distance(a: Pointer, b: Pointer) {
@@ -33,11 +50,18 @@ function midpoint(a: Pointer, b: Pointer): Pointer {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
 }
 
-export function usePanZoom({ stageRef, layerRef, width, height, resetKey }: Args) {
+export function usePanZoom({ stageRef, layerRef, width, height, resetKey, onTap, onGesture }: Args) {
   const view = useRef<View>({ x: 0, y: 0, scale: 1, fit: 1, cw: 0, ch: 0 })
   const pointers = useRef(new Map<number, Pointer>())
   const pinch = useRef<{ dist: number; mid: Pointer } | null>(null)
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null)
+  const press = useRef<{ t: number; at: Pointer; moved: boolean; double: boolean } | null>(null)
+  const tapTimer = useRef(0)
+  const handlers = useRef({ onTap, onGesture })
+  useEffect(() => { handlers.current = { onTap, onGesture } })
+  useEffect(() => () => window.clearTimeout(tapTimer.current), [])
+  // A tap that was waiting on the previous photo does not carry over to the next one.
+  useEffect(() => { window.clearTimeout(tapTimer.current); lastTap.current = null }, [resetKey])
   const [percent, setPercent] = useState(100)
   const lastPercent = useRef(100)
 
@@ -145,13 +169,32 @@ export function usePanZoom({ stageRef, layerRef, width, height, resetKey }: Args
       return { x: e.clientX - rect.left, y: e.clientY - rect.top }
     }
 
+    const gesture = () => {
+      window.clearTimeout(tapTimer.current)
+      lastTap.current = null
+      handlers.current.onGesture?.()
+    }
+
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return
-      stage.setPointerCapture(e.pointerId)
-      pointers.current.set(e.pointerId, local(e))
+      // Capture can throw for a pointer the browser no longer tracks; panning still works without it.
+      try { stage.setPointerCapture(e.pointerId) } catch { /* keep handling the press */ }
+      const at = local(e)
+      pointers.current.set(e.pointerId, at)
+      if (pointers.current.size === 1) {
+        const now = performance.now()
+        const prev = lastTap.current
+        // The second press of a double tap cancels the first tap at once, so the bars never flash in
+        // between, however long the finger stays down.
+        const double = Boolean(prev && now - prev.t < DOUBLE_TAP_MS && distance(at, prev) < DOUBLE_TAP_SLOP)
+        if (double) { window.clearTimeout(tapTimer.current); lastTap.current = null }
+        press.current = { t: now, at, moved: false, double }
+      }
       if (pointers.current.size === 2) {
         const [a, b] = [...pointers.current.values()]
         pinch.current = { dist: distance(a, b), mid: midpoint(a, b) }
+        if (press.current) press.current.moved = true
+        gesture()
       }
     }
 
@@ -178,6 +221,10 @@ export function usePanZoom({ stageRef, layerRef, width, height, resetKey }: Args
       }
 
       if (pointers.current.size === 1) {
+        if (press.current && !press.current.moved && distance(next, press.current.at) > TAP_SLOP) {
+          press.current.moved = true
+          gesture()
+        }
         view.current.x += next.x - prev.x
         view.current.y += next.y - prev.y
         clamp()
@@ -189,26 +236,33 @@ export function usePanZoom({ stageRef, layerRef, width, height, resetKey }: Args
       const pos = pointers.current.get(e.pointerId)
       pointers.current.delete(e.pointerId)
       if (pointers.current.size < 2) pinch.current = null
+      if (pointers.current.size === 0 && e.type !== 'pointerup') press.current = null
       if (e.type !== 'pointerup' || !pos || pointers.current.size > 0) return
-
+      const started = press.current
+      press.current = null
+      // Only a short press that stayed put is a tap; a drag or a pinch never toggles anything.
       const now = performance.now()
-      const prevTap = lastTap.current
-      lastTap.current = { t: now, x: pos.x, y: pos.y }
-      if (
-        prevTap &&
-        now - prevTap.t < 280 &&
-        Math.hypot(pos.x - prevTap.x, pos.y - prevTap.y) < 28
-      ) {
-        lastTap.current = null
+      if (!started || started.moved || now - started.t > TAP_MAX_MS) return
+
+      if (started.double) {
+        gesture()
         const v = view.current
         const rel = v.scale / v.fit
         if (rel > 1.15) fit()
         else zoomAt(3.4 / rel, pos.x, pos.y)
+        return
       }
+      lastTap.current = { t: now, x: pos.x, y: pos.y }
+      window.clearTimeout(tapTimer.current)
+      tapTimer.current = window.setTimeout(() => {
+        lastTap.current = null
+        handlers.current.onTap?.()
+      }, SINGLE_TAP_DELAY_MS)
     }
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
+      gesture()
       const rect = stage.getBoundingClientRect()
       const factor = Math.exp(-e.deltaY * 0.0018)
       zoomAt(factor, e.clientX - rect.left, e.clientY - rect.top)

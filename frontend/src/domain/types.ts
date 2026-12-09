@@ -280,10 +280,18 @@ export type LeftToPaintRow = {
   handoffDate: string | null
   pickupHour: number | null
   marketName: string | null
+  /** The order's payment. Optional with older servers. */
+  paymentState?: PaymentState
 }
 
-/** `today` is the Vienna date the rows were read on. */
-export type LeftToPaint = { today: string; rows: LeftToPaintRow[] }
+/**
+ * Until when a painted ornament still reaches its customer by Post: `lastPaintDate` is the last day whose painting
+ * makes a collection (`collectionDate`) that arrives by `lastArrival`; both null when no day does any more.
+ */
+export type PostCutoff = { lastPaintDate: string | null; collectionDate: string | null; lastArrival: string }
+
+/** `today` is the Vienna date the rows were read on. `postCutoff` is optional with older servers. */
+export type LeftToPaint = { today: string; rows: LeftToPaintRow[]; postCutoff?: PostCutoff | null }
 
 export type AgendaDay = {
   marketDay: MarketDay

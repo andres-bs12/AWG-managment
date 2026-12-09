@@ -2,11 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { LeftToPaint, LeftToPaintRow } from '../../domain/types'
-import { groupLeftToPaint, type LeftToPaintGroup } from '../../lib/leftToPaint'
-import { sizeLabel } from '../../lib/ornamentSize'
+import { groupLeftToPaint, ornamentText, scheduleText, type LeftToPaintGroup } from '../../lib/leftToPaint'
 import { formatStaffShortDate } from '../../lib/postShipping'
-import { colorLabel, finishLabel } from '../../lib/stats'
-import { formatHour } from '../../lib/time'
 import { useStaffRefresh } from '../../lib/useStaffRefresh'
 import { Button } from '../../components/ui/Button'
 import { StaffBackLink } from '../../components/staff/StaffBackLink'
@@ -21,28 +18,6 @@ function groupTitle(group: LeftToPaintGroup): string {
   if (group.kind === 'late') return 'Late'
   if (group.kind === 'today') return 'Today'
   return formatStaffShortDate(group.date!)
-}
-
-function ornamentText(row: LeftToPaintRow): string {
-  const parts = [row.size ? sizeLabel(row.size) : '', row.color ? colorLabel(row.color) : '', row.finish ? finishLabel(row.finish) : '',
-    row.backName ? `Name ${row.backName}` : '']
-  return parts.filter(Boolean).join(' · ') || 'Ornament'
-}
-
-/** When it is painted and when it has to leave: "Thu 3 Dec 10:00–11:00 · Pickup Sun 6 Dec 15:30 · Kurpark Baden". */
-function scheduleText(row: LeftToPaintRow, withDate: boolean): string {
-  const session = row.paintDate && row.startHour != null && row.endHour != null
-    ? `${withDate ? `${formatStaffShortDate(row.paintDate)} ` : ''}${formatHour(row.startHour)}–${formatHour(row.endHour)}`
-    : ''
-  const day = row.handoffDate ? formatStaffShortDate(row.handoffDate) : ''
-  const handoff = row.deliveryKind === 'post'
-    ? (day ? `Post ${day}` : 'Post · date pending')
-    : row.deliveryKind === 'vienna'
-      ? (day ? `Vienna ${day}` : 'Vienna · date pending')
-      : day
-        ? ['Pickup', day, row.pickupHour != null ? formatHour(row.pickupHour) : ''].filter(Boolean).join(' ') + (row.marketName ? ` · ${row.marketName}` : '')
-        : 'Pickup not scheduled'
-  return [session, handoff].filter(Boolean).join(' · ')
 }
 
 function Media({ row }: { row: LeftToPaintRow }) {

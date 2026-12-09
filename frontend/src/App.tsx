@@ -26,6 +26,7 @@ const PaintPage = lazy(() => import('./pages/staff/PaintPage').then(module => ({
 
 const OrderLookupPage = lazy(() => import('./pages/staff/OrderLookupPage').then(module => ({ default: module.OrderLookupPage })))
 const LeftToPaintPage = lazy(() => import('./pages/staff/LeftToPaintPage').then(module => ({ default: module.LeftToPaintPage })))
+const FreeSlotsPage = lazy(() => import('./pages/staff/FreeSlotsPage').then(module => ({ default: module.FreeSlotsPage })))
 const ChangePasswordPage = lazy(() => import('./pages/staff/ChangePasswordPage').then(module => ({ default: module.ChangePasswordPage })))
 const LegalPage = lazy(() => import('./pages/public/LegalPage').then(module => ({ default: module.LegalPage })))
 
@@ -67,6 +68,7 @@ export default function App() {
                 <Route path="/staff/search" element={<OrderLookupPage />} />
                 <Route path="/staff/attention" element={<OrderLookupPage attention />} />
                 <Route path="/staff/left-to-paint" element={<LeftToPaintPage />} />
+                <Route path="/staff/free-slots" element={<FreeSlotsPage />} />
                 <Route path="/staff/password" element={<ChangePasswordPage />} />
                 <Route path="/staff/inventory" element={<InventoryPage />} />
                 <Route path="/staff/painting-days" element={<PaintingDaysPage />} />

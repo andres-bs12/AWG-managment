@@ -11,6 +11,7 @@ import { useStaffRefresh } from '../lib/useStaffRefresh'
 import { useStaffClock } from '../lib/staffClock'
 import { DEMO_NOW_HOUR } from 'demo-source'
 import { STAFF_MARKET_KEY, StaffMarketContext, type StaffStall } from '../lib/staffMarket'
+import { formatStaffShortDate } from '../lib/postShipping'
 import styles from './StaffLayout.module.css'
 
 export function StaffGuard() {
@@ -54,7 +55,7 @@ export function StaffLayout() {
   const onSearch = location.pathname === '/staff/search'
   const selected = (path: string) => location.pathname.startsWith(path)
   // Pages reached through More keep a current tab, so the shell always shows where you are.
-  const inMore = ['/staff/sales', '/staff/stats'].includes(location.pathname) || ['/staff/attention', '/staff/left-to-paint', '/staff/deliveries', '/staff/inventory', '/staff/markets', '/staff/painting-days', '/staff/password'].some(selected)
+  const inMore = ['/staff/sales', '/staff/stats'].includes(location.pathname) || ['/staff/attention', '/staff/left-to-paint', '/staff/free-slots', '/staff/deliveries', '/staff/inventory', '/staff/markets', '/staff/painting-days', '/staff/password'].some(selected)
   useEffect(() => {
     rememberStaffHub(location.pathname + location.search)
     setMenuOpen(false)
@@ -133,6 +134,7 @@ export function StaffLayout() {
     {stalls.length > 1 && <Button tone="staff" variant="ghost" onClick={openMarkets}>Change market</Button>}
     <ButtonLink to="/staff/attention" tone="staff" variant="ghost" selected={selected('/staff/attention')}>Needs attention{attention !== null ? ` (${attention})` : ''}</ButtonLink>
     <ButtonLink to="/staff/left-to-paint" tone="staff" variant="ghost" selected={selected('/staff/left-to-paint')}>Left to paint</ButtonLink>
+    <ButtonLink to="/staff/free-slots" tone="staff" variant="ghost" selected={selected('/staff/free-slots')}>Free slots</ButtonLink>
     <ButtonLink to="/staff/deliveries" tone="staff" variant="ghost" selected={selected('/staff/deliveries')}>Deliveries</ButtonLink>
     <ButtonLink to="/staff/sales" tone="staff" variant="ghost" selected={location.pathname === '/staff/sales'}>Sales</ButtonLink>
     <ButtonLink to="/staff/stats" tone="staff" variant="ghost" selected={location.pathname === '/staff/stats'}>Statistics</ButtonLink>
@@ -191,6 +193,7 @@ export function StaffLayout() {
       <div id="staff-more" hidden={!menuOpen}>
         {menuOpen && <StaffDialog title="More staff tools" onClose={() => setMenuOpen(false)}>
           <nav className={styles.more} aria-label="More staff tools">{more}</nav>
+          <p className={styles.version} data-app-version="">{`Version ${__APP_VERSION__}${__APP_DATE__ ? ` · ${formatStaffShortDate(__APP_DATE__)}` : ''}`}</p>
         </StaffDialog>}
       </div>
     </div>}

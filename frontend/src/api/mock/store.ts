@@ -10,6 +10,7 @@ import type {
   AgendaSlot,
   LeftToPaint,
   LeftToPaintRow,
+  PostCutoff,
   CapacityResult,
   CreateSaleInput,
   Customer,
@@ -38,6 +39,7 @@ import {
   isCollectionOn,
   isWorkingDay,
   type PostShippingConfig,
+  DEFAULT_POST_CONFIG,
   planPostShipping,
   postTrackingUrl,
   shippingWindowAfter,
@@ -1127,11 +1129,25 @@ export function leftToPaint(): LeftToPaint {
       handoffDate: deliveryDateForItem(item),
       pickupHour: item.delivery.kind === 'market' ? item.delivery.pickupHour ?? null : null,
       marketName: pickup ? state.markets.find(row => row.id === pickup.marketId && row.kind === 'market')?.name ?? null : null,
+      paymentState: order.paymentState,
     })
   }
   rows.sort((a, b) => (a.paintDate ?? '').localeCompare(b.paintDate ?? '')
     || (a.startHour ?? 0) - (b.startHour ?? 0) || a.itemId.localeCompare(b.itemId))
-  return { today, rows }
+  return { today, rows, postCutoff: postCutoffFrom(today) }
+}
+
+/** Mirrors ShippingService.postCutoff: the last painting day whose parcel still arrives by the last arrival day. */
+function postCutoffFrom(today: string): PostCutoff {
+  const config = postConfig()
+  const lastArrival = config.lastArrival ?? DEFAULT_POST_CONFIG.lastArrival
+  let lastPaintDate: string | null = null
+  let collectionDate: string | null = null
+  for (let day = today; day < lastArrival; day = addUtcDays(day, 1)) {
+    const window = shippingWindowAfter(day, config)
+    if (window.available) { lastPaintDate = day; collectionDate = window.collectionDate }
+  }
+  return { lastPaintDate, collectionDate, lastArrival }
 }
 
 export function listAgendaDays(): AgendaDay[] {
@@ -1143,7 +1159,8 @@ export function listAgendaDays(): AgendaDay[] {
 }
 
 export function moveBlock(blockId: string, date: string, requestedStart: number, endHour?: number) {
-  const block = state.blocks.find((b) => b.id === blockId)
+  // The server names a session by its item id; the demo keeps its own block ids too.
+  const block = state.blocks.find((b) => b.id === blockId) ?? state.blocks.find((b) => b.orderItemId === blockId)
   if (!block) throw new Error('Block not found')
   const item = block.orderItemId ? state.items.find((row) => row.id === block.orderItemId) : undefined
   if (!item) throw new Error('This session is not linked to an order')

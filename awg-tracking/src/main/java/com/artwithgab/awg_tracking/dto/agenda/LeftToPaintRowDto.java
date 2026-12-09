@@ -4,6 +4,7 @@ import com.artwithgab.awg_tracking.enums.CustomColor;
 import com.artwithgab.awg_tracking.enums.CustomFinish;
 import com.artwithgab.awg_tracking.enums.DeliveryKind;
 import com.artwithgab.awg_tracking.enums.OrnamentSize;
+import com.artwithgab.awg_tracking.enums.PaymentState;
 import com.artwithgab.awg_tracking.enums.ProductionStatus;
 
 /**
@@ -34,6 +35,8 @@ public record LeftToPaintRowDto(
         /** ISO date of the pickup, Post day or Vienna delivery; null when not scheduled. */
         String handoffDate,
         Double pickupHour,
-        String marketName
+        String marketName,
+        /** The order's payment: paid, deposit or unpaid. */
+        PaymentState paymentState
 ) {
 }
