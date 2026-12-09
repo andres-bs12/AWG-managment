@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 import { axe } from './helpers'
+import { httpFixture, signedIn } from './staff-fixture'
 
 // Demo data: Saturday 28 Nov 2026, 15:10 in Vienna, at the Rathausplatz stall. Painting today is over for new work
 // (its sessions fill what is left of the day); AWG0103 (Vienna delivery Wed 2 Dec) is painted on Mon 30 Nov;
@@ -192,4 +193,115 @@ test('with a mouse, hovering an ornament shows its order without leaving the lis
   await expect(hover).toContainText('Paid · To paint')
   await main(page).getByRole('heading', { level: 1 }).hover()
   await expect(hover).toHaveCount(0)
+})
+
+// HTTP entry against routed answers: the cases the demo data cannot produce.
+const partRow = {
+  itemId: 'i-part', orderId: 'order-review', orderCode: 'AWGPART', customerName: 'Alex Review', petName: 'Luna', color: 'red', finish: 'matte',
+  size: 'big', backName: '', productionStatus: 'not_started', waitingForCustomer: false, photoUrl: null,
+  paintDate: '2026-12-04', startHour: 10, endHour: 11, late: false, deliveryKind: 'market', handoffDate: '2026-12-06', pickupHour: 17,
+  marketName: 'Unused market', paymentState: 'paid',
+}
+const paintingDay = (date: string, maxPaintings: number, booked: number) => ({ date, open: true, maxPaintings, booked, openHour: 10, closeHour: 10 + maxPaintings })
+
+test('when the move works but the slot is not removed, a retry never moves the session twice', async ({ page }) => {
+  await httpFixture(page)
+  const moves: string[] = []
+  await page.route('**/api/agenda/left-to-paint', route => route.fulfill({ json: { today: '2026-11-06', rows: [partRow], postCutoff: { lastPaintDate: '2026-12-05', collectionDate: '2026-12-05', lastArrival: '2026-12-06' } } }))
+  await page.route('**/api/painting-days?*', route => route.fulfill({ json: [paintingDay('2026-11-06', 0, 0), paintingDay('2026-12-04', 1, 1), paintingDay('2026-12-05', 2, 0), paintingDay('2026-12-06', 2, 0)] }))
+  await page.route('**/api/agenda/capacity', route => {
+    const body = route.request().postDataJSON() as { date: string }
+    return route.fulfill({ json: { ok: true, slot: { date: body.date, startHour: 10, endHour: 11 }, remainingHours: 1, message: 'Available' } })
+  })
+  await page.route('**/api/agenda/blocks/i-part', route => { moves.push(route.request().method()); return route.fulfill({ status: 204 }) })
+  await page.route('**/api/painting-days/2026-12-04', route => route.fulfill({ status: 500, json: { message: 'Saving failed.' } }))
+  await signedIn(page, '/staff/free-slots')
+
+  await main(page).getByRole('button', { name: 'One slot less on Fri 4 Dec', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: 'One slot less on Fri 4 Dec?' })
+  await expect(confirm).toContainText('AWGPART 10:00–11:00 → Sat 5 Dec 10:00–11:00')
+  await confirm.getByRole('button', { name: 'Move and remove slot', exact: true }).click()
+  // The dialog closes and the day says what happened, so nothing can replay the move.
+  await expect(confirm).toHaveCount(0)
+  await expect(dayRow(page, 'Fri 4 Dec').getByRole('alert')).toHaveText(/^The session moved, but the slot was not removed: .+ Tap − again\.$/)
+  expect(moves).toEqual(['PATCH'])
+})
+
+test('the Agenda keeps its Left to paint number when the painting days cannot be read', async ({ page }) => {
+  await httpFixture(page)
+  await page.route('**/api/painting-days?*', route => route.fulfill({ status: 500, json: { message: 'Down.' } }))
+  await signedIn(page, '/staff/agenda')
+  await expect(main(page).getByRole('link', { name: 'Left to paint · 0', exact: true })).toBeVisible()
+  await expect(main(page).getByRole('link', { name: 'Free slots', exact: true })).toBeVisible()
+})
+
+test('while − is working out a move, no other day, slot or ornament can be tapped', async ({ page }) => {
+  await httpFixture(page)
+  await page.route('**/api/agenda/left-to-paint', route => route.fulfill({ json: { today: '2026-11-06', rows: [partRow], postCutoff: { lastPaintDate: '2026-12-05', collectionDate: '2026-12-05', lastArrival: '2026-12-06' } } }))
+  await page.route('**/api/painting-days?*', route => route.fulfill({ json: [paintingDay('2026-11-06', 0, 0), paintingDay('2026-12-04', 1, 1), paintingDay('2026-12-05', 2, 0), paintingDay('2026-12-06', 2, 0)] }))
+  let answer: () => void = () => {}
+  const held = new Promise<void>(resolve => { answer = resolve })
+  await page.route('**/api/agenda/capacity', async route => {
+    await held
+    const body = route.request().postDataJSON() as { date: string }
+    return route.fulfill({ json: { ok: true, slot: { date: body.date, startHour: 10, endHour: 11 }, remainingHours: 1, message: 'Available' } })
+  })
+  await signedIn(page, '/staff/free-slots')
+
+  await main(page).getByRole('button', { name: 'One slot less on Fri 4 Dec', exact: true }).click()
+  await expect(main(page).getByRole('button', { name: 'One slot more on Sat 5 Dec', exact: true })).toBeDisabled()
+  await expect(main(page).getByRole('button', { name: 'One slot less on Sun 6 Dec', exact: true })).toBeDisabled()
+  await expect(freeIn(page, 'Sat 5 Dec').first()).toBeDisabled()
+  await expect(main(page).getByRole('button', { name: /^AWGPART,/ })).toBeDisabled()
+  answer()
+  await expect(page.getByRole('dialog', { name: 'One slot less on Fri 4 Dec?' })).toBeVisible()
+})
+
+test('on a narrow phone the Agenda gear stays beside the title and the counters get their own line', async ({ page }, info) => {
+  test.skip(info.project.name !== 'mobile', 'One phone width is enough.')
+  await page.setViewportSize({ width: 320, height: 700 })
+  await staff(page, '/staff/agenda')
+  const title = main(page).getByRole('heading', { level: 1, name: 'Agenda' })
+  const gear = title.locator('..').getByRole('button')
+  const counters = title.locator('..').getByRole('link')
+  await expect(counters.nth(1)).toHaveText(/^Free slots · \d+$/)
+  const [t, g, first] = await Promise.all([title.boundingBox(), gear.boundingBox(), counters.first().boundingBox()])
+  // Same line as the title, at the right edge, never squeezed below a touch target.
+  expect(g!.y).toBeLessThan(t!.y + t!.height)
+  expect(g!.x).toBeGreaterThan(t!.x + t!.width - 1)
+  expect(g!.width).toBeGreaterThanOrEqual(44)
+  expect(first.y).toBeGreaterThanOrEqual(g!.y + g!.height)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
+test('the More menu says which version this device runs', async ({ page }) => {
+  await staff(page, '/staff/agenda')
+  await page.getByRole('button', { name: /^More/ }).filter({ visible: true }).first().click()
+  await expect(page.getByRole('dialog', { name: 'More staff tools' }).locator('[data-app-version]')).toHaveText(/^Version ([0-9a-f]{7,}(-dirty)?|dev)( · \w{3} \d{1,2} \w{3})?$/)
+})
+
+test('choosing the same day again after a failed check asks the server again', async ({ page }) => {
+  await httpFixture(page)
+  await page.route('**/api/agenda/left-to-paint', route => route.fulfill({ json: { today: '2026-11-06', rows: [partRow], postCutoff: { lastPaintDate: '2026-12-05', collectionDate: '2026-12-05', lastArrival: '2026-12-06' } } }))
+  await page.route('**/api/painting-days?*', route => route.fulfill({ json: [paintingDay('2026-11-06', 0, 0), paintingDay('2026-12-04', 1, 1), paintingDay('2026-12-05', 2, 0), paintingDay('2026-12-06', 2, 0)] }))
+  let checks = 0
+  await page.route('**/api/agenda/capacity', route => {
+    checks += 1
+    if (checks === 1) return route.fulfill({ status: 500, json: { message: 'Checking failed.' } })
+    return route.fulfill({ json: { ok: true, slot: { date: '2026-12-05', startHour: 10, endHour: 11 }, remainingHours: 1, message: 'Available' } })
+  })
+  await signedIn(page, '/staff/free-slots')
+
+  await main(page).getByRole('button', { name: /^AWGPART,/ }).click()
+  const card = page.getByRole('dialog', { name: /^AWGPART/ })
+  const day = card.getByLabel('Move to')
+  await day.selectOption('2026-12-05')
+  await expect(card.getByRole('alert')).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Move session', exact: true })).toBeDisabled()
+  await day.selectOption('')
+  await day.selectOption('2026-12-05')
+  await expect(card.getByRole('status')).toHaveText('Moves to Sat 5 Dec, 10:00–11:00. No e-mail is sent; Track shows the new day.')
+  await expect(card.getByRole('alert')).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Move session', exact: true })).toBeEnabled()
+  expect(checks).toBe(2)
 })

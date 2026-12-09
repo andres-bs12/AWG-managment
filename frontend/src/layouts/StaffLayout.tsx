@@ -11,6 +11,7 @@ import { useStaffRefresh } from '../lib/useStaffRefresh'
 import { useStaffClock } from '../lib/staffClock'
 import { DEMO_NOW_HOUR } from 'demo-source'
 import { STAFF_MARKET_KEY, StaffMarketContext, type StaffStall } from '../lib/staffMarket'
+import { formatStaffShortDate } from '../lib/postShipping'
 import styles from './StaffLayout.module.css'
 
 export function StaffGuard() {
@@ -192,6 +193,7 @@ export function StaffLayout() {
       <div id="staff-more" hidden={!menuOpen}>
         {menuOpen && <StaffDialog title="More staff tools" onClose={() => setMenuOpen(false)}>
           <nav className={styles.more} aria-label="More staff tools">{more}</nav>
+          <p className={styles.version} data-app-version="">{`Version ${__APP_VERSION__}${__APP_DATE__ ? ` · ${formatStaffShortDate(__APP_DATE__)}` : ''}`}</p>
         </StaffDialog>}
       </div>
     </div>}

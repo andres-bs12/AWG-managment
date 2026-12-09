@@ -44,6 +44,9 @@ test('today only counts what still fits before the painting hours end', () => {
   assert.equal(view(11, [row('AWGA', TODAY, 12)]), 1)
   assert.equal(view(12.5, []), 0)
   assert.equal(view(20, []), 0)
+  // Only what is left of a session being painted counts: 12:00–13:00 at 12:30 leaves 13:00–14:00 free.
+  const painting = row('AWGP', TODAY, 12, { productionStatus: 'in_progress' })
+  assert.equal(freeSlotsView({ today: TODAY, nowHour: 12.5, agendaDates: dates(TODAY), days: [day(TODAY, 1, { maxPaintings: 4, closeHour: 14 })], rows: [painting] }).days[0].free, 1)
 })
 
 test('a closed day has no slot, and a web checkout not paid yet holds one without an ornament', () => {
@@ -59,14 +62,17 @@ test('only Agenda days from today to the last arrival are listed; the rest of th
   const view = freeSlotsView({
     today: TODAY, nowHour: 9, agendaDates: dates(TODAY, '2026-12-23', '2026-12-24'),
     days: [day('2026-12-08', 0), day(TODAY, 0), day('2026-12-10', 0), day('2026-12-23', 0), day('2026-12-24', 0)],
-    rows: [row('AWGL', '2026-12-08', 10, { late: true }), row('AWGN', null, null, { waitingForCustomer: true }), row('AWGW', TODAY, 10, { waitingForCustomer: true })],
+    rows: [row('AWGL', '2026-12-08', 10, { late: true }), row('AWGN', null, null, { waitingForCustomer: true }), row('AWGW', TODAY, 10, { waitingForCustomer: true }),
+      row('AWGX', '2026-12-10', 10), row('AWGJ', '2026-12-24', 10, { waitingForCustomer: true })],
     postCutoff: cutoff,
   })
   // 10 Dec has no market day, 24 Dec is after the last arrival.
   assert.deepEqual(view.days.map(d => d.date), [TODAY, '2026-12-23'])
   assert.deepEqual(view.unplaced.map(r => r.orderCode), ['AWGN', 'AWGL'])
+  // A session on a later day that is not listed is neither late nor without a time: it is shown apart.
+  assert.deepEqual(view.outside.map(r => r.orderCode), ['AWGX', 'AWGJ'])
   // Waiting counts every listed tile that waits for the customer, wherever it is.
-  assert.equal(view.waiting, 2)
+  assert.equal(view.waiting, 3)
   assert.equal(freeSlotsLastDay(TODAY, cutoff), '2026-12-23')
   assert.equal(freeSlotsLastDay(TODAY, null), '2026-12-23')
   assert.equal(freeSlotsLastDay('2026-12-28', cutoff), '2027-01-11')
@@ -107,6 +113,11 @@ test('one slot more: an hour later, else an hour earlier; a closed day opens wit
   assert.deepEqual(moreSlotsHours({ ...base, openHour: 21, closeHour: 23.5 }), { open: true, openHour: 20, closeHour: 23.5 })
   assert.equal(moreSlotsHours({ ...base, openHour: 0, closeHour: 23.5 }), null)
   assert.deepEqual(moreSlotsHours({ ...base, closed: true, capacity: 0, openHour: 10, closeHour: 13 }), { open: true, openHour: 10, closeHour: 11 })
+  // Today the new hour comes after now, or it would add nothing.
+  assert.deepEqual(moreSlotsHours({ ...base, today: true, closed: true, capacity: 0, openHour: 10, closeHour: 17 }, 15.1), { open: true, openHour: 15.25, closeHour: 16.25 })
+  assert.deepEqual(moreSlotsHours({ ...base, today: true, openHour: 10, closeHour: 13 }, 15), { open: true, openHour: 10, closeHour: 16 })
+  assert.deepEqual(moreSlotsHours({ ...base, today: true, openHour: 10, closeHour: 17 }, 15), { open: true, openHour: 10, closeHour: 18 })
+  assert.equal(moreSlotsHours({ ...base, today: true, openHour: 10, closeHour: 23.5 }, 15), null)
 })
 
 test('one slot less: an hour off the end, off the start when a session needs the last hour, and a full day moves its last session first', () => {
@@ -123,6 +134,10 @@ test('one slot less: an hour off the end, off the start when a session needs the
   // Only a session being painted, or a web checkout, would have to move: nothing changes.
   assert.equal(fewerSlotsPlan(at([row('AWGC', '2026-12-10', 10, { productionStatus: 'in_progress' })], { capacity: 1, closeHour: 11 }), '2026-12-10').blocked, true)
   assert.equal(fewerSlotsPlan(at([], { capacity: 1, closeHour: 11, held: 1, free: 0 }), TODAY).blocked, true)
+  // Today the hour always comes off the end (its start is past), and nothing is offered when it would change nothing.
+  const todayAt = (sessions, extra = {}) => at(sessions, { date: TODAY, today: true, openHour: 10, closeHour: 17, capacity: 7, ...extra })
+  assert.deepEqual(fewerSlotsPlan(todayAt([row('AWGA', TODAY, 16)], { free: 1 }), TODAY), { close: false, openHour: 10, closeHour: 16, moves: [], blocked: false })
+  assert.equal(fewerSlotsPlan(todayAt([], { free: 0 }), TODAY), null)
   // The last slot: painting is switched off.
   assert.equal(fewerSlotsPlan(at([], { capacity: 1, closeHour: 11, free: 1 }), TODAY).close, true)
   assert.equal(fewerSlotsPlan(at([], { capacity: 0, closed: true, free: 0 }), TODAY), null)

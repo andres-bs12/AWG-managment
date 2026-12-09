@@ -1,11 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
-import type { LeftToPaint, LeftToPaintRow, PaintingDay, PaymentState } from '../../domain/types'
+import type { LeftToPaintRow, PaymentState } from '../../domain/types'
 import {
-  canMoveToAnotherDay, fewerSlotsPlan, keepsHandoff, freeSlotsLastDay, freeSlotsView, moreSlotsHours, moveTargets,
+  canMoveToAnotherDay, fewerSlotsPlan, keepsHandoff, moreSlotsHours, moveTargets,
   type FewerSlotsPlan, type FreeSlotsDay, type FreeSlotsView,
 } from '../../lib/freeSlots'
+import { buildFreeSlots, hourOnListDay, readFreeSlotsData, type FreeSlotsData } from './freeSlotsData'
 import { ornamentText, scheduleText } from '../../lib/leftToPaint'
 import { formatStaffShortDate } from '../../lib/postShipping'
 import { useStaffClock } from '../../lib/staffClock'
@@ -19,28 +20,6 @@ import { StaffBackLink } from '../../components/staff/StaffBackLink'
 import { StaffDialog } from '../../components/staff/StaffDialog'
 import { StaffText } from '../../components/staff/StaffText'
 import styles from './FreeSlotsPage.module.css'
-
-/** What the Free slots screen and the Agenda button read: everything still to paint and each day's capacity. */
-export type FreeSlotsData = { list: LeftToPaint; days: PaintingDay[] }
-
-export async function readFreeSlotsData(): Promise<FreeSlotsData> {
-  const list = await api.agenda.leftToPaint()
-  const days = await api.paintingDays.list(list.today, freeSlotsLastDay(list.today, list.postCutoff))
-  return { list, days }
-}
-
-/** The clock hour on the list's day: before it 0, after it the day is over. */
-export function hourOnListDay(clock: { date: string; hour: number }, listToday: string): number {
-  if (clock.date === listToday) return clock.hour
-  return clock.date > listToday ? 24 : 0
-}
-
-export function buildFreeSlots(data: FreeSlotsData, agendaDates: ReadonlySet<string>, clock: { date: string; hour: number }): FreeSlotsView {
-  return freeSlotsView({
-    today: data.list.today, nowHour: hourOnListDay(clock, data.list.today), days: data.days, agendaDates,
-    rows: data.list.rows, postCutoff: data.list.postCutoff,
-  })
-}
 
 /** Matches --size-staff-hover-card. */
 const HOVER_CARD_WIDTH = 280
@@ -68,8 +47,9 @@ function dayTitle(day: FreeSlotsDay): string {
 
 function daySubtitle(day: FreeSlotsDay): string {
   if (day.closed) return day.today ? 'Today · no painting' : 'No painting'
-  const slots = `${day.capacity} ${day.capacity === 1 ? 'slot' : 'slots'}`
-  return day.today ? `Today · ${slots}` : slots
+  // Today's hours partly lie in the past: what is left shows in its tiles, not as a number of slots.
+  if (day.today) return 'Today'
+  return `${day.capacity} ${day.capacity === 1 ? 'slot' : 'slots'}`
 }
 
 function Photo({ row, large = false }: { row: LeftToPaintRow; large?: boolean }) {
@@ -119,7 +99,8 @@ export function FreeSlotsPage() {
   const [notice, setNotice] = useState<{ date?: string; text: string } | null>(null)
   const [fewerError, setFewerError] = useState('')
   const [busyDate, setBusyDate] = useState<string | null>(null)
-  const [card, setCard] = useState<LeftToPaintRow | null>(null)
+  // The card follows the ornament by id, so a refresh shows its live state (moved, started, handed over).
+  const [cardId, setCardId] = useState<string | null>(null)
   const [hover, setHover] = useState<HoverCard | null>(null)
   const [fewer, setFewer] = useState<FewerConfirm | null>(null)
   const pageRef = useRef<HTMLElement>(null)
@@ -142,16 +123,29 @@ export function FreeSlotsPage() {
 
   const view = data ? buildFreeSlots(data, agendaDates, clock) : null
   const today = data?.list.today ?? clock.date
+  const nowHour = hourOnListDay(clock, today)
+  const cardRow = cardId ? data?.list.rows.find(row => row.itemId === cardId) ?? null : null
+  // Painted, handed over or cancelled elsewhere: the card closes for good, it never reopens on a later refresh.
+  if (cardId && data && !cardRow) setCardId(null)
+  // One change at a time across the whole list: − may move a session to another day.
+  const locked = busyDate !== null
   const reload = () => setRetry(value => value + 1)
   /**
    * After a change, the day stays busy until the fresh days are on screen: a second tap must never act on the
    * numbers from before the first one.
    */
   async function refresh() {
-    try { await load() } catch { reload() }
+    try {
+      await load()
+    } catch {
+      // The days on screen are from before the change: never leave them to act on. Read again from scratch.
+      setData(null)
+      reload()
+    }
   }
 
   async function startSale(day: FreeSlotsDay) {
+    if (locked) return
     setNotice(null)
     setBusyDate(day.date)
     try {
@@ -167,8 +161,8 @@ export function FreeSlotsPage() {
   }
 
   async function addSlot(day: FreeSlotsDay) {
-    const hours = moreSlotsHours(day)
-    if (!hours) return
+    const hours = moreSlotsHours(day, nowHour)
+    if (!hours || locked) return
     setNotice(null)
     setBusyDate(day.date)
     try {
@@ -219,7 +213,7 @@ export function FreeSlotsPage() {
 
   async function removeSlot(day: FreeSlotsDay) {
     const plan = fewerSlotsPlan(day, today)
-    if (!plan) return
+    if (!plan || locked) return
     setNotice(null)
     if (plan.blocked) {
       setNotice({ date: day.date, text: day.held > 0
@@ -247,19 +241,47 @@ export function FreeSlotsPage() {
   }
 
   async function confirmFewer() {
-    if (!fewer) return
-    setBusyDate(fewer.day.date)
+    if (!fewer || locked) return
+    const { day, plan } = fewer
+    // The days may have refreshed while the dialog was open: act only on the plan it still shows.
+    const current = view?.days.find(row => row.date === day.date)
+    const now = current ? fewerSlotsPlan(current, today) : null
+    const live = new Map((data?.list.rows ?? []).map(row => [row.itemId, row]))
+    // Each session still where and as long as it was (a name added makes it longer), and each target still has room.
+    const sessionsSame = fewer.moves.every(({ row }) => {
+      const now = live.get(row.itemId)
+      return now && now.paintDate === row.paintDate && now.startHour === row.startHour && now.endHour === row.endHour
+        && now.handoffDate === row.handoffDate && now.pickupHour === row.pickupHour
+    })
+    const going = new Map<string, number>()
+    for (const move of fewer.moves) going.set(move.date, (going.get(move.date) ?? 0) + 1)
+    const roomLeft = [...going].every(([date, count]) => (view?.days.find(row => row.date === date)?.free ?? 0) >= count)
+    const same = now && !now.blocked && now.close === plan.close && now.openHour === plan.openHour && now.closeHour === plan.closeHour
+      && now.moves.map(row => row.itemId).join() === plan.moves.map(row => row.itemId).join() && sessionsSame && roomLeft
+    if (!same) {
+      setFewer(null)
+      setNotice({ date: day.date, text: 'The day changed while this was open. Tap − again.' })
+      return
+    }
+    setBusyDate(day.date)
     setFewerError('')
     let moved = 0
     try {
       for (const move of fewer.moves) { await api.agenda.moveBlock(move.row.itemId, move.date, move.startHour, move.endHour); moved += 1 }
-      await saveFewer(fewer.day, fewer.plan)
+      await saveFewer(day, plan)
       await refresh()
       setFewer(null)
     } catch (err) {
-      // The dialog stays open with the reason; what already moved stays moved and the days show it.
-      setFewerError(err instanceof Error && err.message ? err.message : 'Could not remove a slot.')
-      if (moved) await refresh()
+      const reason = err instanceof Error && err.message ? err.message : 'Could not remove a slot.'
+      if (moved) {
+        // Part of it is done: a retry must not move the same session again, so the dialog closes and the day says so.
+        setFewer(null)
+        await refresh()
+        setNotice({ date: day.date, text: `${moved === 1 ? 'The session moved' : `${moved} sessions moved`}, but the slot was not removed: ${reason} Tap − again.` })
+      } else {
+        // Nothing changed: the dialog stays with the reason, and trying again is safe.
+        setFewerError(reason)
+      }
     } finally {
       setBusyDate(null)
     }
@@ -277,7 +299,8 @@ export function FreeSlotsPage() {
     return <button key={row.itemId} type="button" className={styles.tile}
       data-waiting={row.waitingForCustomer ? 'true' : undefined} data-late={row.late ? 'true' : undefined}
       aria-label={`${row.orderCode}, ${[row.color ? colorLabel(row.color) : '', paymentText(row.paymentState), statusText(row)].filter(Boolean).join(', ')}`}
-      onClick={() => { setHover(null); setCard(row) }}
+      disabled={locked}
+      onClick={() => { setHover(null); setCardId(row.itemId) }}
       onMouseEnter={event => showHover(row, event.currentTarget)} onMouseLeave={() => setHover(null)}>
       <Photo key={row.photoUrl ?? 'none'} row={row} />
       <span className={styles.tileText}>
@@ -316,13 +339,18 @@ export function FreeSlotsPage() {
         <div className={styles.tiles}>{view.unplaced.map(tile)}</div>
       </section>}
 
+      {view.outside.length > 0 && <section className={styles.unplaced} aria-labelledby="free-outside">
+        <h2 id="free-outside">{`Other days · ${view.outside.length}`}</h2>
+        <div className={styles.tiles}>{view.outside.map(tile)}</div>
+      </section>}
+
       {view.days.length === 0
         ? <p className={styles.hint}>No painting days left.</p>
         : <ul className={styles.days}>
           {view.days.map(day => {
             const busy = busyDate === day.date
             const fewerPlan = fewerSlotsPlan(day, today)
-            const more = moreSlotsHours(day)
+            const more = moreSlotsHours(day, nowHour)
             const empty = !day.sessions.length && !day.held && !day.free
             return <Fragment key={day.date}>
               <li className={styles.day} data-today={day.today ? 'true' : undefined} aria-busy={busy}>
@@ -335,15 +363,15 @@ export function FreeSlotsPage() {
                   {Array.from({ length: day.held }, (_, index) =>
                     <span key={`held-${index}`} className={styles.held}>Web checkout</span>)}
                   {Array.from({ length: day.free }, (_, index) =>
-                    <button key={`free-${index}`} type="button" className={styles.free} disabled={busy}
+                    <button key={`free-${index}`} type="button" className={styles.free} disabled={locked}
                       aria-label={`Free slot on ${dayTitle(day)}: start a sale`} onClick={() => void startSale(day)}>Free</button>)}
                   {empty && <span className={styles.none}>{day.closed ? 'No painting' : day.today ? 'No time left today' : 'No slots'}</span>}
                 </div>
                 {notice?.date === day.date && <p role="alert" className={`${styles.notice} ${styles.dayNotice}`}><StaffText>{notice.text}</StaffText></p>}
                 <div className={styles.controls}>
-                  <Button tone="staff" variant="secondary" className={styles.step} disabled={busy || !fewerPlan}
+                  <Button tone="staff" variant="secondary" className={styles.step} disabled={locked || !fewerPlan}
                     aria-label={`One slot less on ${dayTitle(day)}`} onClick={() => void removeSlot(day)}>−</Button>
-                  <Button tone="staff" variant="secondary" className={styles.step} disabled={busy || !more}
+                  <Button tone="staff" variant="secondary" className={styles.step} disabled={locked || !more}
                     aria-label={`One slot more on ${dayTitle(day)}`} onClick={() => void addSlot(day)}>+</Button>
                 </div>
               </li>
@@ -360,8 +388,8 @@ export function FreeSlotsPage() {
       <RowFacts row={hover.row} />
     </div>}
 
-    {card && view && <OrnamentCard row={card} view={view} today={today}
-      onClose={() => setCard(null)} onMoved={async () => { await refresh(); setCard(null) }} />}
+    {cardRow && view && <OrnamentCard key={cardRow.itemId} row={cardRow} view={view} today={today}
+      onClose={() => setCardId(null)} onMoved={async () => { await refresh(); setCardId(null) }} />}
 
     {fewer && <StaffDialog title={`One slot less on ${dayTitle(fewer.day)}?`} busy={busyDate === fewer.day.date} onClose={() => setFewer(null)}>
       <div className={styles.dialogBody}>
@@ -389,39 +417,47 @@ function OrnamentCard({ row, view, today, onClose, onMoved }: { row: LeftToPaint
   const movable = canMoveToAnotherDay(row, today)
   const targets = movable ? moveTargets(row, view.days) : []
   const laterFree = Boolean(row.handoffDate) && view.days.some(day => day.free > 0 && !keepsHandoff(row, day.date))
-  const [date, setDate] = useState('')
-  const [slot, setSlot] = useState<{ date: string; startHour: number; endHour: number } | null>(null)
-  const [checking, setChecking] = useState(false)
+  // Each choice counts, so choosing the same day again asks the server again (after a failed check, say).
+  const [pick, setPick] = useState({ date: '', n: 0 })
+  // A refresh can fill the chosen day: then nothing is chosen, and the day never comes back by itself.
+  if (pick.date && !targets.some(day => day.date === pick.date)) setPick({ date: '', n: pick.n + 1 })
+  const chosen = targets.some(day => day.date === pick.date) ? pick.date : ''
+  const target = targets.find(day => day.date === chosen)
+  const { startHour, endHour, deliveryKind, handoffDate, pickupHour } = row
+  // What the answer depends on: the choice, this session and the chosen day as last read. Any change asks again.
+  const key = target ? JSON.stringify([chosen, pick.n, startHour, endHour, deliveryKind, handoffDate, pickupHour,
+    target.openHour, target.closeHour, target.held, target.sessions.map(s => [s.itemId, s.startHour, s.endHour])]) : ''
+  // The server's answer for one key: where the session would go, or why it cannot.
+  const [answer, setAnswer] = useState<{ key: string; slot: { date: string; startHour: number; endHour: number } | null; problem: string } | null>(null)
   const [saving, setSaving] = useState(false)
-  const [problem, setProblem] = useState('')
+  const [moveProblem, setMoveProblem] = useState<{ key: string; text: string } | null>(null)
+  const current = answer && answer.key === key ? answer : null
+  const checking = Boolean(key) && !current
+  const preview = current?.slot ?? null
+  const problem = (moveProblem?.key === key ? moveProblem.text : '') || current?.problem || ''
 
   useEffect(() => {
-    setSlot(null)
-    setProblem('')
-    if (!date) return
+    if (!key) return
     let active = true
-    setChecking(true)
-    const duration = (row.endHour ?? 0) - (row.startHour ?? 0)
-    const sameDayPickup = row.deliveryKind === 'market' && row.handoffDate === date && row.pickupHour != null
-    api.agenda.checkCapacity({ date, durationHours: duration, ...(sameDayPickup ? { beforeHour: row.pickupHour! } : {}) }).then(result => {
-      if (!active) return
-      if (result.ok && result.slot) setSlot(result.slot)
-      else setProblem(result.message || 'No free hour on that day.')
+    const sameDayPickup = deliveryKind === 'market' && handoffDate === chosen && pickupHour != null
+    api.agenda.checkCapacity({ date: chosen, durationHours: (endHour ?? 0) - (startHour ?? 0), ...(sameDayPickup ? { beforeHour: pickupHour! } : {}) }).then(result => {
+      if (active) setAnswer({ key, slot: result.ok && result.slot ? result.slot : null, problem: result.ok && result.slot ? '' : result.message || 'No free hour on that day.' })
     }).catch(err => {
-      if (active) setProblem(err instanceof Error && err.message ? err.message : 'Could not check the day.')
-    }).finally(() => { if (active) setChecking(false) })
+      if (active) setAnswer({ key, slot: null, problem: err instanceof Error && err.message ? err.message : 'Could not check the day.' })
+    })
     return () => { active = false }
-  }, [date, row])
+  }, [key, chosen, startHour, endHour, deliveryKind, handoffDate, pickupHour])
 
   async function move() {
+    const slot = preview
     if (!slot) return
     setSaving(true)
-    setProblem('')
+    setMoveProblem(null)
     try {
       await api.agenda.moveBlock(row.itemId, slot.date, slot.startHour, slot.endHour)
       await onMoved()
     } catch (err) {
-      setProblem(err instanceof Error && err.message ? err.message : 'Could not move the session.')
+      setMoveProblem({ key, text: err instanceof Error && err.message ? err.message : 'Could not move the session.' })
       setSaving(false)
     }
   }
@@ -436,7 +472,7 @@ function OrnamentCard({ row, view, today, onClose, onMoved }: { row: LeftToPaint
       {movable && <div className={styles.moveBox}>
         {targets.length
           ? <Field label="Move to" htmlFor="free-move-day">
-            <select id="free-move-day" value={date} disabled={saving} onChange={event => setDate(event.target.value)}>
+            <select id="free-move-day" value={chosen} disabled={saving} onChange={event => setPick({ date: event.target.value, n: pick.n + 1 })}>
               <option value="">Choose a day</option>
               {targets.map(day => <option key={day.date} value={day.date}>{`${formatStaffShortDate(day.date)} · ${day.free} free`}</option>)}
             </select>
@@ -446,12 +482,14 @@ function OrnamentCard({ row, view, today, onClose, onMoved }: { row: LeftToPaint
             : row.handoffDate < today
               ? `Its ${handoffWord(row)} (${formatStaffShortDate(row.handoffDate)}) has passed: change it in the order first.`
               : `No day before its ${handoffWord(row)} (${formatStaffShortDate(row.handoffDate)}) has a free slot.`}</p>}
-        {checking && <p className={styles.hint} role="status">Checking the day…</p>}
-        {slot && <p role="status">{`Moves to ${formatStaffShortDate(slot.date)}, ${formatHour(slot.startHour)}–${formatHour(slot.endHour)}. No e-mail is sent; Track shows the new day.`}</p>}
+        {/* One live region that stays mounted: VoiceOver often misses a status that appears with its text. */}
+        <p role="status" className={styles.status} data-checking={checking ? 'true' : undefined}>{checking
+          ? 'Checking the day…'
+          : preview ? `Moves to ${formatStaffShortDate(preview.date)}, ${formatHour(preview.startHour)}–${formatHour(preview.endHour)}. No e-mail is sent; Track shows the new day.` : ''}</p>
         {problem && <p role="alert" className={styles.notice}><StaffText>{problem}</StaffText></p>}
         {laterFree && row.handoffDate && row.handoffDate >= today && <p className={styles.hint}>{`For a later day, change the ${handoffWord(row)} in the order first.`}</p>}
         {targets.length > 0 && <div className={styles.actions}>
-          <Button tone="staff" size="lg" disabled={!slot || saving || checking} onClick={() => void move()}>{saving ? 'Saving…' : 'Move session'}</Button>
+          <Button tone="staff" size="lg" disabled={!preview || saving || checking} onClick={() => void move()}>{saving ? 'Saving…' : 'Move session'}</Button>
         </div>}
       </div>}
     </div>

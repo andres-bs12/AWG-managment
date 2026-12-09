@@ -26,7 +26,9 @@ fi
 
 echo "==> Building images (tag $TAG)"
 docker build --platform linux/arm64 -q -t "awg-backend:$TAG" "$ROOT/awg-tracking"
-docker build --platform linux/arm64 -q -t "awg-frontend:$TAG" "$ROOT/frontend"
+# The staff More menu shows this tag and the commit date, to tell which version a device is running.
+docker build --platform linux/arm64 -q --build-arg APP_VERSION="$TAG" --build-arg APP_DATE="$(git -C "$ROOT" log -1 --format=%cs)" \
+  -t "awg-frontend:$TAG" "$ROOT/frontend"
 
 echo "==> Uploading images"
 docker save "awg-backend:$TAG" "awg-frontend:$TAG" | gzip -1 | "${SSH[@]}" 'gunzip | docker load -q'

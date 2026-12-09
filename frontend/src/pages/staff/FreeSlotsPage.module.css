@@ -168,6 +168,9 @@
 .facts { display: grid; gap: var(--space-1); color: var(--staff-muted); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); overflow-wrap: anywhere; }
 .waitingText { color: var(--staff-warn); font-weight: 600; }
 .moveBox { display: grid; gap: var(--space-3); padding-top: var(--space-4); border-top: var(--border-thin) solid var(--staff-line); }
+/* Empty, it leaves the grid (no row, no gaps) but stays in the page, so a screen reader still hears what comes next. */
+.status:empty { position: absolute; }
+.status[data-checking='true'] { color: var(--staff-muted); font-size: var(--type-staff-meta-size); }
 .moveList { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-end; }
 

@@ -25,7 +25,7 @@ import { bookedPaintRange, hasPaintOverlap, paintElapsedUntil } from '../../lib/
 import { formatDateLabel, formatHour, formatMinutes, parseHour, hourToY, weekdayShort, yToHour } from '../../lib/time'
 import { isHandedOverAtSale } from '../../lib/staffDeliveries'
 import { dayWorkload, defaultPickupMarket } from '../../lib/leftToPaint'
-import { buildFreeSlots, readFreeSlotsData, type FreeSlotsData } from './FreeSlotsPage'
+import { buildFreeSlots, readPaintingDaysFor, type FreeSlotsData } from './freeSlotsData'
 import styles from './AgendaPage.module.css'
 
 const HOLD_MS = 350
@@ -295,10 +295,11 @@ export function AgendaPage() {
   useEffect(() => {
     let active = true
     // The button works without its number: a failed read never gets in the way of the Agenda.
-    readFreeSlotsData().then(next => {
+    // Two reads: the painting days failing (an older server) never takes the number off "Left to paint".
+    api.agenda.leftToPaint().then(list => {
       if (!active) return
-      setLeftToPaint(next.list.rows.length)
-      setFreeSlotsData(next)
+      setLeftToPaint(list.rows.length)
+      readPaintingDaysFor(list).then(next => { if (active) setFreeSlotsData(next) }).catch(() => { if (active) setFreeSlotsData(null) })
     }).catch(() => {
       if (active) { setLeftToPaint(null); setFreeSlotsData(null) }
     })
@@ -772,12 +773,14 @@ export function AgendaPage() {
       <div className={styles.head}>
         <h1>Agenda</h1>
         <div className={styles.headActions}>
-          <ButtonLink to="/staff/left-to-paint" tone="staff" variant="secondary" data-left-to-paint="true">
-            {leftToPaint === null ? 'Left to paint' : `Left to paint · ${leftToPaint}`}
-          </ButtonLink>
-          <ButtonLink to="/staff/free-slots" tone="staff" variant="secondary" data-free-slots="true">
-            {freeSlots === null ? 'Free slots' : `Free slots · ${freeSlots}`}
-          </ButtonLink>
+          <div className={styles.headLinks}>
+            <ButtonLink to="/staff/left-to-paint" tone="staff" variant="secondary" data-left-to-paint="true">
+              {leftToPaint === null ? 'Left to paint' : `Left to paint · ${leftToPaint}`}
+            </ButtonLink>
+            <ButtonLink to="/staff/free-slots" tone="staff" variant="secondary" data-free-slots="true">
+              {freeSlots === null ? 'Free slots' : `Free slots · ${freeSlots}`}
+            </ButtonLink>
+          </div>
           <Button tone="staff" variant="secondary" className={styles.settings} aria-label={`Painting hours for ${formatDateLabel(day.marketDay.date)}`} onClick={() => setPaintingEditor(true)}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 3-1 3-3 1-2 5 2 5 3 1 1 3h6l1-3 3-1 2-5-2-5-3-1-1-3Z"/><circle cx="12" cy="12" r="3"/></svg>
           </Button>

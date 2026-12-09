@@ -27,6 +27,8 @@ export type FreeSlotsView = {
   days: FreeSlotsDay[]
   /** Late from an earlier day, or without a painting time: on none of the days. */
   unplaced: LeftToPaintRow[]
+  /** Planned on a later day that is not listed (after the last day, or not on the Agenda). */
+  outside: LeftToPaintRow[]
   /** The free slots listed, summed. */
   free: number
   /** Ornaments listed that still wait for the customer's photos or name. */
@@ -53,6 +55,11 @@ export function freeSlotsLastDay(today: string, postCutoff?: PostCutoff | null):
   return postCutoff?.lastArrival && postCutoff.lastArrival >= today ? postCutoff.lastArrival : addUtcDays(today, 14)
 }
 
+/** The next quarter hour from `hour` (the server takes painting hours in 15-minute steps). */
+function quarterUp(hour: number): number {
+  return Math.ceil(hour * 4 - EPS) / 4
+}
+
 function bySession(a: LeftToPaintRow, b: LeftToPaintRow): number {
   return (a.startHour ?? 0) - (b.startHour ?? 0) || a.orderCode.localeCompare(b.orderCode)
 }
@@ -75,8 +82,15 @@ export function freeSlotsView(input: FreeSlotsInput): FreeSlotsView {
     const taken = Math.max(paintingDay.booked, sessions.length)
     let free = Math.max(0, capacity - taken)
     if (isToday) {
-      const hoursLeft = Math.floor(paintingDay.closeHour - Math.max(paintingDay.openHour, nowHour) + EPS)
-      free = Math.max(0, Math.min(free, hoursLeft - taken))
+      // What still has to be painted today, in hours: the rest of a session being painted, all of one not started
+      // (even if its time is over), about an hour for a web hold. A free slot is a whole hour left after that.
+      const work = sessions.reduce((sum, row) => {
+        const start = row.startHour ?? 0
+        const end = row.endHour ?? start + 1
+        return sum + (row.productionStatus === 'in_progress' && start < nowHour ? Math.max(0, end - nowHour) : end - start)
+      }, 0) + held
+      const fits = Math.floor(paintingDay.closeHour - Math.max(paintingDay.openHour, nowHour) - work + EPS)
+      free = Math.max(0, Math.min(free, fits))
     }
     days.push({
       date: paintingDay.date, today: isToday, closed: !paintingDay.open, capacity,
@@ -84,9 +98,10 @@ export function freeSlotsView(input: FreeSlotsInput): FreeSlotsView {
     })
   }
   const shown = new Set(days.map(day => day.date))
-  const unplaced = rows.filter(row => !row.paintDate || !shown.has(row.paintDate))
-    .sort((a, b) => (a.paintDate ?? '').localeCompare(b.paintDate ?? '') || bySession(a, b))
-  const listed = [...unplaced, ...days.flatMap(day => day.sessions)]
+  const byDate = (a: LeftToPaintRow, b: LeftToPaintRow) => (a.paintDate ?? '').localeCompare(b.paintDate ?? '') || bySession(a, b)
+  const unplaced = rows.filter(row => !row.paintDate || (row.paintDate < today && !shown.has(row.paintDate))).sort(byDate)
+  const outside = rows.filter(row => row.paintDate && row.paintDate >= today && !shown.has(row.paintDate)).sort(byDate)
+  const listed = [...unplaced, ...outside, ...days.flatMap(day => day.sessions)]
   const cutoff = postCutoff?.lastPaintDate ?? null
   // The divider follows the last listed day that still makes the Post, even when the cutoff day itself is not
   // listed. Only between two listed days does it say something: before the first or after the last it splits nothing.
@@ -95,6 +110,7 @@ export function freeSlotsView(input: FreeSlotsInput): FreeSlotsView {
   return {
     days,
     unplaced,
+    outside,
     free: days.reduce((sum, day) => sum + day.free, 0),
     waiting: listed.filter(row => row.waitingForCustomer).length,
     lastPostDay: dividerShown ? before[before.length - 1].date : null,
@@ -125,15 +141,20 @@ export function moveTargets(row: LeftToPaintRow, days: readonly FreeSlotsDay[]):
   return days.filter(day => day.free > 0 && day.date !== row.paintDate && keepsHandoff(row, day.date))
 }
 
-/** Painting hours with one more slot: one hour later, else one hour earlier. Null when the day is full to the clock. */
-export function moreSlotsHours(day: FreeSlotsDay): { open: true; openHour: number; closeHour: number } | null {
+/**
+ * Painting hours with one more slot: one hour later, else one hour earlier. Today the new hour always comes after
+ * now, or it would add nothing. Null when the day is full to the clock.
+ */
+export function moreSlotsHours(day: FreeSlotsDay, nowHour = 0): { open: true; openHour: number; closeHour: number } | null {
+  const notBefore = day.today ? quarterUp(nowHour) : 0
   if (day.closed) {
-    // Back from closed with a single slot, wherever its hours were.
-    const openHour = Math.min(day.openHour, LAST_HOUR - 1)
-    return { open: true, openHour, closeHour: openHour + 1 }
+    // Back from closed with a single slot.
+    const openHour = Math.max(Math.min(day.openHour, LAST_HOUR - 1), notBefore)
+    return openHour + 1 <= LAST_HOUR + EPS ? { open: true, openHour, closeHour: openHour + 1 } : null
   }
-  if (day.closeHour + 1 <= LAST_HOUR + EPS) return { open: true, openHour: day.openHour, closeHour: day.closeHour + 1 }
-  if (day.openHour - 1 >= -EPS) return { open: true, openHour: day.openHour - 1, closeHour: day.closeHour }
+  const end = Math.max(day.closeHour, notBefore)
+  if (end + 1 <= LAST_HOUR + EPS) return { open: true, openHour: day.openHour, closeHour: end + 1 }
+  if (!day.today && day.openHour - 1 >= -EPS) return { open: true, openHour: day.openHour - 1, closeHour: day.closeHour }
   return null
 }
 
@@ -150,14 +171,16 @@ export type FewerSlotsPlan = {
 
 /**
  * One slot less on a day: one hour off its painting hours, at the end when no session needs that hour, else at
- * the start. A session that no longer fits (the day already full) goes to a later day first.
- * Null when the day has no slot to take away.
+ * the start. Today always at the end (the start is already past). A session that no longer fits (the day already
+ * full) goes to a later day first. Null when the day has no slot to take away, or when it would change nothing
+ * (today with no free time left and nothing to move).
  */
 export function fewerSlotsPlan(day: FreeSlotsDay, today: string): FewerSlotsPlan | null {
   if (day.capacity <= 0) return null
   const next = day.capacity - 1
   const taken = day.sessions.length + day.held
   const overflow = Math.max(0, taken - next)
+  if (day.today && day.free === 0 && overflow === 0) return null
   // The latest sessions move; a session being painted cannot.
   const movable = [...day.sessions].reverse().filter(row => canMoveToAnotherDay(row, today))
   const moves = movable.slice(0, overflow)
@@ -167,7 +190,7 @@ export function fewerSlotsPlan(day: FreeSlotsDay, today: string): FewerSlotsPlan
   const endFree = staying.every(row => (row.endHour ?? 0) <= day.closeHour - 1 + EPS)
   const startFree = staying.every(row => (row.startHour ?? 0) >= day.openHour + 1 - EPS)
   // Hours are where Gaby would ideally paint: a session left outside them still shows on the Agenda.
-  const shiftStart = !endFree && startFree
+  const shiftStart = !day.today && !endFree && startFree
   return {
     close: false,
     openHour: shiftStart ? day.openHour + 1 : day.openHour,
