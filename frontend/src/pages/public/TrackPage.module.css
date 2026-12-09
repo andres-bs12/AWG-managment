@@ -113,12 +113,14 @@
 }
 .contactBtn span { min-width: 0; overflow-wrap: anywhere; }
 .contactBtn:active { transform: translateY(var(--border-thin)); }
-.contactBtn:focus-visible { outline: none; box-shadow: var(--focus); }
+/* A transparent outline: forced colours (Windows high contrast) drop the shadow and paint the outline instead. */
+.contactBtn:focus-visible { outline: var(--border-control) solid transparent; box-shadow: var(--focus); }
 .contactIcon { flex: none; width: var(--size-icon); height: var(--size-icon); }
-.instagram { background: var(--brand-instagram); color: var(--color-on-primary); }
+/* border-box: the gradient runs under the transparent 1px border too; from the padding box it wrapped the opposite colour into that border. */
+.instagram { background: var(--brand-instagram) border-box; color: var(--color-on-primary); }
 .mail { background: var(--color-surface-raised); border-color: var(--color-control-border); color: var(--color-text); }
 @media (hover: hover) {
-  .instagram:hover { background: var(--brand-instagram-hover); }
+  .instagram:hover { background: var(--brand-instagram-hover) border-box; }
   .mail:hover { background: var(--color-selection-hover); }
 }
 @media (prefers-reduced-motion: reduce) { .contactBtn { transition: none; } .contactBtn:active { transform: none; } }
