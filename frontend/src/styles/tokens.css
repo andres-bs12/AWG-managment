@@ -312,6 +312,15 @@
   --size-staff-qr-render: 720px;
   --size-staff-qr-large: 560px;
   --size-staff-quantity: 80px;
+  /* Free slots: one tile per session, the date column, the two numbers and the mouse-only card. */
+  --size-staff-slot-tile: 168px;
+  --size-staff-slot-day: 120px;
+  --size-staff-slot-cards: 560px;
+  --size-staff-hover-card: 280px;
+  --size-staff-paid-mark: 20px;
+  --type-staff-figure-size: 1.75rem;
+  --type-staff-figure-line: 1.2;
+  --type-staff-mark-size: 0.75rem;
   --layout-staff-dialog: 520px;
   --staff-slot: #e7eeeb;
   --staff-slot-ink: #2d2a25;

@@ -1,0 +1,178 @@
+.page { position: relative; display: grid; gap: var(--space-5); }
+.page h1, .page h2, .page p { margin: 0; }
+.intro { display: grid; gap: var(--space-2); }
+.problem { display: grid; gap: var(--space-3); justify-items: start; }
+.hint { color: var(--staff-muted); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); }
+.notice { color: var(--staff-danger); font-weight: 600; }
+
+/* The two numbers: each one counts what the list below shows. */
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); max-width: var(--size-staff-slot-cards); }
+.card {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-thin) solid var(--staff-line);
+  border-radius: var(--radius-control);
+  background: var(--staff-surface);
+}
+.card span { color: var(--staff-muted); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); }
+.card strong { font-size: var(--type-staff-figure-size); line-height: var(--type-staff-figure-line); font-weight: 600; font-variant-numeric: tabular-nums; }
+.card strong[data-kind='free'] { color: var(--staff-ok); }
+.card strong[data-kind='waiting'] { color: var(--staff-warn); }
+
+.unplaced { display: grid; gap: var(--space-2); }
+.unplaced h2 { font-size: var(--type-staff-h2-size); line-height: var(--type-staff-h2-line); font-weight: var(--type-staff-h2-weight); }
+.unplaced .tiles { margin-top: var(--space-1); }
+
+.days {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-4);
+  border: var(--border-thin) solid var(--staff-line);
+  border-radius: var(--radius-control);
+  background: var(--staff-surface);
+}
+.day {
+  display: grid;
+  grid-template-columns: var(--size-staff-slot-day) minmax(0, 1fr) auto;
+  grid-template-areas: 'label tiles controls';
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: var(--border-thin) solid var(--staff-line);
+}
+.days > .day:first-child { border-top: 0; }
+.dayLabel { grid-area: label; display: grid; gap: 0; min-width: 0; }
+.dayLabel span { color: var(--staff-muted); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); }
+.day[data-today='true'] .dayLabel strong { color: var(--staff-selected); }
+.tiles { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+.day > .tiles { grid-area: tiles; }
+/* Only a row with a problem gets the extra line, so the others keep their height. */
+.dayNotice { grid-column: 1 / -1; }
+.controls { grid-area: controls; display: flex; gap: var(--space-2); }
+.step { min-width: var(--touch); padding-inline: var(--space-3); font-size: var(--type-staff-h2-size); }
+
+/* Phones: the date and its − + share the first line, the tiles get the full width below. */
+@media (max-width: 640px) {
+  .days { padding: 0 var(--space-3); }
+  .day { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'label controls' 'tiles tiles'; }
+}
+
+/* Only one line across the list: past it, nothing painted reaches its customer by Post before Christmas. */
+.divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  color: var(--staff-danger);
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
+  font-weight: 600;
+}
+.divider::before, .divider::after { content: ''; flex: 1; border-top: var(--border-control) solid var(--staff-danger); }
+.days > .divider + .day { border-top: 0; }
+
+.tile, .free, .held {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: var(--size-staff-slot-tile);
+  min-height: var(--touch);
+  padding: var(--space-1) var(--space-6) var(--space-1) var(--space-1);
+  border: var(--border-thin) solid var(--color-control-border);
+  border-radius: var(--radius-small);
+  background: var(--staff-surface);
+  color: var(--staff-ink);
+  font: inherit;
+  font-size: var(--type-staff-meta-size);
+  line-height: 1.25;
+  text-align: start;
+}
+.tile { cursor: pointer; }
+@media (hover: hover) {
+  .tile:hover { background: var(--color-selection-hover); }
+  .free:hover:not(:disabled) { background: var(--color-success-surface); }
+}
+.tile:focus-visible, .free:focus-visible { outline: none; box-shadow: var(--focus); }
+/* Waiting for the customer's photos or name: amber, like the "Waiting for customer form" line. */
+.tile[data-waiting='true'] { border-color: var(--staff-warn); background: var(--color-warning-surface); }
+/* Its time is over and it is not painted: the same red as a late session on the Agenda. */
+.tile[data-late='true'] { border: var(--border-control) solid var(--staff-danger); background: var(--color-error-surface); }
+.tileText { display: grid; min-width: 0; }
+.tileText strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tileText span { color: var(--staff-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A slot to fill, dashed so it never reads as a selected choice. */
+.free {
+  justify-content: center;
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-thin) dashed var(--staff-ok);
+  color: var(--staff-ok);
+  font-weight: 600;
+  cursor: pointer;
+}
+.free:disabled { opacity: 0.5; cursor: default; }
+.held { justify-content: center; padding: var(--space-1) var(--space-3); background: var(--staff-held-pattern), var(--staff-surface); color: var(--staff-muted); }
+.none { align-self: center; color: var(--staff-muted); font-size: var(--type-staff-meta-size); }
+
+.photo, .photoLarge { display: grid; place-items: center; flex: none; }
+.photo { width: var(--space-6); height: var(--space-6); }
+.photoLarge { width: var(--space-10); height: var(--space-10); }
+/* Fixed boxes: a tall phone photo keeps the tile's size. */
+.photo img { width: var(--space-6); height: var(--space-6); border-radius: var(--radius-circle); object-fit: cover; background: var(--staff-slot-idle); }
+.photoLarge img { width: var(--space-10); height: var(--space-10); border-radius: var(--radius-small); object-fit: cover; background: var(--staff-slot-idle); }
+.swatch { width: var(--space-5); height: var(--space-5); border: var(--border-thin) solid var(--ornament-swatch-border); border-radius: var(--radius-circle); }
+.photoLarge .swatch { width: var(--space-8); height: var(--space-8); }
+
+/* Paid in green, anything still to collect in grey. */
+.paid {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: var(--size-staff-paid-mark);
+  height: var(--size-staff-paid-mark);
+  border-radius: var(--radius-circle);
+  background: var(--staff-slot-idle);
+  color: var(--staff-muted);
+  font-size: var(--type-staff-mark-size);
+  font-weight: 700;
+  line-height: 1;
+}
+.paid[data-paid='true'] { background: var(--staff-ok); color: var(--color-on-primary); }
+
+/* Mouse only: what the order is, without leaving the list. */
+.hover {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  gap: var(--space-1);
+  width: var(--size-staff-hover-card);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--staff-ink);
+  color: var(--staff-surface);
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.hover strong { font-weight: 600; }
+
+.dialogBody { display: grid; gap: var(--space-4); }
+.dialogBody p { margin: 0; }
+.cardHead { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: start; }
+.facts { display: grid; gap: var(--space-1); color: var(--staff-muted); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); overflow-wrap: anywhere; }
+.waitingText { color: var(--staff-warn); font-weight: 600; }
+.moveBox { display: grid; gap: var(--space-3); padding-top: var(--space-4); border-top: var(--border-thin) solid var(--staff-line); }
+.moveList { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-end; }
+
+/* Phones, after the tile rules so it wins: two tiles a line, each half the width. */
+@media (max-width: 640px) {
+  .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile, .free, .held { width: 100%; min-width: 0; }
+}

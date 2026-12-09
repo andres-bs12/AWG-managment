@@ -97,6 +97,13 @@ class AgendaOrderApiTests extends ApiTestSupport {
                 .andExpect(jsonPath("$.rows[2].color").value("red"))
                 .andExpect(jsonPath("$.rows[3].orderId").value(painting))
                 .andExpect(jsonPath("$.rows[3].productionStatus").value("in_progress"))
+                // Free slots: the paid mark on each ornament.
+                .andExpect(jsonPath("$.rows[2].paymentState").value("unpaid"))
+                // Free slots: the last parcel that still arrives by Wed 23 Dec leaves on Fri 18 Dec (Tue/Fri
+                // collections, 2–3 working days), so Thu 17 Dec is the last day to paint for it.
+                .andExpect(jsonPath("$.postCutoff.lastPaintDate").value("2026-12-17"))
+                .andExpect(jsonPath("$.postCutoff.collectionDate").value("2026-12-18"))
+                .andExpect(jsonPath("$.postCutoff.lastArrival").value("2026-12-23"))
                 .andReturn();
         List<String> codes = JsonPath.read(res.getResponse().getContentAsString(), "$.rows[*].orderCode");
         assertEquals(4, codes.stream().filter(code -> code.startsWith("AWG")).count());

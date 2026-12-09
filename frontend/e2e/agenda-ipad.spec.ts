@@ -21,9 +21,9 @@ test.describe('Agenda iPad', () => {
     const heading = page.getByRole('heading', { name: 'Agenda', exact: true })
     const gear = page.getByRole('button', { name: /^Painting hours for Fri,? 6 Nov$/, exact: true })
     await expect(heading.locator('..').getByRole('button')).toHaveCount(1)
-    // The header carries the title, the way to everything left to paint and the gear: nothing else.
-    await expect(heading.locator('..')).toHaveText('AgendaLeft to paint · 0')
-    await expect(heading.locator('..').getByRole('link')).toHaveCount(1)
+    // The header carries the title, the ways to everything left to paint and to the free slots, and the gear: nothing else.
+    await expect(heading.locator('..')).toHaveText(/^AgendaLeft to paint · 0Free slots · \d+$/)
+    await expect(heading.locator('..').getByRole('link')).toHaveCount(2)
     await expect(page.locator('#staff-main').getByRole('button', { name: 'Today', exact: true })).toHaveCount(0)
 
     const paintHeading = page.getByRole('heading', { name: 'Paint sessions', exact: true, level: 2 })

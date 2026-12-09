@@ -1,5 +1,6 @@
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
@@ -12,8 +13,19 @@
 
 .headActions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* Phones: the gear stays beside the title and the two counters share the line below. */
+@media (max-width: 640px) {
+  .head { display: grid; grid-template-columns: auto auto minmax(0, 1fr); column-gap: var(--space-2); }
+  .headActions { display: contents; }
+  .head h1 { grid-column: 1 / 3; grid-row: 1; }
+  .head .settings { grid-column: 3; grid-row: 1; justify-self: end; }
+  .head [data-left-to-paint] { grid-column: 1; grid-row: 2; }
+  .head [data-free-slots] { grid-column: 2; grid-row: 2; }
 }
 
 .moveError {

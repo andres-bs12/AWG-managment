@@ -1,5 +1,9 @@
 import type { AgendaDay, LeftToPaintRow } from '../domain/types.ts'
 import { isHandedOverAtSale } from './staffDeliveries.ts'
+import { sizeLabel } from './ornamentSize.ts'
+import { formatStaffShortDate } from './postShipping.ts'
+import { colorLabel, finishLabel } from './stats.ts'
+import { formatHour } from './time.ts'
 
 export type LeftToPaintGroup = {
   key: string
@@ -64,4 +68,27 @@ export function dayWorkload(day: AgendaDay, pickupMarketId?: string | null): { t
 /** Words for the same numbers, for the chip's accessible name: "2 to paint, 3 pickups or deliveries". */
 export function workloadLabel(toPaint: number, handovers: number): string {
   return [toPaint ? `${toPaint} to paint` : '', handovers ? `${handovers} ${handovers === 1 ? 'pickup or delivery' : 'pickups or deliveries'}` : ''].filter(Boolean).join(', ')
+}
+
+/** What the ornament is: "Big 10 cm · Red · Shiny · Name LUNA". */
+export function ornamentText(row: LeftToPaintRow): string {
+  const parts = [row.size ? sizeLabel(row.size) : '', row.color ? colorLabel(row.color) : '', row.finish ? finishLabel(row.finish) : '',
+    row.backName ? `Name ${row.backName}` : '']
+  return parts.filter(Boolean).join(' · ') || 'Ornament'
+}
+
+/** When it is painted and when it has to leave: "Thu 3 Dec 10:00–11:00 · Pickup Sun 6 Dec 15:30 · Kurpark Baden". */
+export function scheduleText(row: LeftToPaintRow, withDate: boolean): string {
+  const session = row.paintDate && row.startHour != null && row.endHour != null
+    ? `${withDate ? `${formatStaffShortDate(row.paintDate)} ` : ''}${formatHour(row.startHour)}–${formatHour(row.endHour)}`
+    : ''
+  const day = row.handoffDate ? formatStaffShortDate(row.handoffDate) : ''
+  const handoff = row.deliveryKind === 'post'
+    ? (day ? `Post ${day}` : 'Post · date pending')
+    : row.deliveryKind === 'vienna'
+      ? (day ? `Vienna ${day}` : 'Vienna · date pending')
+      : day
+        ? ['Pickup', day, row.pickupHour != null ? formatHour(row.pickupHour) : ''].filter(Boolean).join(' ') + (row.marketName ? ` · ${row.marketName}` : '')
+        : 'Pickup not scheduled'
+  return [session, handoff].filter(Boolean).join(' · ')
 }

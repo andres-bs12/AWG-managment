@@ -41,6 +41,7 @@ public class AgendaService {
     private final ViewMapper mapper;
     private final MakeRoomReplayRepository makeRoomReplays;
     private final ObjectMapper objectMapper;
+    private final ShippingService shippingService;
 
     static final String PAINT_NOT_AT_THIS_MARKET = "PAINT_NOT_AT_THIS_MARKET";
 
@@ -508,9 +509,10 @@ public class AgendaService {
                             sessionLate(index, i),
                             i.getDeliveryKind(), i.getHandoffDate() == null ? null : i.getHandoffDate().toString(),
                             market && i.getPickUpTime() != null ? Hours.of(i.getPickUpTime()) : null,
-                            market ? index.pickupDay(i).map(d -> d.getMarket().getName()).orElse(null) : null);
+                            market ? index.pickupDay(i).map(d -> d.getMarket().getName()).orElse(null) : null,
+                            order.getPaymentState());
                 }).toList();
-        return new LeftToPaintDto(index.today().toString(), rows);
+        return new LeftToPaintDto(index.today().toString(), rows, shippingService.postCutoff(index.today()));
     }
 
     private static SessionView sessionView(CalendarIndex index, OrderItem i) {
