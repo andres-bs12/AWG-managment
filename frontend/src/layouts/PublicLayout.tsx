@@ -6,6 +6,7 @@ import { Snowfield } from '../components/public/Snowfield'
 import { WinterBackdrop } from '../components/public/WinterBackdrop'
 import { useLocale } from '../i18n/LocaleContext'
 import { keepFormFocusVisible } from '../lib/publicFormFocus'
+import { formToResume } from '../lib/formReturn'
 import styles from './PublicLayout.module.css'
 
 /** The opening curtain plays once per page load, and only when the visit starts on home. */
@@ -22,7 +23,7 @@ export function PublicLayout() {
   const quiet = location.pathname.startsWith('/form') || location.pathname.startsWith('/track')
   /** The home hero already shouts the brand, so the header there is only the language switch. */
   const atHome = location.pathname === '/'
-  const [intro, setIntro] = useState(() => !introPlayed && atHome)
+  const [intro, setIntro] = useState(() => !introPlayed && atHome && !(new URLSearchParams(location.search).get('staff') !== '1' && formToResume()))
 
   /** Each public page names itself in the tab and in search results; the form sets its own step title. */
   useEffect(() => {

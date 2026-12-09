@@ -2,13 +2,16 @@ import { apiError } from '../../lib/apiError'
 import { ProgressSteps } from '../../components/ui/ProgressSteps'
 import { OrderReceipt } from '../../components/public/OrderReceipt'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import { CONTACT_EMAIL, InstagramIcon, INSTAGRAM_URL, MailIcon } from '../../components/public/InstagramLink'
 import { GiftBoxReady } from '../../components/public/GiftBoxReady'
 import { PaintingOrnament } from '../../components/public/PaintingOrnament'
 import { SleighWipe } from '../../components/public/SleighWipe'
 import { TrackDialog } from '../../components/public/TrackDialog'
+import { InsetNote } from '../../components/public/PublicForm'
+import { forgetFormLink, readFormToken, settleFormLink } from '../../api/formTokens'
+import { formLinkEnd } from '../../lib/formLinkEnd'
 import { MarketMapLink } from '../../components/public/MarketMapLink'
 import { Button } from '../../components/ui/Button'
 import { ButtonLink } from '../../components/ui/ButtonLink'
@@ -46,6 +49,8 @@ export function TrackPage() {
   const [fetchError, setError] = useState('')
   const [dialogOpen, setDialogOpen] = useState(!codeParam)
   const [copyMessage, setCopyMessage] = useState('')
+  /** The form of this order, for the phone that holds its link: still to be sent, or sent and still open to changes. */
+  const [formLink, setFormLink] = useState<{ code: string; token: string; sent: boolean } | null>(null)
 
   useEffect(() => {
     if (!codeParam) return
@@ -93,9 +98,37 @@ export function TrackPage() {
     }
   }, [codeParam, reloadKey, t, locale, formSaved])
 
+  const loadedCode = loaded?.code
+  const orderCancelled = loaded?.status === 'cancelled'
+  useEffect(() => {
+    const token = loadedCode && !staffDevice ? readFormToken(loadedCode) : null
+    if (!loadedCode || !token) return
+    // A cancelled order's form is closed for good: nothing to ask, and this phone stops being led to it.
+    if (orderCancelled) { forgetFormLink(token); return }
+    let cancelled = false
+    // The form itself says whether it still takes changes; a link that no longer works shows nothing.
+    // What it answers also corrects what this phone believes: sent from another device, closed, or gone.
+    api.forms.getForm(token)
+      .then(form => {
+        if (form.alreadySubmitted || !form.editable) settleFormLink(token)
+        // Also clears what an earlier look at this order left on screen: the form may have closed since.
+        if (!cancelled) setFormLink(form.editable ? { code: loadedCode, token, sent: form.alreadySubmitted } : null)
+      })
+      .catch(error => {
+        const end = formLinkEnd(error)
+        if (end === 'locked') settleFormLink(token)
+        // Only the form's own word that it is over. "Not valid" forgets nothing here: Track did not open the link,
+        // and the same link is what shows this customer their own delivery details on this page.
+        else if (end === 'cancelled' || end === 'expired') forgetFormLink(token)
+        if (!cancelled && end) setFormLink(null)
+      })
+    return () => { cancelled = true }
+  }, [loadedCode, orderCancelled, staffDevice])
+
   /** Without a code in the URL there is nothing to show, whatever a previous lookup left behind. */
   const phase: Phase = codeParam ? fetchPhase : 'idle'
   const view = codeParam ? loaded : null
+  const form = view && formLink?.code === view.code && view.status !== 'cancelled' ? formLink : null
   const error = codeParam ? fetchError : ''
   // The confirmation lives inside the card, so it is focused once the card is on screen.
   useEffect(() => {
@@ -187,6 +220,11 @@ export function TrackPage() {
 
             {status === 'cancelled' ? <p>{t('orderCancelledBody')}</p> : <ProgressSteps labels={steps} current={stepIndex} label={t('shopProgress')} />}
 
+            {form && !form.sent ? <div className={styles.formMissing}>
+              <InsetNote><p>{t('trackFormMissing')}</p></InsetNote>
+              <ButtonLink to={`/form/${encodeURIComponent(form.token)}`} fullWidth>{t('trackFormOpen')}</ButtonLink>
+            </div> : null}
+
             <dl className={styles.facts}>
               <div>
                 <dt>{t('trackCode')}</dt>
@@ -211,21 +249,25 @@ export function TrackPage() {
 
             <OrderReceipt items={view.items} total={view.total} paymentState={view.paymentState} shipping={shippingFee} discount={discount} />
 
-            <div className={styles.contact}>
-              <a className={styles.instagram} href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer">
-                <InstagramIcon className={styles.instagramIcon} />
-                <span>{t('trackInstagram')}</span>
-              </a>
-              <a className={styles.instagram} href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(view.code)}`}>
-                <MailIcon className={styles.instagramIcon} />
-                <span>{t('trackEmail')} <span className={styles.noBreak}>{CONTACT_EMAIL}</span></span>
-              </a>
-            </div>
+            <section className={styles.contact} aria-labelledby="track-contact">
+              <h2 id="track-contact" className={styles.contactTitle}>{t('trackContact')}</h2>
+              <div className={styles.contactActions}>
+                <a className={`${styles.contactBtn} ${styles.instagram}`} href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer">
+                  <InstagramIcon className={styles.contactIcon} />
+                  <span>Instagram</span>
+                </a>
+                <a className={`${styles.contactBtn} ${styles.mail}`} href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(view.code)}`}>
+                  <MailIcon className={styles.contactIcon} />
+                  <span>{CONTACT_EMAIL}</span>
+                </a>
+              </div>
+            </section>
 
             <div className={styles.actions}>
               <ButtonLink to="/" variant="secondary">
                 {t('backHome')}
               </ButtonLink>
+              {form?.sent ? <Link className={styles.another} to={`/form/${encodeURIComponent(form.token)}`}>{t('trackFormChange')}</Link> : null}
               <button type="button" className={styles.another} onClick={event => { dialogOpener.current = event.currentTarget; setDialogOpen(true) }}>
                 {t('trackAnother')}
               </button>

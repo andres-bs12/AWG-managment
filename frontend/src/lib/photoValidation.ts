@@ -18,13 +18,16 @@ export function photoType(bytes: Uint8Array): string | null {
  */
 export const ORIGINAL_MAX_BYTES = 32 * 1024 * 1024
 
-type PhotoErrorKey = 'photoTooLarge' | 'photoInvalid' | ''
+type PhotoErrorKey = 'photoTooLarge' | 'photoInvalid' | 'photoRetry' | 'photoRetryMany' | ''
 
 /** The message for a batch of chosen files, from why each one failed (never from the size of the original). */
 export function photoErrorKey(results: readonly PromiseSettledResult<unknown>[]): PhotoErrorKey {
   const reasons = results.flatMap(result => result.status === 'rejected' ? [result.reason instanceof Error ? result.reason.message : ''] : [])
   if (!reasons.length) return ''
-  return reasons.includes('PHOTO_TOO_LARGE') ? 'photoTooLarge' : 'photoInvalid'
+  if (reasons.includes('PHOTO_TOO_LARGE')) return 'photoTooLarge'
+  if (!reasons.every(reason => reason === 'PHOTO_TIMEOUT')) return 'photoInvalid'
+  // The phone gave no answer: the same photos are fine on a second try. One photo, or the rest of a choice of several.
+  return reasons.length > 1 ? 'photoRetryMany' : 'photoRetry'
 }
 
 /** What a photo still to be sent weighs; nothing for one the server already keeps. */

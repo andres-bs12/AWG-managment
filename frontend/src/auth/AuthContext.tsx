@@ -55,6 +55,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const result = await api.auth.login(email, password)
+    // A stall device holds no customer's form link, also not one left by whoever used this browser before.
+    clearFormTokens()
     localStorage.setItem(TOKEN_KEY, result.token)
     setToken(result.token); setUser(result.user); setOffline(false); setExpired(false); setReady(true)
   }, [])

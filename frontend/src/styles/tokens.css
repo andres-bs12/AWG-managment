@@ -32,6 +32,10 @@
   --color-cart-ink: #243352;
   --color-disabled-surface: #f3f5f7;
   --color-disabled-text: #5c6b80;
+  /* Instagram's own colours, only for the button that opens Instagram (owner, 2026-12-09). The orange and yellow of
+     the logo are left out: white text keeps at least 4.5:1 on every stop (4.7:1 on the lightest). */
+  --brand-instagram: linear-gradient(45deg, #d62976 0%, #962fbf 55%, #4f5bd5 100%);
+  --brand-instagram-hover: linear-gradient(45deg, #bd1f66 0%, #8327a8 55%, #434ec0 100%);
 
   --size-control: 48px;
   --size-editor-bar: 64px;

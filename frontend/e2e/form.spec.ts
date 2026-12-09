@@ -46,7 +46,7 @@ async function expectFocus(page: Page) {
     const css = getComputedStyle(node)
     const rect = node.getBoundingClientRect()
     const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-    return { ring: css.boxShadow !== 'none' || (css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) > 0), uncovered: !!hit && (node === hit || node.contains(hit) || !!node.closest('label')?.contains(hit)) }
+    return { ring: css.boxShadow !== 'none' || (css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) > 0), uncovered: !!hit && (node === hit || node.contains(hit) || !!node.closest('label')?.contains(hit) || (hit instanceof HTMLInputElement && hit.type === 'file' && hit.parentElement === node.parentElement)) }
   })).toEqual({ ring: true, uncovered: true })
 }
 async function tabTo(page: Page, target: Locator) {
@@ -91,7 +91,8 @@ const agreedBlock = (page: Page) => page.getByText('Schon vereinbart', { exact: 
 for (const locale of ['de', 'en'] as const) {
   test(`mock QR happy path on one screen, exact saved details and axe (${locale})`, async ({ page }) => {
     await openForm(page, locale)
-    expect(await page.evaluate(() => localStorage.getItem('awg-form-token:AWG0000'))).toBeNull()
+    // The phone keeps its link from the first opening, marked as not sent (owner, 2026-12-06).
+    expect(JSON.parse((await page.evaluate(() => localStorage.getItem('awg-form-token:AWG0000')))!)).toEqual({ token, savedAt: Date.parse('2026-11-05T12:00:00Z'), sent: false, seenAt: Date.parse('2026-11-05T12:00:00Z') })
     // Nothing takes the focus on load: the customer starts reading at the top.
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
     // The short visible title is the form's heading and names the browser tab.
@@ -138,7 +139,7 @@ for (const locale of ['de', 'en'] as const) {
       return { view: await api.forms.getForm(formToken), draft: sessionStorage.getItem(`awg-form-draft:${formToken}`), saved: JSON.parse(localStorage.getItem('awg-form-token:AWG0000') ?? 'null') }
     }, token)
     expect(after.draft).toBeNull()
-    expect(after.saved).toEqual({ token, savedAt: Date.parse('2026-11-05T12:00:00Z') })
+    expect(after.saved).toEqual({ token, savedAt: Date.parse('2026-11-05T12:00:00Z'), sent: true, seenAt: Date.parse('2026-11-05T12:00:00Z') })
     expect(after.view.customer).toMatchObject({ name: 'Test Customer', email: 'test@example.com', phone: '+43 660 1234567' })
     expect(after.view.item).toMatchObject({ id: before.item.id, petName: 'Luna', backName: 'LUNA', withName: before.item.withName, note: 'Please keep the white patch.', formComplete: true })
     expect(after.view.item.photos).toHaveLength(1)
@@ -406,7 +407,9 @@ test('reload restores text, omits local bytes, and requests photos again', async
 })
 
 for (const transport of ['http', 'mock'] as const) {
-  test(`form token is saved only after successful customer submission and expires (${transport})`, async ({ page }) => {
+  // Owner, 2026-12-06: the customer's phone keeps its link from the first opening (marked as not sent), so it can
+  // come back without the QR code. The stall iPad and a phone without the link still get nothing.
+  test(`the customer's phone keeps its form link from the first opening, marks it sent after a successful submission, and it expires (${transport})`, async ({ page }) => {
     await openForm(page, 'en', 'frm-abs103')
     const view: CustomerFormView = await page.evaluate(async () => {
       const path = '/src/api/client.ts'; const { api } = await import(path)
@@ -436,6 +439,12 @@ for (const transport of ['http', 'mock'] as const) {
       const form = await api.forms.getForm(formToken)
       return { stored: localStorage.getItem(`awg-form-token:${code}`), track: await api.tracking.getByCode(code), form }
     }, { formToken: view.token, code: view.orderCode })
+    const opened = await inspect()
+    // This seeded order already has its details, so the server reports the form as sent.
+    expect(view.alreadySubmitted).toBe(true)
+    expect(JSON.parse(opened.stored!)).toEqual({ token: view.token, savedAt: Date.parse('2026-11-05T12:00:00Z'), sent: true, seenAt: Date.parse('2026-11-05T12:00:00Z') })
+    // A phone without the link gets no name and no address from Track.
+    await page.evaluate(code => localStorage.removeItem(`awg-form-token:${code}`), view.orderCode)
     const initial = await inspect()
     expect(initial.stored).toBeNull()
     expect(initial.track.customerName).toBe('')
@@ -452,7 +461,7 @@ for (const transport of ['http', 'mock'] as const) {
     expect((await inspect()).stored).toBeNull()
     expect(await submit(true)).toBe(true)
     const stored = await inspect()
-    expect(JSON.parse(stored.stored!)).toEqual({ token: view.token, savedAt: Date.parse('2026-11-05T12:00:00Z') })
+    expect(JSON.parse(stored.stored!)).toEqual({ token: view.token, savedAt: Date.parse('2026-11-05T12:00:00Z'), sent: true, seenAt: Date.parse('2026-11-05T12:00:00Z') })
     // Track greets the customer by first name.
     expect(stored.track.customerName).toBe('Test')
     expect(stored.track.delivery.address).toEqual(view.address)

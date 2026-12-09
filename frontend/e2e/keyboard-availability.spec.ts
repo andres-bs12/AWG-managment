@@ -27,7 +27,8 @@ async function expectVisibleFocus(page: Page) {
     }
     const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
     const label = node.closest('label')
-    const uncovered = !!hit && (node === hit || node.contains(hit) || !!label?.contains(hit))
+    // The add-photo tile has its own file input over it: that is the tile, not something covering it.
+    const uncovered = !!hit && (node === hit || node.contains(hit) || !!label?.contains(hit) || (hit instanceof HTMLInputElement && hit.type === 'file' && hit.parentElement === node.parentElement))
     return { ring, visible, uncovered }
   })).toEqual({ ring: true, visible: true, uncovered: true })
 }
