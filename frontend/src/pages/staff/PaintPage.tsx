@@ -97,7 +97,8 @@ export function PaintPage() {
   // Painting mode: with the photo on screen both bars step away while Gaby paints (see useImmersiveChrome).
   const immersive = Boolean(item?.photos.length)
   const chrome = useImmersiveChrome({
-    active: immersive && photoReady,
+    // While an error replaces the page there are no bars to manage; they get fresh listeners once it is back.
+    active: !error && immersive && photoReady,
     hold: busy || Boolean(actionError) || Boolean(statusAction.dialog) || statusAction.unconfirmed,
   })
   const { rootRef, topRef, shown: chromeShown } = chrome

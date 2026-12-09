@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useId, useRef, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { zoomLevel } from '../../lib/usePanZoom'
 import styles from './ZoomControl.module.css'
 
@@ -18,6 +18,8 @@ type Props = {
 const RAIL_INSET = 8
 const KEY_STEP = 0.05
 const PAGE_STEP = 0.2
+/** After the mouse leaves, the slider waits this long before it closes. */
+const CLOSE_MS = 400
 
 export function MagnifierIcon({ className }: { className?: string }) {
   return (
@@ -38,12 +40,35 @@ export function ZoomControl({ percent, minPercent, maxPercent, open, onOpenChang
   const button = useRef<HTMLButtonElement>(null)
   const slider = useRef<HTMLDivElement>(null)
   const closeTimer = useRef(0)
-  const dragging = useRef(false)
+  const dragging = useRef<number | null>(null)
   const pressedWith = useRef('')
+  const focusSlider = useRef(false)
+  const pressInside = useRef(false)
   const level = zoomLevel(percent, minPercent, maxPercent)
   const toPercent = (t: number) => minPercent * Math.exp(Math.min(1, Math.max(0, t)) * Math.log(maxPercent / minPercent))
 
   useEffect(() => () => window.clearTimeout(closeTimer.current), [])
+
+  // A pending close from an earlier hover never shuts the slider after it was reopened.
+  useEffect(() => {
+    window.clearTimeout(closeTimer.current)
+    if (!open) dragging.current = null
+    else if (focusSlider.current) slider.current?.focus()
+    focusSlider.current = false
+  }, [open])
+
+  const keyboardFocusInside = () => {
+    const active = document.activeElement
+    if (!active || !box.current?.contains(active)) return false
+    try { return active.matches(':focus-visible') } catch { return false }
+  }
+  const closeSoon = () => {
+    window.clearTimeout(closeTimer.current)
+    closeTimer.current = window.setTimeout(() => {
+      // Keyboard focus or a drag that arrived during the delay keeps it open.
+      if (!keyboardFocusInside() && dragging.current === null) onOpenChange(false)
+    }, CLOSE_MS)
+  }
 
   // Escape or a press elsewhere closes it. A press on the photo is left to the photo's own tap.
   useEffect(() => {
@@ -57,16 +82,33 @@ export function ZoomControl({ percent, minPercent, maxPercent, open, onOpenChang
     }
     const onDown = (event: globalThis.PointerEvent) => {
       const target = event.target as Element | null
-      if (box.current?.contains(target) || target?.closest?.('[data-paint-stage]')) return
+      pressInside.current = Boolean(box.current?.contains(target))
+      if (pressInside.current || target?.closest?.('[data-paint-stage]')) return
       onOpenChange(false)
     }
+    const onUp = () => { pressInside.current = false }
     document.addEventListener('keydown', onKey)
     document.addEventListener('pointerdown', onDown, true)
+    document.addEventListener('pointerup', onUp, true)
+    document.addEventListener('pointercancel', onUp, true)
     return () => {
       document.removeEventListener('keydown', onKey)
       document.removeEventListener('pointerdown', onDown, true)
+      document.removeEventListener('pointerup', onUp, true)
+      document.removeEventListener('pointercancel', onUp, true)
+      pressInside.current = false
     }
   }, [open, onOpenChange])
+
+  const endDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (dragging.current !== event.pointerId) return
+    dragging.current = null
+    // Released outside the control with a mouse: close as if it had just left. Hit-tested, because the
+    // slider pops up outside the control's own box.
+    const hit = document.elementFromPoint(event.clientX, event.clientY)
+    const outside = !hit || !box.current?.contains(hit)
+    if (event.pointerType === 'mouse' && outside && !keyboardFocusInside()) closeSoon()
+  }
 
   const fromPointer = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -86,8 +128,19 @@ export function ZoomControl({ percent, minPercent, maxPercent, open, onOpenChang
       className={styles.zoom}
       onPointerEnter={event => { if (event.pointerType === 'mouse') { window.clearTimeout(closeTimer.current); onOpenChange(true) } }}
       onPointerLeave={event => {
-        if (event.pointerType !== 'mouse' || dragging.current) return
-        closeTimer.current = window.setTimeout(() => onOpenChange(false), 400)
+        // Keyboard focus inside keeps it open: the mouse wandering off is not a request to close.
+        if (event.pointerType !== 'mouse' || dragging.current !== null || keyboardFocusInside()) return
+        closeSoon()
+      }}
+      onBlur={(event: FocusEvent<HTMLDivElement>) => {
+        // Tabbing out closes it, so it cannot hold the bars on screen.
+        if (!open || dragging.current !== null) return
+        const next = event.relatedTarget
+        if (next instanceof Node && box.current?.contains(next)) return
+        // A press inside moves focus nowhere when it lands on something that takes no focus (any
+        // button in Safari, the rail): that is still a press on the control, never leaving it.
+        if (!next && pressInside.current) return
+        onOpenChange(false)
       }}
     >
       <button
@@ -100,10 +153,12 @@ export function ZoomControl({ percent, minPercent, maxPercent, open, onOpenChang
         onPointerDown={event => { pressedWith.current = event.pointerType }}
         onClick={event => {
           const keyboard = event.detail === 0
+          window.clearTimeout(closeTimer.current)
           // Pointing already opened it: a click must not close it again under the mouse.
           if (!keyboard && pressedWith.current === 'mouse' && open) return
+          // A key press opens it and moves into the slider once it is visible (see the effect above).
+          focusSlider.current = !open && keyboard
           onOpenChange(!open)
-          if (!open && keyboard) window.requestAnimationFrame(() => slider.current?.focus())
         }}
       >
         <MagnifierIcon className={styles.icon} />
@@ -123,10 +178,20 @@ export function ZoomControl({ percent, minPercent, maxPercent, open, onOpenChang
           aria-valuemax={maxPercent}
           aria-valuenow={percent}
           aria-valuetext={`${percent}%`}
-          onPointerDown={event => { dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); fromPointer(event) }}
-          onPointerMove={event => { if (dragging.current) fromPointer(event) }}
-          onPointerUp={() => { dragging.current = false }}
-          onPointerCancel={() => { dragging.current = false }}
+          onPointerDown={event => {
+            if ((event.button !== 0 && event.pointerType === 'mouse') || dragging.current !== null) return
+            // Capture can throw for a pointer the browser no longer tracks: the press still sets the level,
+            // but without capture its release may never reach the slider, so no drag starts.
+            try {
+              event.currentTarget.setPointerCapture(event.pointerId)
+              dragging.current = event.pointerId
+            } catch { dragging.current = null }
+            fromPointer(event)
+          }}
+          onPointerMove={event => { if (dragging.current === event.pointerId) fromPointer(event) }}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
           onKeyDown={onSliderKey}
         >
           <span className={styles.fill} />

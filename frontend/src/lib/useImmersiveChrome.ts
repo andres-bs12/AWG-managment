@@ -26,7 +26,9 @@ function rememberTip() {
  */
 export function useImmersiveChrome({ active, hold }: { active: boolean; hold: boolean }) {
   const [shown, setShownState] = useState(true)
-  const [tip, setTip] = useState<'tap' | 'point' | null>(null)
+  // The kind outlives `tipOn` so the words do not change while the tip fades out.
+  const [tipOn, setTipOn] = useState(false)
+  const [tipKind, setTipKind] = useState<'tap' | 'point'>('tap')
   const rootRef = useRef<HTMLElement | null>(null)
   const topRef = useRef<HTMLElement | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
@@ -43,9 +45,12 @@ export function useImmersiveChrome({ active, hold }: { active: boolean; hold: bo
     setShownState(next)
   }, [])
   const dialogOpen = () => Boolean(document.querySelector('dialog[open]'))
+  const inBarsNow = (node: Node | null) => Boolean(node) && [topRef.current, bottomRef.current].some(bar => bar?.contains(node))
 
   const hide = useCallback((byGesture = false) => {
     const { active: on, hold: held } = live.current
+    // A focused control that is removed, disabled or hidden loses focus without a focusout event.
+    if (keep.current.has('focus') && !inBarsNow(document.activeElement)) keep.current.delete('focus')
     // A gesture on the photo overrides pointing and the zoom slider, never focus, a press, a dialog or a hold.
     const blocked = keep.current.has('focus') || keep.current.has('press') || (!byGesture && keep.current.size > 0)
     if (!on || held || blocked || dialogOpen()) return false
@@ -55,9 +60,10 @@ export function useImmersiveChrome({ active, hold }: { active: boolean; hold: bo
     if (!tipSeen()) {
       rememberTip()
       const mouse = lastPointer.current ? lastPointer.current === 'mouse' : window.matchMedia('(hover: hover) and (pointer: fine)').matches
-      setTip(mouse ? 'point' : 'tap')
+      setTipKind(mouse ? 'point' : 'tap')
+      setTipOn(true)
       window.clearTimeout(tipTimer.current)
-      tipTimer.current = window.setTimeout(() => setTip(null), 2600)
+      tipTimer.current = window.setTimeout(() => setTipOn(false), 2600)
     }
     return true
   }, [setShown])
@@ -73,6 +79,9 @@ export function useImmersiveChrome({ active, hold }: { active: boolean; hold: bo
   }, [hide])
 
   const show = useCallback(() => {
+    // The tip only makes sense over the bare photo.
+    window.clearTimeout(tipTimer.current)
+    setTipOn(false)
     setShown(true)
     schedule()
   }, [schedule, setShown])
@@ -92,20 +101,21 @@ export function useImmersiveChrome({ active, hold }: { active: boolean; hold: bo
     else { keep.current.delete(reason); schedule() }
   }, [schedule])
 
-  // Without a photo the bars stay; once it is on screen they leave after a first, longer pause.
+  // Without a photo, or while held, the bars stay. Once the photo is on screen they leave after a
+  // first, longer pause; after a hold they leave after the usual one.
+  const wasActive = useRef(false)
   useEffect(() => {
-    if (!active) {
+    const arriving = active && !wasActive.current
+    wasActive.current = active
+    if (!active || hold) {
       window.clearTimeout(timer.current)
+      window.clearTimeout(tipTimer.current)
+      setTipOn(false)
       setShown(true)
       return
     }
-    if (shownRef.current) schedule(CHROME_FIRST_MS)
-  }, [active, schedule, setShown])
-
-  useEffect(() => {
-    if (hold) { window.clearTimeout(timer.current); setShown(true) }
-    else schedule()
-  }, [hold, schedule, setShown])
+    if (shownRef.current) schedule(arriving ? CHROME_FIRST_MS : CHROME_IDLE_MS)
+  }, [active, hold, schedule, setShown])
 
   useEffect(() => () => { window.clearTimeout(timer.current); window.clearTimeout(tipTimer.current) }, [])
 
@@ -124,23 +134,29 @@ export function useImmersiveChrome({ active, hold }: { active: boolean; hold: bo
       const fromTop = e.clientY - box.top
       const fromBottom = box.bottom - e.clientY
       if (!shownRef.current) {
-        if (fromTop < EDGE_PX || fromBottom < EDGE_PX) { keep.current.add('hover'); show() }
-        return
+        if (fromTop >= EDGE_PX && fromBottom >= EDGE_PX) return
+        show()
       }
+      // Only the bars themselves keep them: the edge band can be taller than a bar.
       const over = fromTop < (topRef.current?.offsetHeight ?? 0) || fromBottom < (bottomRef.current?.offsetHeight ?? 0)
-      setKeep('hover', over)
+      if (over) keep.current.add('hover')
+      else setKeep('hover', false)
     }
     const onLeave = (e: PointerEvent) => { if (e.pointerType === 'mouse') setKeep('hover', false) }
     const onPress = () => { keep.current.add('press'); show() }
     const onRelease = () => setKeep('press', false)
     const onFocusIn = (e: FocusEvent) => {
       const target = e.target as HTMLElement
-      let keyboard = false
-      try { keyboard = target.matches(':focus-visible') } catch { keyboard = false }
+      // A pointer cannot reach a hidden bar, so focus arriving there comes from a keyboard, a screen
+      // reader or a switch: show the bars whatever :focus-visible says.
+      let keyboard = !shownRef.current
+      if (!keyboard) try { keyboard = target.matches(':focus-visible') } catch { keyboard = false }
       if (keyboard) { keep.current.add('focus'); show() }
     }
     const onFocusOut = (e: FocusEvent) => { if (!inBars(e.relatedTarget)) setKeep('focus', false) }
     const onUse = () => { if (shownRef.current) schedule() }
+    // A screen reader activates a control with a click and no pointer press: bring the bars back.
+    const onActivate = () => show()
 
     window.addEventListener('pointerdown', notePointer, true)
     root.addEventListener('pointermove', onMove)
@@ -153,6 +169,7 @@ export function useImmersiveChrome({ active, hold }: { active: boolean; hold: bo
       bar.addEventListener('focusout', onFocusOut)
       bar.addEventListener('keydown', onUse)
       bar.addEventListener('input', onUse)
+      bar.addEventListener('click', onActivate)
     }
     return () => {
       window.removeEventListener('pointerdown', notePointer, true)
@@ -166,12 +183,13 @@ export function useImmersiveChrome({ active, hold }: { active: boolean; hold: bo
         bar.removeEventListener('focusout', onFocusOut)
         bar.removeEventListener('keydown', onUse)
         bar.removeEventListener('input', onUse)
+        bar.removeEventListener('click', onActivate)
       }
       reasons.clear()
     }
   }, [active, schedule, setKeep, show])
 
-  return { shown, tip, rootRef, topRef, bottomRef, toggle, gesture, setKeep }
+  return { shown, tipOn, tipKind, rootRef, topRef, bottomRef, toggle, gesture, setKeep }
 }
 
 export type ImmersiveChrome = ReturnType<typeof useImmersiveChrome>

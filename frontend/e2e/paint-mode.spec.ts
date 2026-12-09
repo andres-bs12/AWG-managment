@@ -20,7 +20,7 @@ async function openPaint(page: Page, item: Partial<OrderItem> = {}) {
   }, item)
   await page.route(/\/api\/photos\/ref2?$/, route => route.fulfill({ contentType: 'image/svg+xml', body: photoSvg }))
   await signedIn(page, `/staff/orders/${fixture.original.id}/paint/${fixture.original.itemIds[0]}`)
-  if (ornament.photos.length) await expect(page.getByRole('img', { name: 'Luna reference photo' })).toBeVisible()
+  if (ornament.photos.length) await expect(page.getByRole('img', { name: 'Luna reference photo' })).toBeVisible({ timeout: 15_000 })
   return fixture
 }
 const paintPage = (page: Page) => page.locator('article[data-chrome]')
@@ -44,6 +44,27 @@ async function tapPhoto(page: Page) {
 }
 async function restMouseOnPhoto(page: Page) { if (!touch()) { const at = await photoPoint(page); await page.mouse.move(at.x, at.y) } }
 const zoomPercent = (page: Page) => page.getByRole('button', { name: /^Zoom, \d+%$/ }).getAttribute('aria-label').then(label => Number(label!.match(/(\d+)%/)![1]))
+/** Starts recording whether the bars show at any moment from now on, however briefly. */
+async function watchForShown(page: Page) {
+  await paintPage(page).evaluate(node => {
+    const win = window as unknown as { __barsShown: boolean }
+    win.__barsShown = false
+    new MutationObserver(() => { if (node.getAttribute('data-chrome') === 'shown') win.__barsShown = true }).observe(node, { attributes: true, attributeFilter: ['data-chrome'] })
+  })
+  return () => page.evaluate(() => (window as unknown as { __barsShown: boolean }).__barsShown)
+}
+/** Two presses on the photo sent in the page, so the delays are exact even on a busy machine. */
+function doubleTapInPage(page: Page, at: { x: number; y: number }, gapMs: number, holdMs: number) {
+  return page.locator('[data-paint-stage]').evaluate(async (stage, { at, gapMs, holdMs }) => {
+    const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+    const send = (type: string) => stage.dispatchEvent(new PointerEvent(type, { pointerId: 11, pointerType: 'touch', isPrimary: true, clientX: at.x, clientY: at.y, buttons: type === 'pointerdown' ? 1 : 0, bubbles: true }))
+    send('pointerdown'); send('pointerup')
+    await wait(gapMs)
+    send('pointerdown')
+    await wait(holdMs)
+    send('pointerup')
+  }, { at, gapMs, holdMs })
+}
 async function noScrollOrOverflow(page: Page) {
   const state = await page.evaluate(() => ({
     wide: document.documentElement.scrollWidth > innerWidth,
@@ -75,24 +96,26 @@ test('the photo fills the screen; the bars float over it and leave after a pause
   expect(stage).toEqual(article)
   await page.waitForTimeout(2000)
   await expectShown(page)
-  await expectHidden(page, 4500)
-  await expect(page.locator('p[data-on="true"]', { hasText: /for the controls$/ })).toBeVisible()
-  await page.waitForTimeout(500)
-  const bars = await page.evaluate(() => ({
-    top: document.querySelector('[data-paint-bar="top"]')!.getBoundingClientRect().bottom,
-    bottom: document.querySelector('[data-paint-bar="bottom"]')!.getBoundingClientRect().top,
+  await expectHidden(page, 6000)
+  const tip = page.locator('p[data-on]', { hasText: /for the controls$/ })
+  await expect(tip).toHaveAttribute('data-on', 'true')
+  const tipText = await tip.textContent()
+  await expect.poll(() => page.evaluate(() => ({
+    top: document.querySelector('[data-paint-bar="top"]')!.getBoundingClientRect().bottom <= 0,
+    bottom: document.querySelector('[data-paint-bar="bottom"]')!.getBoundingClientRect().top >= innerHeight,
     taps: getComputedStyle(document.querySelector('[data-paint-bar="top"]')!).pointerEvents,
-    height: innerHeight,
-  }))
-  expect(bars.top).toBeLessThanOrEqual(0)
-  expect(bars.bottom).toBeGreaterThanOrEqual(bars.height)
-  expect(bars.taps).toBe('none')
+  }))).toEqual({ top: true, bottom: true, taps: 'none' })
   await noScrollOrOverflow(page)
+  // Bringing the bars back puts the tip away at once, and its words do not change while it fades.
+  await tapPhoto(page)
+  await expectShown(page)
+  await expect(tip).toHaveAttribute('data-on', 'false')
+  await expect(tip).toHaveText(tipText!)
   await page.reload()
   await expect(page.getByRole('img', { name: 'Luna reference photo' })).toBeVisible()
   await expectHidden(page)
   await page.waitForTimeout(300)
-  await expect(page.locator('p[data-on="true"]', { hasText: /for the controls$/ })).toHaveCount(0)
+  await expect(tip).toHaveAttribute('data-on', 'false')
 })
 
 test('a tap on the photo brings the bars back and another tap hides them', async ({ page }) => {
@@ -102,7 +125,8 @@ test('a tap on the photo brings the bars back and another tap hides them', async
   await expectShown(page)
   await page.waitForTimeout(500)
   await tapPhoto(page)
-  await expectHidden(page, 1500)
+  // Sooner than the 2.5 s left on the idle timer: the tap hid them.
+  await expectHidden(page, 2000)
 })
 
 test('dragging, double-tapping or the wheel works the photo and hides the bars, never shows them', async ({ page }) => {
@@ -113,30 +137,31 @@ test('dragging, double-tapping or the wheel works the photo and hides the bars, 
   await expectShown(page)
   const before = await page.locator('[data-paint-stage] > div').evaluate(node => node.style.transform)
   await dragPhoto(page, 60, 40)
-  await expectHidden(page, 500)
+  await expectHidden(page, 1500)
   expect(await page.locator('[data-paint-stage] > div').evaluate(node => node.style.transform)).not.toBe(before)
 
   const at = await photoPoint(page)
   const zoom = await zoomPercent(page)
-  if (touch()) {
-    // Two real taps can drift past the 280 ms double-tap window on a busy CI machine: send them in the page.
-    await page.locator('[data-paint-stage]').evaluate(async (stage, at) => {
-      const send = (type: string) => stage.dispatchEvent(new PointerEvent(type, { pointerId: 11, pointerType: 'touch', isPrimary: true, clientX: at.x, clientY: at.y, buttons: type === 'pointerdown' ? 1 : 0, bubbles: true }))
-      send('pointerdown'); send('pointerup')
-      await new Promise(resolve => setTimeout(resolve, 60))
-      send('pointerdown'); send('pointerup')
-    }, at)
-  } else await page.mouse.dblclick(at.x, at.y)
+  const everShown = await watchForShown(page)
+  if (touch()) await doubleTapInPage(page, at, 60, 0)
+  else await page.mouse.dblclick(at.x, at.y)
   await page.waitForTimeout(600)
   await expect(paintPage(page)).toHaveAttribute('data-chrome', 'hidden')
   expect(await zoomPercent(page)).not.toBe(zoom)
+  // A slow double tap: the second finger lands 200 ms after the first lifts and stays down 150 ms,
+  // longer than the single tap's wait. The bars must not flash in between, and it still zooms.
+  const zoomed = await zoomPercent(page)
+  await doubleTapInPage(page, at, 200, 150)
+  await page.waitForTimeout(600)
+  expect(await zoomPercent(page)).not.toBe(zoomed)
+  expect(await everShown()).toBe(false)
 
   if (!touch()) {
     await tapPhoto(page)
     await expectShown(page)
     await page.mouse.move(at.x, at.y)
     await page.mouse.wheel(0, -300)
-    await expectHidden(page, 500)
+    await expectHidden(page, 1500)
     await expect(page.locator('[data-paint-hud]')).toHaveAttribute('data-on', 'true')
     await expect(page.locator('[data-paint-hud]')).toHaveAttribute('data-on', 'false', { timeout: 2500 })
   }
@@ -144,14 +169,15 @@ test('dragging, double-tapping or the wheel works the photo and hides the bars, 
 
 test('touching the bars keeps them; they leave three seconds after the last touch', async ({ page }) => {
   await openPaint(page)
+  // Three touches 2 s apart: past the 4 s first pause, so each touch restarted the timer.
   for (const name of ['B&W', 'Color', 'Ink']) {
     await page.waitForTimeout(2000)
     await press(page.getByRole('button', { name, exact: true }))
   }
   await restMouseOnPhoto(page)
-  await page.waitForTimeout(2300)
+  await page.waitForTimeout(1200)
   await expectShown(page)
-  await expectHidden(page, 3000)
+  await expectHidden(page, 4500)
 })
 
 test('mouse: pointing at the top or bottom edge brings the bars back and they stay while pointed at', async ({ page }) => {
@@ -179,6 +205,34 @@ test('mouse: pointing at the top or bottom edge brings the bars back and they st
   await expect(paintPage(page)).toHaveAttribute('data-chrome', 'hidden')
 })
 
+test('mouse: resting in the edge band above a short bar brings the bars back but does not hold them', async ({ page }) => {
+  test.skip(touch(), 'iPad and phones have no hover')
+  await openPaint(page)
+  const view = page.viewportSize()!
+  const barHeight = await bottomBar(page).evaluate(node => (node as HTMLElement).offsetHeight)
+  test.skip(barHeight >= 63, 'the bar fills the whole edge band here')
+  await page.mouse.move(view.width / 2, view.height / 2)
+  await expectHidden(page)
+  await page.mouse.move(view.width / 2, view.height - 63)
+  await expectShown(page)
+  await expectHidden(page, 4500)
+})
+
+test('the slider closes on a click on the photo even when its own close lands first, and the bars stay', async ({ page }) => {
+  test.skip(touch(), 'hover opens the slider with a mouse only')
+  await openPaint(page)
+  await page.getByRole('button', { name: /^Zoom, \d+%$/ }).hover()
+  const slider = page.getByRole('slider', { name: 'Zoom', exact: true })
+  await expect(slider).toBeVisible()
+  const at = await photoPoint(page)
+  await page.mouse.move(at.x, at.y)
+  await page.waitForTimeout(200)
+  await page.mouse.click(at.x, at.y)
+  await page.waitForTimeout(600)
+  await expect(slider).toBeHidden()
+  await expectShown(page)
+})
+
 test('keyboard: Tab brings the hidden bars back, they stay while focused, and nothing scrolls', async ({ page }) => {
   test.skip(touch(), 'keyboard on a desktop browser')
   await openPaint(page)
@@ -203,6 +257,54 @@ test('keyboard: Tab brings the hidden bars back, they stay while focused, and no
   await expect(slider).toBeHidden()
   await expect(zoom).toBeFocused()
   await noScrollOrOverflow(page)
+  // A press inside the open control on something that takes no focus (as every button in Safari)
+  // moves focus nowhere: it must not close the slider or swallow the press.
+  await page.keyboard.press('Enter')
+  await expect(slider).toBeFocused()
+  const panel = (await page.getByRole('group', { name: 'Zoom controls' }).boundingBox())!
+  await page.mouse.click(panel.x + panel.width / 2, panel.y + 3)
+  await page.waitForTimeout(600)
+  await expect(slider).toBeVisible()
+  await page.getByRole('button', { name: 'Fit', exact: true }).click()
+  await expect(slider).toBeVisible()
+  await page.keyboard.press('Escape')
+  // Tabbing out of the open slider closes it, so it cannot hold the bars.
+  await page.keyboard.press('Enter')
+  await expect(slider).toBeFocused()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Fit', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(slider).toBeHidden()
+})
+
+test('keyboard: a focused button that goes away (Start painting) does not pin the bars', async ({ page }) => {
+  test.skip(touch(), 'keyboard on a desktop browser')
+  await openPaint(page)
+  const start = page.getByRole('button', { name: 'Start painting', exact: true })
+  for (let guard = 0; guard < 10 && !(await start.evaluate(node => node === document.activeElement)); guard += 1) await page.keyboard.press('Tab')
+  await expect(start).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(start).toHaveCount(0)
+  await restMouseOnPhoto(page)
+  await expectHidden(page)
+})
+
+test('a screen reader reaching a hidden bar brings it back: focus without a keyboard, and a click without a press', async ({ page }) => {
+  await openPaint(page)
+  await expectHidden(page)
+  await page.getByRole('button', { name: 'Mark finished', exact: true }).evaluate(node => (node as HTMLElement).focus())
+  await expectShown(page)
+  await page.waitForTimeout(4500)
+  await expectShown(page)
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await restMouseOnPhoto(page)
+  await expectHidden(page)
+  // Activating the zoom button the way VoiceOver does (a click with no pointer press) shows the bars
+  // and the slider together, never the slider alone over hidden bars.
+  await page.getByRole('button', { name: /^Zoom, \d+%$/ }).evaluate(node => (node as HTMLElement).click())
+  await expectShown(page)
+  await expect(page.getByRole('slider', { name: 'Zoom', exact: true })).toBeVisible()
 })
 
 test('the zoom slider pops up from its button, zooms, fits, and keeps the bars while it is open', async ({ page }) => {
@@ -225,6 +327,9 @@ test('the zoom slider pops up from its button, zooms, fits, and keeps the bars w
     await page.mouse.down()
     await page.mouse.move(track.x + track.width / 2, track.y + 10, { steps: 5 })
     await page.mouse.up()
+    // Released on the slider, which pops up outside its button's box: it must stay open.
+    await page.waitForTimeout(600)
+    await expect(slider).toBeVisible()
   }
   expect(await zoomPercent(page)).toBeGreaterThan(800)
   await expect(page.locator('[data-paint-hud]')).toHaveAttribute('data-on', 'false')

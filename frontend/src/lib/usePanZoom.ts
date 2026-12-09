@@ -6,7 +6,7 @@ const ZOOM_STEP = 1.28
 /** A press that moves less than this and lifts quickly is a tap, not a drag. */
 const TAP_SLOP = 8
 const TAP_MAX_MS = 500
-/** Second tap within this time and distance makes a double tap (zoom). */
+/** A second press within this time after the first tap lifts, and this close, makes a double tap (zoom). */
 const DOUBLE_TAP_MS = 280
 const DOUBLE_TAP_SLOP = 28
 /** A single tap waits out the double-tap window before it counts. */
@@ -55,11 +55,13 @@ export function usePanZoom({ stageRef, layerRef, width, height, resetKey, onTap,
   const pointers = useRef(new Map<number, Pointer>())
   const pinch = useRef<{ dist: number; mid: Pointer } | null>(null)
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null)
-  const press = useRef<{ t: number; at: Pointer; moved: boolean } | null>(null)
+  const press = useRef<{ t: number; at: Pointer; moved: boolean; double: boolean } | null>(null)
   const tapTimer = useRef(0)
   const handlers = useRef({ onTap, onGesture })
   useEffect(() => { handlers.current = { onTap, onGesture } })
   useEffect(() => () => window.clearTimeout(tapTimer.current), [])
+  // A tap that was waiting on the previous photo does not carry over to the next one.
+  useEffect(() => { window.clearTimeout(tapTimer.current); lastTap.current = null }, [resetKey])
   const [percent, setPercent] = useState(100)
   const lastPercent = useRef(100)
 
@@ -177,8 +179,17 @@ export function usePanZoom({ stageRef, layerRef, width, height, resetKey, onTap,
       if (e.button !== 0 && e.pointerType === 'mouse') return
       // Capture can throw for a pointer the browser no longer tracks; panning still works without it.
       try { stage.setPointerCapture(e.pointerId) } catch { /* keep handling the press */ }
-      pointers.current.set(e.pointerId, local(e))
-      if (pointers.current.size === 1) press.current = { t: performance.now(), at: local(e), moved: false }
+      const at = local(e)
+      pointers.current.set(e.pointerId, at)
+      if (pointers.current.size === 1) {
+        const now = performance.now()
+        const prev = lastTap.current
+        // The second press of a double tap cancels the first tap at once, so the bars never flash in
+        // between, however long the finger stays down.
+        const double = Boolean(prev && now - prev.t < DOUBLE_TAP_MS && distance(at, prev) < DOUBLE_TAP_SLOP)
+        if (double) { window.clearTimeout(tapTimer.current); lastTap.current = null }
+        press.current = { t: now, at, moved: false, double }
+      }
       if (pointers.current.size === 2) {
         const [a, b] = [...pointers.current.values()]
         pinch.current = { dist: distance(a, b), mid: midpoint(a, b) }
@@ -225,6 +236,7 @@ export function usePanZoom({ stageRef, layerRef, width, height, resetKey, onTap,
       const pos = pointers.current.get(e.pointerId)
       pointers.current.delete(e.pointerId)
       if (pointers.current.size < 2) pinch.current = null
+      if (pointers.current.size === 0 && e.type !== 'pointerup') press.current = null
       if (e.type !== 'pointerup' || !pos || pointers.current.size > 0) return
       const started = press.current
       press.current = null
@@ -232,13 +244,7 @@ export function usePanZoom({ stageRef, layerRef, width, height, resetKey, onTap,
       const now = performance.now()
       if (!started || started.moved || now - started.t > TAP_MAX_MS) return
 
-      const prevTap = lastTap.current
-      lastTap.current = { t: now, x: pos.x, y: pos.y }
-      if (
-        prevTap &&
-        now - prevTap.t < DOUBLE_TAP_MS &&
-        Math.hypot(pos.x - prevTap.x, pos.y - prevTap.y) < DOUBLE_TAP_SLOP
-      ) {
+      if (started.double) {
         gesture()
         const v = view.current
         const rel = v.scale / v.fit
@@ -246,6 +252,7 @@ export function usePanZoom({ stageRef, layerRef, width, height, resetKey, onTap,
         else zoomAt(3.4 / rel, pos.x, pos.y)
         return
       }
+      lastTap.current = { t: now, x: pos.x, y: pos.y }
       window.clearTimeout(tapTimer.current)
       tapTimer.current = window.setTimeout(() => {
         lastTap.current = null

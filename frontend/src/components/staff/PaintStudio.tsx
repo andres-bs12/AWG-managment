@@ -40,6 +40,7 @@ export function PaintStudio({ photos, alt, chrome, onPhotoReady }: Props) {
   const [mode, setMode] = useState<'canvas' | 'css'>('canvas')
   const [status, setStatus] = useState('Loading photo…')
   const [zoomOpen, setZoomOpen] = useState(false)
+  const zoomAtPress = useRef(false)
   const [hud, setHud] = useState(false)
   const [moreFilters, setMoreFilters] = useState(false)
   const hudTimer = useRef(0)
@@ -60,7 +61,8 @@ export function PaintStudio({ photos, alt, chrome, onPhotoReady }: Props) {
     height: bitmap?.height ?? 0,
     resetKey: photo?.id ?? 'empty',
     // The first tap on the photo only closes an open zoom slider; otherwise a tap shows or hides the bars.
-    onTap: () => { if (zoomOpen) setZoomOpen(false); else toggleChrome?.() },
+    // Judged at the press: the slider's own hover close can land before the tap is confirmed.
+    onTap: () => { if (zoomAtPress.current || zoomOpen) setZoomOpen(false); else toggleChrome?.() },
     onGesture: () => chromeGesture?.(),
   })
 
@@ -99,6 +101,7 @@ export function PaintStudio({ photos, alt, chrome, onPhotoReady }: Props) {
   }, [photoId, photoSrc])
 
   useEffect(() => { onPhotoReady?.(Boolean(bitmap)) }, [bitmap, onPhotoReady])
+  useEffect(() => () => onPhotoReady?.(false), [onPhotoReady])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -160,6 +163,7 @@ export function PaintStudio({ photos, alt, chrome, onPhotoReady }: Props) {
         ref={stageRef}
         className={styles.stage}
         data-paint-stage=""
+        onPointerDownCapture={() => { zoomAtPress.current = zoomOpen }}
         onContextMenu={(e) => e.preventDefault()}
         id={`${id}-photo-panel`}
         role={photos.length > 1 ? 'tabpanel' : 'region'}
@@ -196,8 +200,8 @@ export function PaintStudio({ photos, alt, chrome, onPhotoReady }: Props) {
         <span className={styles.hudBar}><span style={{ height: `${level * 100}%` }} /></span>
         <span>{percent}%</span>
       </div>
-      <p className={styles.tip} data-on={chrome?.tip ? 'true' : 'false'} aria-hidden="true">
-        {chrome?.tip === 'point' ? 'Point at the top or bottom edge for the controls' : 'Tap the photo for the controls'}
+      <p className={styles.tip} data-on={chrome?.tipOn ? 'true' : 'false'} aria-hidden="true">
+        {chrome?.tipKind === 'point' ? 'Point at the top or bottom edge for the controls' : 'Tap the photo for the controls'}
       </p>
 
       <div ref={chrome?.bottomRef} className={styles.bar} data-paint-bar="bottom">
