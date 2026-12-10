@@ -12,6 +12,13 @@ import java.util.UUID;
 public interface OnlinePaymentRepository extends JpaRepository<OnlinePayment, UUID> {
     Optional<OnlinePayment> findByStripeSessionId(String stripeSessionId);
 
+    /** Checked before the schedule lock without loading the row, so the row is read fresh after it. */
+    boolean existsByStripeSessionId(String stripeSessionId);
+
+    boolean existsByOrderIdAndStatus(UUID orderId, OnlinePaymentStatus status);
+
+    boolean existsByStatusAndExpiresAtBefore(OnlinePaymentStatus status, Instant before);
+
     List<OnlinePayment> findByOrderIdAndStatus(UUID orderId, OnlinePaymentStatus status);
 
     /** Sessions whose hour is over but that no webhook closed: reconciled with Stripe. */

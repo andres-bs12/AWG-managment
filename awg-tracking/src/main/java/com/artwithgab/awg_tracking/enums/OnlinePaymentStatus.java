@@ -4,6 +4,8 @@ package com.artwithgab.awg_tracking.enums;
 public enum OnlinePaymentStatus {
     /** The customer may still pay it. */
     OPEN,
+    /** Completed with a delayed method (e.g. SEPA): the money is announced later by Stripe. */
+    PROCESSING,
     /** Paid and recorded on the order. */
     PAID,
     /** Closed without payment (expired, replaced or cancelled). */

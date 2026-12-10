@@ -1658,8 +1658,8 @@ export function setPaymentState(orderId: string, paymentState: PaymentState, met
   order.amountPaid = amount
   order.paymentState = paymentState
   if (method !== undefined) order.paymentMethod = method
-  // A payment recorded at the stall ends the Send link request (mirrors OrderService.updatePaymentState).
-  if (paymentState !== 'unpaid') order.onlinePayment = null
+  // A payment recorded at the stall ends the Send link request and the review (mirrors OrderService.updatePaymentState).
+  if (paymentState !== 'unpaid') { order.onlinePayment = null; order.onlinePaymentReview = false }
   else refreshOnlinePayment(order)
   emit()
   return order
@@ -1715,6 +1715,7 @@ function refreshOnlinePayment(order: Order) {
 
 export function requestOnlinePayment(orderId: string, mode: OnlinePaymentMode, deposit?: number): Order {
   const order = requireOrder(orderId)
+  if (order.onlinePaymentReview) throw sendLinkError('Check the last online payment in Stripe and mark it reviewed first.', 409, 'ONLINE_PAYMENT_REVIEW')
   if (order.status === 'CANCELLED') throw sendLinkError('This order was cancelled.', 409, 'ORDER_CANCELLED')
   if (order.source === 'web') throw sendLinkError('Web shop orders are paid in the shop.', 409, 'WEB_ORDER')
   if (order.handedOver) throw sendLinkError('This order is already handed over.', 409, 'ALREADY_HANDED_OVER')
@@ -1757,7 +1758,8 @@ export function payView(token: string): PayView {
   const online = order.onlinePayment
   const due = online?.amountDue ?? 0
   const paid = order.amountPaid ?? 0
-  const view: PayView['state'] = order.paymentState === 'paid' ? 'settled' : online ? (due > 0 ? 'due' : 'changed') : 'none'
+  const view: PayView['state'] = order.paymentState === 'paid' ? 'settled' : !online ? 'none'
+    : order.onlinePaymentReview ? 'review' : due > 0 ? 'due' : 'changed'
   return { code: order.code, state: view, mode: online?.mode ?? null, amountDue: due, total: order.total, amountPaid: paid,
     balanceAfter: Math.max(0, cents(order.total - paid - due)), available: true }
 }
@@ -1768,6 +1770,7 @@ export function startPayment(token: string, locale: 'de' | 'en'): { checkoutUrl:
   if (view.state === 'settled') throw sendLinkError('This order is already paid.', 409, 'ONLINE_PAYMENT_DONE')
   if (view.state === 'none') throw sendLinkError('No online payment is open for this order.', 409, 'ONLINE_PAYMENT_NOT_REQUESTED')
   if (view.state === 'changed') throw sendLinkError('The amount to pay changed. Please contact us.', 409, 'ONLINE_PAYMENT_CHANGED')
+  if (view.state === 'review') throw sendLinkError('We are checking a payment for this order. Please write to us.', 409, 'ONLINE_PAYMENT_REVIEW')
   const order = orderForPayLink(token)
   const received = cents((order.amountPaid ?? 0) + view.amountDue)
   if (received >= order.total) { order.paymentState = 'paid'; order.amountPaid = order.total }
@@ -1826,6 +1829,10 @@ export function changeItemHandoff(orderId: string, itemId: string, input: { mark
   const item = state.items.find(row => row.id === itemId && row.orderId === orderId)
   if (!item) throw Object.assign(new Error('Item not found'), { status: 404 })
   if (item.handedOver || order.handedOver) throw Object.assign(new Error('This ornament is already handed over.'), { status: 409, code: 'ALREADY_HANDED_OVER' })
+  // Post orders are paid in full (Send link): an online deposit must be switched to Full first (mirrors OrderService).
+  if (input.postDate && awaitingOnlinePayment(order) && order.onlinePayment?.mode === 'deposit') {
+    throw sendLinkError('Orders sent by Post are paid in full: switch the online payment to Full first.', 409, 'ONLINE_DEPOSIT_POST')
+  }
   const today = todayDay().date
   const paintedLater = (subject: string, block: TimeBlock, date: string, handoff: string) => Object.assign(
     new Error(`${subject} painted on ${formatDateLabel(date)} until ${formatHour(block.endHour)}. Move its paint session first, or choose a later ${handoff}.`),

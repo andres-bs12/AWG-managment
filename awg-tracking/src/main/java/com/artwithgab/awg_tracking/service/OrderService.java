@@ -357,7 +357,9 @@ public class OrderService {
 
     @Transactional
     public OrderDto updatePaymentState(UUID orderId, PaymentState state, PaymentMethod method, BigDecimal amountPaid) {
-        Order order = findOrderOrThrow(orderId);
+        // Same lock and row lock as the Send link webhook and pay page, so a card payment cannot land in between.
+        calendarService.lockSchedule();
+        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         requireActive(order);
         if (order.isAwaitingPayment()) throw new ConflictException("This web order is waiting for its online payment.").code("PAYMENT_PENDING");
         // Staff checked a mismatched Stripe payment by hand: recording a payment (paid or deposit) resolves the review.
@@ -367,8 +369,17 @@ public class OrderService {
             }
             order.setCheckoutStatus(com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED);
         }
-        // A payment recorded at the stall ends the Send link request; a held confirmation goes out with it.
-        boolean confirmationOwed = state != PaymentState.UNPAID && onlinePayments.clearRequest(order);
+        received(order, state, amountPaid); // validate before anything reaches Stripe
+        boolean confirmationOwed = false;
+        if (state != PaymentState.UNPAID) {
+            // A payment recorded at the stall ends the Send link request; a held confirmation goes out with it.
+            confirmationOwed = onlinePayments.clearRequest(order);
+            // Staff checked the online payment in Stripe and recorded it by hand.
+            order.setOnlinePaymentReview(false);
+        } else if (order.isAwaitingOnlinePayment()) {
+            // What is owed online changes with what was received: the open page closes, the link opens a new one.
+            onlinePayments.closeBeforeChange(order);
+        }
         boolean changed = applyPayment(order, state, method, amountPaid);
         if (confirmationOwed) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.ORDER_CONFIRMED));
         else if (changed) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.PAYMENT_CHANGED));
@@ -381,7 +392,8 @@ public class OrderService {
      */
     @Transactional
     public OrderDto updateChargedTotal(UUID orderId, BigDecimal chargedTotal) {
-        Order order = findOrderOrThrow(orderId);
+        calendarService.lockSchedule();
+        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         requireActive(order);
         if (order.getSource() == com.artwithgab.awg_tracking.enums.OrderSource.WEB) {
             throw new ConflictException("Web shop orders were paid online; their price can't be changed here.").code("WEB_ORDER_PRICE");
@@ -393,12 +405,12 @@ public class OrderService {
             throw new BadRequestException("The sale price can't be higher than the list price.").code("VALIDATION").field("chargedTotal");
         }
         BigDecimal oldTotal = order.getTotal();
+        // An open Send link page would charge the old amount: closed before the change (a page paid meanwhile refuses it).
+        if (order.isAwaitingOnlinePayment() && oldTotal.compareTo(charged) != 0) onlinePayments.closeBeforeChange(order);
         PaymentState oldState = order.getPaymentState();
         BigDecimal received = order.getAmountPaid() == null ? BigDecimal.ZERO : order.getAmountPaid();
         order.setDiscount(list.subtract(charged));
         order.setTotal(charged);
-        // An open Send link page would charge the old amount; the customer's link opens a new one.
-        if (order.isAwaitingOnlinePayment() && oldTotal.compareTo(charged) != 0) onlinePayments.closeOpenSessions(order);
         // Keep received money consistent with the new total, but never record money that was not received:
         // raising the price on a paid order leaves the rest open as a deposit.
         if (received.compareTo(charged) >= 0 && (oldState == PaymentState.PAID || oldState == PaymentState.DEPOSIT)) {
@@ -409,8 +421,12 @@ public class OrderService {
         }
         boolean changed = oldTotal.compareTo(charged) != 0 || oldState != order.getPaymentState()
                 || received.compareTo(order.getAmountPaid() == null ? BigDecimal.ZERO : order.getAmountPaid()) != 0;
+        // Nothing left to pay online (paid by the new price, or free): the request ends and a held confirmation goes out.
+        boolean confirmationOwed = order.getOnlinePaymentMode() != null
+                && (order.getPaymentState() == PaymentState.PAID || charged.signum() == 0) && onlinePayments.clearRequest(order);
+        if (confirmationOwed) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.ORDER_CONFIRMED));
         // Same event as a payment change, so the invoice and the customer's payment mail follow the new price.
-        if (changed && oldState != PaymentState.UNPAID) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.PAYMENT_CHANGED));
+        else if (changed && oldState != PaymentState.UNPAID) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.PAYMENT_CHANGED));
         return mapper.order(order);
     }
 
@@ -450,6 +466,17 @@ public class OrderService {
 
     /** Sets the payment fields; returns whether the state or amount changed. Publishes nothing. */
     private boolean applyPayment(Order order, PaymentState state, PaymentMethod method, BigDecimal amountPaid) {
+        BigDecimal received = received(order, state, amountPaid);
+        boolean changed = order.getPaymentState() != state || order.getAmountPaid().compareTo(received) != 0;
+        order.setPaymentState(state);
+        order.setAmountPaid(received);
+        if (state == PaymentState.UNPAID) order.setPaymentMethod(null);
+        else if (method != null) order.setPaymentMethod(method);
+        return changed;
+    }
+
+    /** What a payment state means in euros for this order; refuses an impossible deposit. Changes nothing. */
+    private static BigDecimal received(Order order, PaymentState state, BigDecimal amountPaid) {
         BigDecimal total = order.getTotal();
         BigDecimal received = switch (state) {
             case UNPAID -> BigDecimal.ZERO;
@@ -461,12 +488,7 @@ public class OrderService {
         if (state == PaymentState.DEPOSIT && (received.signum() <= 0 || received.compareTo(total) >= 0)) {
             throw new BadRequestException("A deposit must be more than 0 and less than the total.");
         }
-        boolean changed = order.getPaymentState() != state || order.getAmountPaid().compareTo(received) != 0;
-        order.setPaymentState(state);
-        order.setAmountPaid(received);
-        if (state == PaymentState.UNPAID) order.setPaymentMethod(null);
-        else if (method != null) order.setPaymentMethod(method);
-        return changed;
+        return received;
     }
 
     @Transactional
@@ -485,6 +507,7 @@ public class OrderService {
      */
     @Transactional
     public void setHandedOver(UUID orderId, boolean handedOver, List<UUID> itemIds, String trackingNumber, PaymentMethod collectMethod) {
+        calendarService.lockSchedule();
         Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         requireActive(order);
         var items = order.getOrderItems();
@@ -505,16 +528,17 @@ public class OrderService {
             order.setTrackingNumber(AustrianPost.trackingNumber(trackingNumber));
         }
         boolean paid = false;
+        boolean confirmationOwed = false;
         if (handedOver && collectMethod == null && order.isAwaitingOnlinePayment()) {
             throw new ConflictException("This order is waiting for its online payment. Collect the payment or stop the online payment first.")
                     .code("ONLINE_PAYMENT_PENDING");
         }
         if (handedOver && collectMethod != null) {
-            if (order.isAwaitingPayment() || order.isPaymentReview()) {
+            if (order.isAwaitingPayment() || order.isPaymentReview() || order.isOnlinePaymentReview()) {
                 throw new ConflictException("Check the online payment in Stripe before handover.").code("PAYMENT_PENDING");
             }
             // Collected at the stall: the Send link request ends (the handover e-mail confirms everything).
-            onlinePayments.clearRequest(order);
+            confirmationOwed = onlinePayments.clearRequest(order);
             // A stale dialog must not rewrite a payment another device already recorded.
             if (order.getPaymentState() != PaymentState.PAID) paid = applyPayment(order, PaymentState.PAID, collectMethod, null);
         }
@@ -523,7 +547,9 @@ public class OrderService {
         boolean completed = updateHandover(order);
         boolean shipped = !alreadyShipped && order.isPostShipped();
         // The thank-you and "on its way" mails show the payment; a partial hand-over still confirms the collected rest.
-        if (paid && !shipped && !completed) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.PAYMENT_CHANGED));
+        if (paid && !shipped && !completed) {
+            events.publishEvent(OrderNotification.from(order, confirmationOwed ? OrderNotification.Kind.ORDER_CONFIRMED : OrderNotification.Kind.PAYMENT_CHANGED));
+        }
         if (shipped) {
             events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.POST_SHIPPED));
         } else if (completed) {
@@ -673,6 +699,10 @@ public class OrderService {
             }
             case POST -> {
                 if (postDate == null) throw new BadRequestException("Choose a Post day.").code("VALIDATION").field("postDate");
+                // Post orders are paid in full (Send link): an online deposit must be switched to Full first.
+                if (order.isAwaitingOnlinePayment() && order.getOnlinePaymentMode() == com.artwithgab.awg_tracking.enums.OnlinePaymentMode.DEPOSIT) {
+                    throw new ConflictException("Orders sent by Post are paid in full: switch the online payment to Full first.").code("ONLINE_DEPOSIT_POST");
+                }
                 if (postDate.isBefore(index.today())) {
                     throw new BadRequestException("That day has already passed.").code("VALIDATION").field("postDate");
                 }
@@ -753,7 +783,7 @@ public class OrderService {
             log.warn("Cancelled web order {} (Stripe session {}): refund it in Stripe if it was paid",
                     order.getCode(), order.getStripeSessionId());
         }
-        // A Send link page must not take money for a cancelled order; one paid meanwhile goes to review.
+        // A Send link page must not take money for a cancelled order; one paid meanwhile refuses the cancel (409).
         onlinePayments.clearRequest(order);
         if (order.getSource() != com.artwithgab.awg_tracking.enums.OrderSource.WEB && order.getPaymentMethod() == PaymentMethod.CARD
                 && order.getAmountPaid() != null && order.getAmountPaid().signum() > 0) {
@@ -901,8 +931,9 @@ public class OrderService {
      */
     @Transactional
     public OrderDto markReviewed(UUID orderId) {
-        Order order = orderRepository.findById(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
-        if (order.needsReview() && order.getReviewedAt() == null) order.setReviewedAt(clock.instant());
+        calendarService.lockSchedule();
+        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        if (order.getSource() == OrderSource.WEB && order.needsReview() && order.getReviewedAt() == null) order.setReviewedAt(clock.instant());
         order.setOnlinePaymentReview(false);
         return getOrder(orderId);
     }

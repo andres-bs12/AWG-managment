@@ -6,6 +6,7 @@ import com.artwithgab.awg_tracking.payment.StripeClient;
 import com.artwithgab.awg_tracking.repository.OnlinePaymentRepository;
 import com.artwithgab.awg_tracking.repository.OrderRepository;
 import com.artwithgab.awg_tracking.service.OnlinePaymentService;
+import com.artwithgab.awg_tracking.service.OrderNotification;
 import com.artwithgab.awg_tracking.service.OrderService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Send link (owner, 2026-12-10): a remote customer pays a stall sale online; the order waits for it. Stripe mocked. */
+@org.springframework.test.context.event.RecordApplicationEvents
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:h2:mem:awgSendLink;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1"
 })
@@ -54,6 +56,7 @@ class SendLinkApiTests extends ApiTestSupport {
     @Autowired OrderService orderService;
     @Autowired JdbcTemplate jdbc;
     @Autowired Clock clock;
+    @Autowired org.springframework.test.context.event.ApplicationEvents events;
 
     private final List<String> created = new ArrayList<>();
 
@@ -111,6 +114,22 @@ class SendLinkApiTests extends ApiTestSupport {
         throw new AssertionError("No free painting time left for the test sale");
     }
 
+    /** Like firstFreeSlot, with a whole sale body (customer fields, several items). */
+    private String firstFreeSale(String token, BiFunction<String, Double, Map<String, Object>> body) throws Exception {
+        for (String date : List.of(TUE, WED)) {
+            for (double start : new double[]{10, 11, 12}) {
+                MvcResult res = mvc.perform(post("/api/orders").header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(body.apply(date, start)))).andReturn();
+                if (res.getResponse().getStatus() == 201) {
+                    String id = read(res, "$.id");
+                    created.add(id);
+                    return id;
+                }
+            }
+        }
+        throw new AssertionError("No free painting time left for the test sale");
+    }
+
     private MvcResult request(String token, String orderId, String mode, Double deposit) throws Exception {
         Map<String, Object> body = new HashMap<>();
         body.put("mode", mode);
@@ -155,10 +174,36 @@ class SendLinkApiTests extends ApiTestSupport {
     }
 
     private void webhook(String type, String sessionId, String paymentStatus, long cents) throws Exception {
-        String event = json(Map.of("type", type, "data", Map.of("object", Map.of("id", sessionId, "payment_status", paymentStatus,
-                "amount_total", cents, "currency", "eur", "metadata", Map.of("purpose", "send_link")))));
+        webhook(type, sessionId, paymentStatus, cents, Map.of());
+    }
+
+    private void webhook(String type, String sessionId, String paymentStatus, long cents, Map<String, Object> extra) throws Exception {
+        Map<String, Object> object = new HashMap<>(Map.of("id", sessionId, "payment_status", paymentStatus,
+                "amount_total", cents, "currency", "eur", "metadata", Map.of("purpose", "send_link")));
+        object.putAll(extra);
+        String event = json(Map.of("type", type, "data", Map.of("object", object)));
         mvc.perform(post("/api/shop/stripe/webhook").header("Stripe-Signature", "t=1,v1=00")
                 .contentType(MediaType.APPLICATION_JSON).content(event)).andExpect(status().isOk());
+    }
+
+    private MvcResult staff(String token, org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder req, Object body) throws Exception {
+        return mvc.perform(req.header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(json(body))).andReturn();
+    }
+
+    private void assertCode(MvcResult res, int status, String code) throws Exception {
+        assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isEqualTo(status);
+        assertThat(this.<String>read(res, "$.code")).isEqualTo(code);
+    }
+
+    /** Painting is held while the payment is open; tests that need a finished item set it directly. */
+    private void finishItem(String orderId) {
+        var stored = orders.findById(UUID.fromString(orderId)).orElseThrow();
+        stored.getOrderItems().getFirst().setProductionStatus(com.artwithgab.awg_tracking.enums.ProductionStatus.FINISHED);
+        orders.saveAndFlush(stored);
+    }
+
+    private List<OrderNotification> notifications(String orderId, OrderNotification.Kind kind) {
+        return events.stream(OrderNotification.class).filter(e -> orderId.equals(e.orderId()) && e.kind() == kind).toList();
     }
 
     private MvcResult setStatus(String token, String orderId, String status) throws Exception {
@@ -442,4 +487,219 @@ class SendLinkApiTests extends ApiTestSupport {
         mvc.perform(get("/api/pay/not-a-real-token-but-long-enough")).andExpect(status().isNotFound());
         assertThat(this.<String>read(start(formToken(token, id)), "$.code")).isEqualTo("ONLINE_PAYMENT_NOT_REQUESTED");
     }
+
+    // ─── Neon review, 2026-12-10: a payment that lands between two steps ────
+
+    /** Every staff change to what is owed is refused while a paid page is unrecorded; the webhook records it untouched. */
+    @Test
+    void aPaymentThatArrivesWhileStaffChangeTheOrderIsNeverLost() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "full", null);
+        startOk(formToken(token, id));
+        String session = openSession(id).getStripeSessionId();
+        when(stripe.expireOrReconcile(session)).thenReturn("complete");
+        finishItem(id);
+
+        assertCode(staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "paid", "method", "cash")), 409, "ONLINE_PAYMENT_ARRIVED");
+        assertCode(staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "unpaid")), 409, "ONLINE_PAYMENT_ARRIVED");
+        assertCode(staff(token, delete("/api/orders/" + id + "/online-payment"), Map.of()), 409, "ONLINE_PAYMENT_ARRIVED");
+        assertCode(request(token, id, "deposit", null), 409, "ONLINE_PAYMENT_ARRIVED");
+        assertCode(staff(token, patch("/api/orders/" + id + "/price"), Map.of("chargedTotal", 40)), 409, "ONLINE_PAYMENT_ARRIVED");
+        assertCode(staff(token, patch("/api/orders/" + id + "/handed-over"), Map.of("handedOver", true, "collectMethod", "cash")), 409, "ONLINE_PAYMENT_ARRIVED");
+        assertCode(staff(token, post("/api/orders/" + id + "/cancel"), Map.of()), 409, "ONLINE_PAYMENT_ARRIVED");
+        order(token, id).andExpect(jsonPath("$.paymentState").value("unpaid"))
+                .andExpect(jsonPath("$.total").value(50.0))
+                .andExpect(jsonPath("$.onlinePayment.mode").value("full"));
+        assertThat(openSession(id).getStripeSessionId()).isEqualTo(session);
+
+        webhook("checkout.session.completed", session, "paid", 5000);
+        order(token, id).andExpect(jsonPath("$.paymentState").value("paid"))
+                .andExpect(jsonPath("$.paymentMethod").value("card"))
+                .andExpect(jsonPath("$.onlinePaymentReview").value(false));
+        assertThat(notifications(id, OrderNotification.Kind.ONLINE_PAID)).hasSize(1);
+    }
+
+    /** The customer paid and taps Pay again near the page's end: refused, and the payment is recorded by the webhook. */
+    @Test
+    void aSecondTapAfterPayingNearThePagesEndKeepsThePayment() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "full", null);
+        String form = formToken(token, id);
+        startOk(form);
+        OnlinePayment open = openSession(id);
+        open.setExpiresAt(clock.instant().plus(Duration.ofMinutes(5)));
+        payments.saveAndFlush(open);
+        when(stripe.expireOrReconcile(open.getStripeSessionId())).thenReturn("complete");
+
+        assertCode(start(form), 409, "ONLINE_PAYMENT_DONE");
+        assertThat(openSession(id).getStatus()).isEqualTo(OnlinePaymentStatus.OPEN);
+        webhook("checkout.session.completed", open.getStripeSessionId(), "paid", 5000);
+        order(token, id).andExpect(jsonPath("$.paymentState").value("paid"));
+    }
+
+    /** A payment under review is not payable again, cannot be collected at handover, and is resolved by staff. */
+    @Test
+    void aPaymentUnderReviewCanBeNeitherPaidAgainNorCollected() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "full", null);
+        String form = formToken(token, id);
+        startOk(form);
+        webhook("checkout.session.completed", openSession(id).getStripeSessionId(), "paid", 100);
+        finishItem(id);
+
+        mvc.perform(get("/api/pay/" + form)).andExpect(jsonPath("$.state").value("review"));
+        assertCode(start(form), 409, "ONLINE_PAYMENT_REVIEW");
+        assertCode(request(token, id, "deposit", null), 409, "ONLINE_PAYMENT_REVIEW");
+        assertCode(staff(token, patch("/api/orders/" + id + "/handed-over"), Map.of("handedOver", true, "collectMethod", "cash")), 409, "PAYMENT_PENDING");
+
+        // Staff checked Stripe and records the payment by hand: review and request end together.
+        staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "paid", "method", "card"));
+        order(token, id).andExpect(jsonPath("$.paymentState").value("paid"))
+                .andExpect(jsonPath("$.onlinePaymentReview").value(false))
+                .andExpect(jsonPath("$.onlinePayment").doesNotExist());
+    }
+
+    /** A correction to unpaid changes what is owed: the open page closes. An impossible deposit never reaches Stripe. */
+    @Test
+    void correctingThePaymentClosesTheOpenPageAndBadInputNeverReachesStripe() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "deposit", "method", "cash", "amountPaid", 20));
+        requestOk(token, id, "full", null);
+        startOk(formToken(token, id));
+        String session = openSession(id).getStripeSessionId();
+
+        org.mockito.Mockito.clearInvocations(stripe);
+        MvcResult bad = staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "deposit", "method", "cash", "amountPaid", 60));
+        assertThat(bad.getResponse().getStatus()).isEqualTo(400);
+        verify(stripe, org.mockito.Mockito.never()).expireOrReconcile(anyString());
+        assertThat(openSession(id).getStripeSessionId()).isEqualTo(session);
+
+        staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "unpaid"));
+        verify(stripe).expireOrReconcile(session);
+        assertThat(payments.findByStripeSessionId(session).orElseThrow().getStatus()).isEqualTo(OnlinePaymentStatus.EXPIRED);
+        order(token, id).andExpect(jsonPath("$.onlinePayment.amountDue").value(50.0));
+    }
+
+    /** SEPA and other delayed methods: complete but unpaid waits as processing; failure frees the link, success records. */
+    @Test
+    void aDelayedPaymentMethodWaitsAsProcessing() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "full", null);
+        String form = formToken(token, id);
+        startOk(form);
+        String first = openSession(id).getStripeSessionId();
+
+        webhook("checkout.session.completed", first, "unpaid", 5000, Map.of("status", "complete"));
+        assertThat(payments.findByStripeSessionId(first).orElseThrow().getStatus()).isEqualTo(OnlinePaymentStatus.PROCESSING);
+        mvc.perform(get("/api/pay/" + form)).andExpect(jsonPath("$.state").value("processing"));
+        assertCode(start(form), 409, "ONLINE_PAYMENT_PROCESSING");
+        order(token, id).andExpect(jsonPath("$.paymentState").value("unpaid"));
+
+        webhook("checkout.session.async_payment_failed", first, "unpaid", 5000, Map.of("status", "complete"));
+        assertThat(payments.findByStripeSessionId(first).orElseThrow().getStatus()).isEqualTo(OnlinePaymentStatus.EXPIRED);
+        startOk(form);
+        String second = openSession(id).getStripeSessionId();
+        webhook("checkout.session.completed", second, "unpaid", 5000, Map.of("status", "complete"));
+        webhook("checkout.session.async_payment_succeeded", second, "paid", 5000, Map.of("status", "complete"));
+        order(token, id).andExpect(jsonPath("$.paymentState").value("paid"));
+    }
+
+    /** Pay-only link without an e-mail on file: Stripe asks for it and the order keeps it for the confirmation. */
+    @Test
+    void aPayOnlyCustomerKeepsTheEmailStripeAskedFor() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "full", null);
+        startOk(formToken(token, id));
+        webhook("checkout.session.completed", openSession(id).getStripeSessionId(), "paid", 5000,
+                Map.of("customer_details", Map.of("email", "kundin@example.com")));
+        assertThat(orders.findById(UUID.fromString(id)).orElseThrow().getCustomer().getEmail()).isEqualTo("kundin@example.com");
+        assertThat(notifications(id, OrderNotification.Kind.ONLINE_PAID).getFirst().confirms()).isTrue();
+    }
+
+    /** Staff typed the e-mail in New sale (confirmed at once), then sent the link: the payment mail, not a second confirmation. */
+    @Test
+    void aSaleConfirmedAtOnceGetsThePaymentMailAfterPayingOnline() throws Exception {
+        String token = login();
+        String sat = dayId(token, SAT);
+        String id = firstFreeSale(token, (date, start) -> Map.of("email", "kundin@example.com", "items",
+                List.of(customItem(false, date, start, start + 1, "market", sat, 14.0))));
+        assertThat(notifications(id, OrderNotification.Kind.SALE_CREATED).getFirst().confirms()).isTrue();
+        requestOk(token, id, "full", null);
+        startOk(formToken(token, id));
+        webhook("checkout.session.completed", openSession(id).getStripeSessionId(), "paid", 5000);
+        assertThat(notifications(id, OrderNotification.Kind.ONLINE_PAID).getFirst().confirms()).as("payment mail, not a second confirmation").isFalse();
+    }
+
+    /** A price that leaves nothing to pay ends the request, and raising it again never brings an old request back. */
+    @Test
+    void aPriceThatLeavesNothingToPayEndsTheRequest() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "deposit", "method", "cash", "amountPaid", 25));
+        requestOk(token, id, "full", null);
+        staff(token, patch("/api/orders/" + id + "/price"), Map.of("chargedTotal", 25));
+        order(token, id).andExpect(jsonPath("$.paymentState").value("paid")).andExpect(jsonPath("$.onlinePayment").doesNotExist());
+        staff(token, patch("/api/orders/" + id + "/price"), Map.of("chargedTotal", 40));
+        order(token, id).andExpect(jsonPath("$.paymentState").value("deposit")).andExpect(jsonPath("$.onlinePayment").doesNotExist());
+        assertThat(setStatus(token, id, "in_progress").getResponse().getStatus()).isEqualTo(204);
+
+        String free = customSale(token);
+        requestOk(token, free, "full", null);
+        staff(token, patch("/api/orders/" + free + "/price"), Map.of("chargedTotal", 0));
+        order(token, free).andExpect(jsonPath("$.onlinePayment").doesNotExist());
+        assertThat(setStatus(token, free, "in_progress").getResponse().getStatus()).isEqualTo(204);
+    }
+
+    /** Post orders are paid in full: moving an item to Post while an online deposit is open is refused. */
+    @Test
+    void movingAnItemToPostWithAnOnlineDepositIsRefused() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "deposit", null);
+        assertCode(staff(token, patch("/api/orders/" + id + "/items/" + itemId(id) + "/handoff"), Map.of("postDate", WED)), 409, "ONLINE_DEPOSIT_POST");
+    }
+
+    /** A paid Send link session with no record (e.g. after a restore) puts its order in review instead of being lost. */
+    @Test
+    void aPaidSessionWithoutARecordPutsItsOrderInReview() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        webhook("checkout.session.completed", "cs_test_unknown_after_restore", "paid", 5000,
+                Map.of("metadata", Map.of("purpose", "send_link", "orderId", id)));
+        order(token, id).andExpect(jsonPath("$.onlinePaymentReview").value(true));
+    }
+
+
+    /** Collecting at a partial handover ends the request; a customer who never got the confirmation gets it then. */
+    @Test
+    void collectingAtAPartialHandoverSendsTheHeldConfirmation() throws Exception {
+        String token = login();
+        String sat = dayId(token, SAT);
+        String piece = readyMarketPiece();
+        String id = firstFreeSale(token, (date, start) -> {
+            Map<String, Object> finished = new HashMap<>(finishedItem());
+            finished.put("marketOrnamentId", piece);
+            return Map.of("items", List.of(customItem(false, date, start, start + 1, "market", sat, 14.0), finished));
+        });
+        var stored = orders.findById(UUID.fromString(id)).orElseThrow();
+        stored.getCustomer().setEmail("kundin@example.com"); // added by staff later, never confirmed
+        String finishedId = stored.getOrderItems().stream()
+                .filter(i -> i.getItemKind() != com.artwithgab.awg_tracking.enums.ItemKind.CUSTOM).findFirst().orElseThrow().getId().toString();
+        orders.saveAndFlush(stored);
+        requestOk(token, id, "full", null);
+
+        MvcResult res = staff(token, patch("/api/orders/" + id + "/handed-over"),
+                Map.of("handedOver", true, "itemIds", List.of(finishedId), "collectMethod", "cash"));
+        assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isLessThan(300);
+        order(token, id).andExpect(jsonPath("$.paymentState").value("paid")).andExpect(jsonPath("$.onlinePayment").doesNotExist());
+        assertThat(notifications(id, OrderNotification.Kind.ORDER_CONFIRMED)).hasSize(1);
+        assertThat(notifications(id, OrderNotification.Kind.ORDER_CONFIRMED).getFirst().confirms()).isTrue();
+    }
+
 }

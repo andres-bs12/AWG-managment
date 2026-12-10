@@ -116,7 +116,8 @@ export type OnlinePayment = {
  */
 export type PayView = {
   code: string
-  state: 'due' | 'changed' | 'settled' | 'none'
+  /** review: a payment staff must check in Stripe; processing: a delayed method (e.g. SEPA) is on its way. */
+  state: 'due' | 'changed' | 'settled' | 'none' | 'review' | 'processing'
   mode: OnlinePaymentMode | null
   amountDue: number
   total: number

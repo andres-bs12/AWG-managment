@@ -177,6 +177,9 @@ export const mockApi: Api = {
     setHandedOver: (orderId, handedOver, itemIds, trackingNumber, collectMethod) =>
       later(() => {
         // Send link: without collecting it now, handover waits for the online payment (mirrors OrderService).
+        if (handedOver && collectMethod && getOrder(orderId).onlinePaymentReview) {
+          throw Object.assign(new Error('Check the online payment in Stripe before handover.'), { status: 409, code: 'PAYMENT_PENDING' })
+        }
         if (handedOver && !collectMethod && awaitingOnlinePayment(getOrder(orderId))) {
           throw Object.assign(new Error('This order is waiting for its online payment. Collect the payment or stop the online payment first.'),
             { status: 409, code: 'ONLINE_PAYMENT_PENDING' })

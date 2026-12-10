@@ -21,7 +21,6 @@ import com.artwithgab.awg_tracking.model.OrderItem;
 import com.artwithgab.awg_tracking.payment.StripeClient;
 import com.artwithgab.awg_tracking.repository.OnlinePaymentRepository;
 import com.artwithgab.awg_tracking.repository.OrderRepository;
-import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -64,16 +63,18 @@ public class OnlinePaymentService {
     private final FormLinkPolicy formLinks;
     private final ViewMapper mapper;
     private final ApplicationEventPublisher events;
-    private final EntityManager entityManager;
     private final Clock clock;
 
     // ─── Staff ──────────────────────────────────────────────────────────────
 
-    /** Asks for (or changes) the online payment of a stall sale. A changed amount closes any open Stripe page. */
+    /**
+     * Asks for (or changes) the online payment of a stall sale. Every check runs before Stripe is called, so a
+     * refused request never closes the customer's open page; a changed amount closes it.
+     */
     @Transactional
     public OrderDto request(UUID orderId, OnlinePaymentMode mode, BigDecimal deposit) {
         calendarService.lockSchedule();
-        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        Order order = lockedOrder(orderId);
         if (order.isCancelled()) throw new ConflictException("This order was cancelled.").code("ORDER_CANCELLED");
         if (order.getSource() == OrderSource.WEB) {
             throw new ConflictException("Web shop orders are paid in the shop.").code("WEB_ORDER");
@@ -82,6 +83,7 @@ public class OnlinePaymentService {
         if (order.getPaymentState() == PaymentState.PAID || order.getTotal().signum() <= 0) {
             throw new ConflictException("This order is already paid.").code("ALREADY_PAID");
         }
+        if (order.isOnlinePaymentReview()) throw reviewFirst();
         if (!stripe.isConfigured()) throw unavailable();
         BigDecimal amount = null;
         if (mode == OnlinePaymentMode.DEPOSIT) {
@@ -97,16 +99,12 @@ public class OnlinePaymentService {
                 throw new BadRequestException("A deposit must be more than 0 and less than the total.").code("VALIDATION").field("deposit");
             }
         }
-        boolean first = order.getOnlinePaymentMode() == null;
-        boolean changed = first || order.getOnlinePaymentMode() != mode
+        boolean changed = order.getOnlinePaymentMode() != mode
                 || (amount != null && (order.getOnlinePaymentDeposit() == null || order.getOnlinePaymentDeposit().compareTo(amount) != 0));
-        if (first) order.setOnlinePaymentAfterConfirmation(order.isFormSubmitted());
+        if (changed) closeBeforeChange(order);
         order.setOnlinePaymentMode(mode);
         order.setOnlinePaymentDeposit(amount);
-        if (changed) {
-            order.setOnlinePaymentRequestedAt(clock.instant());
-            if (!first) closeOpenSessions(order);
-        }
+        if (changed) order.setOnlinePaymentRequestedAt(clock.instant());
         return mapper.order(order);
     }
 
@@ -114,35 +112,58 @@ public class OnlinePaymentService {
     @Transactional
     public OrderDto stop(UUID orderId) {
         calendarService.lockSchedule();
-        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        Order order = lockedOrder(orderId);
         if (clearRequest(order)) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.ORDER_CONFIRMED));
         return mapper.order(order);
     }
 
     /**
-     * Ends the request without an online payment (staff recorded a payment, stopped it, or cancelled the order) and
-     * closes open Stripe pages. Returns true when the customer completed the form while the payment was pending and so
-     * never received the order confirmation: the caller sends it with its own event. Runs in the caller's transaction.
+     * Ends the request without an online payment (staff recorded a payment, stopped it, or cancelled the order).
+     * The open Stripe pages are closed first: if one was paid meanwhile the caller's change is refused (409
+     * {@code ONLINE_PAYMENT_ARRIVED}) and the webhook records the payment against the unchanged order.
+     * Call it after the caller's own checks and before its changes, holding the schedule lock.
+     * Returns true when the customer has an e-mail but no order confirmation yet (it waited for the payment):
+     * the caller publishes {@code ORDER_CONFIRMED}.
      */
     public boolean clearRequest(Order order) {
         if (order.getOnlinePaymentMode() == null) return false;
-        boolean owed = order.isFormSubmitted() && !order.isOnlinePaymentAfterConfirmation() && !order.isCancelled();
+        closeBeforeChange(order);
         order.setOnlinePaymentMode(null);
         order.setOnlinePaymentDeposit(null);
         order.setOnlinePaymentRequestedAt(null);
-        closeOpenSessions(order);
-        return owed;
+        return confirmationOwed(order);
     }
 
-    /** Closes the order's open Stripe pages (price changed, request changed or ended). Best effort; the job retries. */
-    public void closeOpenSessions(Order order) {
+    /** The customer has an e-mail and never got the order confirmation (it waited for the online payment). */
+    static boolean confirmationOwed(Order order) {
+        Customer c = order.getCustomer();
+        return !order.isConfirmationSent() && !order.isCancelled() && c != null && !blank(c.getEmail());
+    }
+
+    /**
+     * Closes the order's open Stripe pages before a change to what is owed. A page that was paid meanwhile is left
+     * for the webhook (or the job) and the change is refused, so the payment is recorded against the order as it
+     * was. Other failures are best effort: the reconcile job closes the page later.
+     */
+    public void closeBeforeChange(Order order) {
+        if (expireOpenSessions(order)) {
+            throw new ConflictException("A card payment for this order just came in. Reload the order in a minute.")
+                    .code("ONLINE_PAYMENT_ARRIVED");
+        }
+    }
+
+    /** Expires every open page; returns true when Stripe says one was completed instead (left open, not recorded). */
+    private boolean expireOpenSessions(Order order) {
+        boolean arrived = false;
         for (OnlinePayment p : payments.findByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.OPEN)) {
             try {
-                close(p);
+                if ("complete".equals(stripe.expireOrReconcile(p.getStripeSessionId()))) arrived = true;
+                else p.setStatus(OnlinePaymentStatus.EXPIRED);
             } catch (RuntimeException e) {
                 log.warn("Could not close Send link session of order {}; the reconcile job retries", order.getCode());
             }
         }
+        return arrived;
     }
 
     // ─── Customer (public, behind the form token) ───────────────────────────
@@ -159,46 +180,46 @@ public class OnlinePaymentService {
      */
     @Transactional
     public PayStartResponse start(String token, String locale) {
-        Order order = find(token);
+        // An unknown link is refused before any lock (no existence oracle); the order is read once, under the locks.
+        UUID id = tokenId(token);
         if (!stripe.isConfigured()) throw unavailable();
-        // Authorise by token first, then serialise with the webhook, the job and staff changes.
         calendarService.lockSchedule();
-        entityManager.refresh(order);
-        if (order.isCancelled()) throw new ResourceNotFoundException("This order was cancelled.").code("FORM_CANCELLED");
+        Order order = checkLink(orderRepository.findForHandover(id).orElseThrow(() -> new ResourceNotFoundException("This link is not valid.")));
         if (order.isUnconfirmedWeb()) throw new ConflictException("This order is waiting for its online payment.").code("PAYMENT_PENDING");
         if (!order.isAwaitingOnlinePayment()) {
-            throw order.getPaymentState() == PaymentState.PAID
-                    ? new ConflictException("This order is already paid.").code("ONLINE_PAYMENT_DONE")
+            throw order.getPaymentState() == PaymentState.PAID ? alreadyPaid()
                     : new ConflictException("No online payment is open for this order.").code("ONLINE_PAYMENT_NOT_REQUESTED");
+        }
+        if (order.isOnlinePaymentReview()) {
+            throw new ConflictException("We are checking a payment for this order. Please write to us.").code("ONLINE_PAYMENT_REVIEW");
+        }
+        if (payments.existsByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.PROCESSING)) {
+            throw new ConflictException("Your payment is being processed.").code("ONLINE_PAYMENT_PROCESSING");
         }
         BigDecimal due = order.onlineAmountDue();
         if (due.signum() <= 0) throw new ConflictException("The amount to pay changed. Please contact us.").code("ONLINE_PAYMENT_CHANGED");
-        if (locale != null) order.setLocale(locale);
         Instant now = clock.instant();
-        List<OnlinePayment> open = payments.findByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.OPEN);
         // A second tap or tab gets the same page, so the customer cannot pay twice by accident.
-        for (OnlinePayment p : open) {
+        for (OnlinePayment p : payments.findByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.OPEN)) {
             if (p.getAmount().compareTo(due) == 0 && p.getExpiresAt().isAfter(now.plus(REUSE_MARGIN))) {
                 return new PayStartResponse(p.getCheckoutUrl());
             }
         }
-        for (OnlinePayment p : open) close(p);
-        if (!order.isAwaitingOnlinePayment()) throw new ConflictException("This order is already paid.").code("ONLINE_PAYMENT_DONE");
-        if (order.onlineAmountDue().compareTo(due) != 0) {
-            throw new ConflictException("The amount to pay changed. Please contact us.").code("ONLINE_PAYMENT_CHANGED");
-        }
-        UUID id = UUID.randomUUID();
+        // A page paid meanwhile is recorded by the webhook against this unchanged order; nothing is recorded here.
+        if (expireOpenSessions(order)) throw alreadyPaid();
+        if (locale != null) order.setLocale(locale);
+        UUID paymentId = UUID.randomUUID();
         Instant expires = now.plus(SESSION_LIFETIME);
         Customer customer = order.getCustomer();
-        String email = customer == null || customer.getEmail() == null || customer.getEmail().isBlank() ? null : customer.getEmail().trim();
-        StripeClient.Session session = stripe.createPaymentSession(id.toString(), order.getId().toString(), order.getCode(), email,
+        String email = customer == null || blank(customer.getEmail()) ? null : customer.getEmail().trim();
+        StripeClient.Session session = stripe.createPaymentSession(paymentId.toString(), order.getId().toString(), order.getCode(), email,
                 lineName(order), due, expires, order.getLocale());
         if (session.id() == null || !session.id().startsWith("cs_") || session.url() == null || session.url().isBlank()) {
             log.warn("Stripe returned an unusable payment session for order {}", order.getCode());
             throw new StripeClient.PaymentProviderException();
         }
         OnlinePayment p = new OnlinePayment();
-        p.setId(id);
+        p.setId(paymentId);
         p.setOrder(order);
         p.setStripeSessionId(session.id());
         p.setCheckoutUrl(session.url());
@@ -218,32 +239,55 @@ public class OnlinePaymentService {
      */
     @Transactional
     public boolean handleEvent(JsonNode event) {
+        String type = event.path("type").asString("");
         JsonNode session = event.path("data").path("object");
+        boolean purpose = StripeClient.SEND_LINK_PURPOSE.equals(session.path("metadata").path("purpose").asString(""));
+        // Only Checkout Session events are used; anything else of ours (payment_intent.*) is acknowledged, unlocked.
+        if (!type.startsWith("checkout.session.")) return purpose;
         String sessionId = session.path("id").asString("");
-        if (sessionId.isEmpty()) return false;
-        boolean ours = StripeClient.SEND_LINK_PURPOSE.equals(session.path("metadata").path("purpose").asString(""));
-        if (!ours && payments.findByStripeSessionId(sessionId).isEmpty()) return false;
+        if (sessionId.isEmpty()) return purpose;
+        if (!purpose && !payments.existsByStripeSessionId(sessionId)) return false;
+        // Nothing is loaded before the lock, so the rows read after it are fresh (two deliveries of one event).
         calendarService.lockSchedule();
         Optional<OnlinePayment> found = payments.findByStripeSessionId(sessionId);
         if (found.isEmpty()) {
-            if ("paid".equals(session.path("payment_status").asString(""))) {
-                log.error("PAID Send link session {} has no record; check it in Stripe", sessionId);
-            } else {
-                log.warn("Stripe event for unknown Send link session {}", sessionId);
-            }
+            recordUnknown(sessionId, session);
             return true;
         }
         OnlinePayment p = found.get();
-        switch (event.path("type").asString("")) {
+        orderRepository.findForHandover(p.getOrder().getId());
+        switch (type) {
             case "checkout.session.completed", "checkout.session.async_payment_succeeded" -> settle(p, session);
             case "checkout.session.expired", "checkout.session.async_payment_failed" -> {
-                if (p.getStatus() == OnlinePaymentStatus.OPEN) p.setStatus(OnlinePaymentStatus.EXPIRED);
+                // A failed delayed payment frees the customer's link to pay again.
+                if (p.getStatus() == OnlinePaymentStatus.OPEN || p.getStatus() == OnlinePaymentStatus.PROCESSING) {
+                    p.setStatus(OnlinePaymentStatus.EXPIRED);
+                }
             }
             default -> {
-                // Other events are not used.
+                // Other session events are not used.
             }
         }
         return true;
+    }
+
+    /** A paid Send link session with no row (e.g. after a database restore): the order goes to review. */
+    private void recordUnknown(String sessionId, JsonNode session) {
+        if (!"paid".equals(session.path("payment_status").asString(""))) {
+            log.warn("Stripe event for unknown Send link session {}", sessionId);
+            return;
+        }
+        log.error("PAID Send link session {} has no record; check it in Stripe", sessionId);
+        UUID orderId;
+        try {
+            orderId = UUID.fromString(session.path("metadata").path("orderId").asString(""));
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+        orderRepository.findForHandover(orderId).ifPresent(order -> {
+            order.setOnlinePaymentReview(true);
+            events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.ONLINE_PAYMENT_REVIEW));
+        });
     }
 
     /** Sessions past their hour that no webhook closed: ask Stripe what happened (paid → recorded, else expired). */
@@ -251,19 +295,21 @@ public class OnlinePaymentService {
     @Transactional
     public void reconcile() {
         Instant cutoff = clock.instant().minus(Duration.ofMinutes(2));
-        if (payments.findByStatusAndExpiresAtBefore(OnlinePaymentStatus.OPEN, cutoff).isEmpty()) return;
+        if (!payments.existsByStatusAndExpiresAtBefore(OnlinePaymentStatus.OPEN, cutoff)) return;
         calendarService.lockSchedule();
         for (OnlinePayment p : payments.findByStatusAndExpiresAtBefore(OnlinePaymentStatus.OPEN, cutoff)) {
             try {
-                close(p);
+                // Same row lock as the customer form, so neither overwrites the other's change.
+                orderRepository.findForHandover(p.getOrder().getId());
+                closeAndRecord(p);
             } catch (RuntimeException e) {
                 log.warn("Could not reconcile Send link session of order {}; will retry", p.getOrder().getCode());
             }
         }
     }
 
-    /** Expires an open session; if Stripe says it was paid meanwhile, the payment is recorded instead. */
-    private void close(OnlinePayment p) {
+    /** Job and webhook only (nothing is refused afterwards): expires a page, or records it if Stripe says it was paid. */
+    private void closeAndRecord(OnlinePayment p) {
         if (p.getStatus() != OnlinePaymentStatus.OPEN) return;
         String status = stripe.expireOrReconcile(p.getStripeSessionId());
         if ("complete".equals(status)) settle(p, stripe.retrieveSession(p.getStripeSessionId()));
@@ -271,13 +317,23 @@ public class OnlinePaymentService {
     }
 
     /**
-     * Records a paid session. Anything unexpected (amount, currency, a cancelled order, a request that changed or
-     * was already settled, i.e. paid twice) is kept for staff to check in Stripe instead of being recorded.
+     * Records a completed session. Anything unexpected (amount, currency, a cancelled order, a request that changed or
+     * was already settled, i.e. paid twice) is kept for staff to check in Stripe instead of being recorded. A delayed
+     * method (complete but unpaid) waits as PROCESSING for async_payment_succeeded or async_payment_failed.
+     * The caller holds the schedule lock and read the session and the order after it.
      */
     private void settle(OnlinePayment p, JsonNode session) {
-        if (session == null || !"paid".equals(session.path("payment_status").asString(""))) return;
+        if (session == null) return;
+        // Recorded once. A page marked expired that Stripe reports paid is still money received: settled or reviewed.
         if (p.getStatus() == OnlinePaymentStatus.PAID || p.getStatus() == OnlinePaymentStatus.REVIEW) return;
         Order order = p.getOrder();
+        if (!"paid".equals(session.path("payment_status").asString(""))) {
+            if ("complete".equals(session.path("status").asString("")) && p.getStatus() == OnlinePaymentStatus.OPEN) {
+                p.setStatus(OnlinePaymentStatus.PROCESSING);
+                log.info("Send link payment of order {} is processing (delayed method)", order.getCode());
+            }
+            return;
+        }
         Instant now = clock.instant();
         p.setPaidAt(now);
         long expectedCents = p.getAmount().movePointRight(2).longValueExact();
@@ -305,13 +361,16 @@ public class OnlinePaymentService {
         order.setOnlinePaymentMode(null);
         order.setOnlinePaymentDeposit(null);
         order.setOnlinePaymentRequestedAt(null);
-        // A pay-only link: staff had filled in everything, so the payment completes the order.
+        // A pay-only link: Stripe asked for the e-mail staff did not have; the confirmation goes there.
+        Customer customer = order.getCustomer();
+        String stripeEmail = session.path("customer_details").path("email").asString("").trim();
+        if (customer != null && blank(customer.getEmail()) && validEmail(stripeEmail)) customer.setEmail(stripeEmail);
+        // Staff had filled in everything, so the payment completes the order.
         if (!order.isFormSubmitted() && formComplete(order)) order.setFormSubmitted(true);
-        // The e-mail reads onlinePaymentAfterConfirmation after commit, so it is left as it was.
         for (OnlinePayment other : payments.findByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.OPEN)) {
             if (other == p) continue;
             try {
-                close(other);
+                closeAndRecord(other);
             } catch (RuntimeException e) {
                 log.warn("Could not close another Send link session of order {}; the reconcile job retries", order.getCode());
             }
@@ -325,19 +384,33 @@ public class OnlinePaymentService {
     /** Same lookup and errors as the QR form, so a dead link reads the same everywhere. */
     private Order find(String token) {
         if (token == null || token.length() < 20 || token.length() > 100) throw new ResourceNotFoundException("This link is not valid.");
-        Order order = orderRepository.findByFormToken(token).orElseThrow(() -> new ResourceNotFoundException("This link is not valid."));
+        return checkLink(orderRepository.findByFormToken(token).orElseThrow(() -> new ResourceNotFoundException("This link is not valid.")));
+    }
+
+    private UUID tokenId(String token) {
+        if (token == null || token.length() < 20 || token.length() > 100) throw new ResourceNotFoundException("This link is not valid.");
+        return orderRepository.findIdByFormToken(token).orElseThrow(() -> new ResourceNotFoundException("This link is not valid."));
+    }
+
+    private Order checkLink(Order order) {
         if (order.isCancelled()) throw new ResourceNotFoundException("This order was cancelled.").code("FORM_CANCELLED");
         if (formLinks.isExpired(order)) throw new ResourceNotFoundException("This link has expired.").code("FORM_EXPIRED");
         return order;
+    }
+
+    private Order lockedOrder(UUID orderId) {
+        return orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
     }
 
     private PayViewDto payView(Order order) {
         BigDecimal paid = order.getAmountPaid() == null ? BigDecimal.ZERO : order.getAmountPaid();
         BigDecimal due = order.onlineAmountDue();
         String state;
-        if (order.isAwaitingOnlinePayment()) state = due.signum() > 0 ? "due" : "changed";
-        else state = order.getOnlinePaymentMode() == null && order.getPaymentState() != PaymentState.PAID ? "none" : "settled";
         if (order.getPaymentState() == PaymentState.PAID) state = "settled";
+        else if (!order.isAwaitingOnlinePayment()) state = "none";
+        else if (order.isOnlinePaymentReview()) state = "review";
+        else if (payments.existsByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.PROCESSING)) state = "processing";
+        else state = due.signum() > 0 ? "due" : "changed";
         BigDecimal balanceAfter = order.balanceDue().subtract(due).max(BigDecimal.ZERO);
         return new PayViewDto(order.getCode(), state, order.getOnlinePaymentMode(), due, order.getTotal(), paid, balanceAfter,
                 stripe.isConfigured());
@@ -362,6 +435,18 @@ public class OnlinePaymentService {
         boolean deposit = order.getOnlinePaymentMode() == OnlinePaymentMode.DEPOSIT;
         return (en ? "ArtWithGab order " : "ArtWithGab Bestellung ") + order.getCode()
                 + (deposit ? (en ? " · deposit" : " · Anzahlung") : "");
+    }
+
+    private static ApiException alreadyPaid() {
+        return new ConflictException("This order is already paid.").code("ONLINE_PAYMENT_DONE");
+    }
+
+    private static ApiException reviewFirst() {
+        return new ConflictException("Check the last online payment in Stripe and mark it reviewed first.").code("ONLINE_PAYMENT_REVIEW");
+    }
+
+    private static boolean validEmail(String value) {
+        return value.length() <= 254 && value.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
     }
 
     private static ApiException unavailable() {

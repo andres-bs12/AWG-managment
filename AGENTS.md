@@ -327,12 +327,17 @@ depósito). Si ya está todo, el enlace es solo de pago. **«Solo cuando se paga
 empieza la pintura y la entrega exige cobrar. Plan, decisiones y casos límite: `tasks/send-link-plan-2026-12-10.md`;
 contrato HTTP en `docs/frontend-api-swap.md` («Send link»).
 
-- **Backend hecho** (Flyway **V26**: columnas `orders.online_payment_*` y tabla `online_payment`): pedir/parar el pago
+- **Backend hecho** (Flyway **V26**: columnas `orders.online_payment_*`, `orders.confirmation_sent` y tabla `online_payment`): pedir/parar el pago
   (staff), `GET/POST /api/pay/{token}` (público), webhook que nunca borra el pedido, revisión en Needs attention (pagado
   dos veces, importe raro, pedido cancelado), 48 h sin pago → Needs attention, job de conciliación, un solo correo de
   confirmación. Depósito nunca con Post. Guardado parcial del staff (`PUT /api/orders/{id}/customer-details`, hecho por
   Gemini 4 Carbon y corregido por Claude para no cambiar el envío del cliente). Capa de datos del frontend (contratos,
-  HTTP, mock, textos de error) hecha. 414 pruebas de backend en verde.
+  HTTP, mock, textos de error) hecha. **Revisión de Gemini Neon:** «not safe to ship», 10 defectos reales (pago que
+  llega mientras el staff cambia algo, campos escritos sin el lock compartido, revisión que dejaba pagar otra vez,
+  métodos diferidos tipo SEPA, correo de Stripe ignorado, confirmaciones duplicadas, precio que no cerraba la espera,
+  Post con depósito); todos arreglados con una prueba cada uno, causas en `docs/reglas-aprendidas.md` §6.1.
+  439 pruebas de backend en verde. Cambio visible: una sola confirmación por pedido (si el staff puso el correo en
+  New sale, completar el formulario ya no manda una segunda).
 - **Pendiente:** prototipo interactivo para la aprobación del dueño (regla del 9 dic) y, tras su «aprobado», las pantallas:
   paso 3 de New sale («Customer is here» / «Send link»), tarjeta en el detalle del pedido, formulario del staff, botón de
   pago en el formulario QR, página `/pay/:token`, Track tras volver de Stripe, etiqueta en Agenda y Needs attention.

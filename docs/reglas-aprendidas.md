@@ -130,6 +130,56 @@ Este archivo destila lo que salió mal y lo que el dueño corrigió una y otra v
 - Tras desplegar algo que toca pagos: la compra de prueba 4242 sigue pendiente (ver `docs/checklist-lanzamiento.md`).
 - Al pasar valores por `ssh host comando args`, citarlos con `printf %q`: ssh une los argumentos y el shell remoto expande `$…`. Un hash bcrypt sin citar quedó guardado roto y bloqueó el login (2026-11-22, `deploy/reset-staff-password.sh`).
 
+## 6.1 Dinero y estados: lista de control antes de pedir revisión (lección de Neon, Send link, 2026-12-10)
+
+Neon encontró 10 defectos reales en el backend de pago online que escribió Claude, y 14 pruebas en verde no vieron
+ninguno: todas probaban un paso a la vez, sin nada que ocurra **entre** dos pasos. El dueño pidió aprender por qué
+pasaron. Causa de cada uno y regla que lo evita:
+
+1. **Guardar y luego lanzar un error en la misma transacción borra lo guardado.** `start()` registraba un pago
+   recién confirmado por Stripe y después lanzaba 409: el rollback deshacía el pago. Regla: un camino que rechaza
+   (lanza) nunca registra antes efectos que deben quedar; si descubre que algo externo ya pasó (pago completado),
+   rechaza **sin registrarlo** y deja que el webhook o el job lo registren contra el estado intacto.
+2. **Bloquear solo el código nuevo no basta: hay que bloquear a todos los que escriben el mismo campo.** Los caminos
+   nuevos tomaban `ScheduleLock`, pero «Mark paid», cambiar el precio y entregar escribían los mismos campos sin él, y
+   `Order` no tiene `@Version`. Regla: para cada campo compartido, listar con `grep` **todos** los métodos que lo
+   escriben y comprobar que todos toman el mismo lock y releen tras tomarlo (`lockSchedule()` y luego
+   `findForHandover`).
+3. **Cambiar el estado antes de llamar a algo que lo lee.** Se borraba la petición de pago y después se cerraba la
+   sesión de Stripe, que comparaba contra la petición ya borrada y mandaba un pago bueno a revisión. Regla: antes de
+   llamar a un método, leer qué estado consulta; reconciliar lo externo **antes** de cambiar lo local.
+4. **Un estado nuevo sin recorrer todas las puertas.** «Review» dejaba el pedido pagable otra vez y cobrable en la
+   entrega. Regla: al añadir un estado, hacer la tabla estado × punto de entrada (staff, cliente, webhook, job,
+   entrega, pintura, correo) y decidir cada celda con una prueba.
+5. **Llamadas externas antes de validar.** Stripe caducaba una sesión y luego una validación devolvía 400: la base de
+   datos se deshacía, Stripe no. Regla: validar todo lo que puede fallar **antes** de la primera llamada externa.
+6. **No modelar todos los estados del proveedor.** Se supuso que «complete» siempre trae dinero; con métodos
+   diferidos (SEPA) llega `complete` + `unpaid` días antes del dinero. Regla: enumerar los estados reales de la API
+   externa (y su documentación en el propio repo, aquí `StripeClient`) antes de escribir el `switch`.
+7. **El plan prometía algo que el código no hacía** (guardar el e-mail que Stripe pide en «solo pago»). Regla: antes
+   de la revisión, repasar cada promesa del plan y señalar la línea que la cumple.
+8. **Usar un indicador parecido en lugar del hecho real.** «Formulario enviado» no significa «confirmación
+   enviada»: salían dos confirmaciones. Y el correo, que corre después del commit, releía campos que otra petición ya
+   había cambiado. Regla: guardar el hecho («confirmación enviada») en el momento en que ocurre, y que lo que corre
+   después del commit use una foto tomada al publicar el evento, no el estado actual.
+9. **Transiciones que terminan un estado sin terminarlo.** Bajar el precio hasta pagado o a 0 € dejaba la espera de
+   pago activa. Regla: listar todas las formas de salir de un estado (pago, precio, cancelación, entrega, parar) y que
+   cada una lo cierre.
+10. **Una regla de negocio comprobada solo al entrar.** «Post solo paga completo» se validaba al pedir el pago, pero
+    cambiar la entrega a Post después la rompía. Regla: una invariante se comprueba en **cada** mutación que puede
+    romperla.
+
+11. **(Al arreglarlo) leer fresco tras un lock sin trucos de JPA.** Probé `entityManager.clear()`, `refresh` con lock y
+    `detach`: los tres rompieron pruebas (borran cambios aún no escritos de una transacción envolvente o dejan copias
+    sueltas; `refresh` con lock y cascada lanza un NPE interno de Hibernate 7). Regla: resolver el token a un id con
+    una consulta escalar (`findIdByFormToken`), tomar el lock y cargar el pedido **una sola vez** con
+    `findForHandover`; nada cargado antes del lock.
+
+**Pruebas que faltaban y ahora son obligatorias en código de dinero:** «el pago llega mientras el staff hace X»
+(una por cada acción del staff), «doble toque», «el webhook no llega» (job), «estado del proveedor intermedio»,
+y un test por cada celda de la tabla del punto 4. **Proceso:** el autor repasa esta lista antes de pedir la revisión
+cruzada; la revisión la hace otro modelo y, si dice «not safe to ship», hay segunda pasada solo sobre los arreglos.
+
 ## 7. Staff
 
 - Inglés, formato de dinero inglés, botones grandes de 56 px, diálogos con una **X arriba a la derecha** (44 px), Escape y toque fuera para cerrar sin actuar; ya no hay botón «Not yet» (dueño, 2026-11-12: le hacía perder tiempo), sin texto repetido (fecha/subtítulo/colores junto a muestras).

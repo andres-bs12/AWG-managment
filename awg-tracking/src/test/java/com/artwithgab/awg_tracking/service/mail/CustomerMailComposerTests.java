@@ -65,8 +65,62 @@ class CustomerMailComposerTests {
 
     @Test void anOnlinePaymentAfterTheConfirmationSendsThePaymentMail() {
         Order order = order("luna@example.com");
-        order.setOnlinePaymentAfterConfirmation(true);
+        order.setConfirmationSent(true);
         assertThat(CustomerMailComposer.choose(OrderNotification.Kind.ONLINE_PAID, order)).isEqualTo(CustomerMailComposer.Template.PAYMENT);
+    }
+
+    /** Neon review: staff typed the e-mail in New sale (confirmed at once), then sent the link: no second confirmation. */
+    @Test void oneConfirmationPerOrderAcrossSaleOnlinePaymentAndForm() {
+        Order order = order("luna@example.com");
+        var sale = OrderNotification.from(order, OrderNotification.Kind.SALE_CREATED);
+        assertThat(CustomerMailComposer.choose(sale, order)).isEqualTo(CustomerMailComposer.Template.CONFIRMED);
+        assertThat(order.isConfirmationSent()).isTrue();
+        var paid = OrderNotification.from(order, OrderNotification.Kind.ONLINE_PAID);
+        assertThat(CustomerMailComposer.choose(paid, order)).isEqualTo(CustomerMailComposer.Template.PAYMENT);
+        var form = OrderNotification.from(order, OrderNotification.Kind.FORM_COMPLETED);
+        assertThat(CustomerMailComposer.choose(form, order)).isNull();
+    }
+
+    /** Pay before the form: the payment confirms, the form completed afterwards sends nothing more. */
+    @Test void paymentBeforeTheFormConfirmsOnce() {
+        Order order = order("luna@example.com");
+        order.setOnlinePaymentMode(com.artwithgab.awg_tracking.enums.OnlinePaymentMode.FULL);
+        assertThat(CustomerMailComposer.choose(OrderNotification.from(order, OrderNotification.Kind.SALE_CREATED), order)).isNull();
+        assertThat(order.isConfirmationSent()).isFalse();
+        order.setOnlinePaymentMode(null);
+        assertThat(CustomerMailComposer.choose(OrderNotification.from(order, OrderNotification.Kind.ONLINE_PAID), order))
+                .isEqualTo(CustomerMailComposer.Template.CONFIRMED);
+        assertThat(CustomerMailComposer.choose(OrderNotification.from(order, OrderNotification.Kind.FORM_COMPLETED), order)).isNull();
+    }
+
+    /** A sale without an e-mail confirms nothing, so the customer's form still sends the confirmation. */
+    @Test void aSaleWithoutEmailLeavesTheConfirmationToTheForm() {
+        Order order = order("");
+        OrderNotification.from(order, OrderNotification.Kind.SALE_CREATED);
+        assertThat(order.isConfirmationSent()).isFalse();
+        order.getCustomer().setEmail("luna@example.com");
+        assertThat(CustomerMailComposer.choose(OrderNotification.from(order, OrderNotification.Kind.FORM_COMPLETED), order))
+                .isEqualTo(CustomerMailComposer.Template.CONFIRMED);
+    }
+
+    /** Neon review: the mail runs after commit; what was true at publish time decides, not the order changed since. */
+    @Test void theDecisionIsTakenWhenTheEventIsPublished() {
+        Order order = order("luna@example.com");
+        order.setOnlinePaymentMode(com.artwithgab.awg_tracking.enums.OnlinePaymentMode.FULL);
+        var heldForm = OrderNotification.from(order, OrderNotification.Kind.FORM_COMPLETED);
+        order.setOnlinePaymentMode(null); // staff stopped the online payment before the mail ran
+        assertThat(CustomerMailComposer.choose(heldForm, order)).isNull();
+    }
+
+    /** An address edit while the confirmation waits for the payment would be the customer's first mail. */
+    @Test void noAddressMailBeforeTheHeldConfirmation() {
+        Order order = order("luna@example.com");
+        order.setDeliveryAddress(new com.artwithgab.awg_tracking.model.Address("Hauptstraße 1", null, "Wien", "1210"));
+        order.setOnlinePaymentMode(com.artwithgab.awg_tracking.enums.OnlinePaymentMode.FULL);
+        assertThat(CustomerMailComposer.choose(OrderNotification.from(order, OrderNotification.Kind.ADDRESS_CHANGED), order)).isNull();
+        order.setConfirmationSent(true);
+        assertThat(CustomerMailComposer.choose(OrderNotification.from(order, OrderNotification.Kind.ADDRESS_CHANGED), order))
+                .isEqualTo(CustomerMailComposer.Template.ADDRESS);
     }
 
     @Test void stallCustomerWithoutEmailYetGetsNothing() {

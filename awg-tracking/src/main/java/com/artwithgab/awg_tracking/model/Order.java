@@ -126,9 +126,9 @@ public class Order {
     /** When staff last asked for the online payment; after 48 h without payment the order needs attention. */
     private Instant onlinePaymentRequestedAt;
 
-    /** The customer already had the order confirmation when the payment was requested (payment e-mail follows). */
-    @Column(nullable = false)
-    private boolean onlinePaymentAfterConfirmation = false;
+    /** The customer got the order confirmation e-mail; set where the event is published (one per order). */
+    @Column(name = "confirmation_sent", nullable = false)
+    private boolean confirmationSent = false;
 
     /** A paid online payment staff must check in Stripe; "Mark reviewed" clears it. */
     @Column(nullable = false)

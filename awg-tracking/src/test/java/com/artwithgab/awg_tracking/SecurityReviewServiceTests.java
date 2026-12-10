@@ -38,7 +38,11 @@ class SecurityReviewServiceTests {
         for (CheckoutStatus status : new CheckoutStatus[]{CheckoutStatus.PENDING, CheckoutStatus.REVIEW}) {
             Order order = pending(status);
             when(orders.findByCodeIgnoreCase(order.getCode())).thenReturn(Optional.of(order));
-            when(orders.findByFormToken(order.getFormToken())).thenReturn(Optional.of(order));
+            org.mockito.Mockito.lenient().when(orders.findByFormToken(order.getFormToken())).thenReturn(Optional.of(order));
+            // The form submit resolves the link to an id, then reads the order once with its row lock.
+            java.util.UUID id = java.util.UUID.randomUUID();
+            when(orders.findIdByFormToken(order.getFormToken())).thenReturn(Optional.of(id));
+            when(orders.findForHandover(id)).thenReturn(Optional.of(order));
             var address = assertThrows(ConflictException.class,
                     () -> tracking.updateViennaAddress(order.getCode(), order.getFormToken(), null));
             assertEquals("PAYMENT_PENDING", address.getCode());

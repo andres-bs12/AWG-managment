@@ -16,6 +16,10 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, org.springf
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findForHandover(@org.springframework.data.repository.query.Param("id") UUID id);
 
+    /** The order behind a form link, without loading it: writers then read it once, already holding its row lock. */
+    @Query("select o.id from Order o where o.formToken = :token")
+    Optional<UUID> findIdByFormToken(@org.springframework.data.repository.query.Param("token") String token);
+
     @Query("select o from Order o join fetch o.customer where upper(o.code) = upper(:code)")
     Optional<Order> findByCodeIgnoreCase(String code);
 

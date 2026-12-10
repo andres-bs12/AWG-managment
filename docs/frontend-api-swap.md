@@ -168,19 +168,33 @@ Staff (bearer):
   `OrderSummary` adds `awaitingOnlinePayment`, `onlinePaymentRequestedAt`, `onlinePaymentReview`.
 - Hold: starting a painting → `409 ONLINE_PAYMENT_PENDING` (one already under way may finish); handover without
   `collectMethod` → `409 ONLINE_PAYMENT_PENDING`; with it, the request ends. A payment recorded with
-  `/payment-state` (paid or deposit) and a cancellation end the request too.
+  `/payment-state` (paid or deposit, which also clears `onlinePaymentReview`), a cancellation and a price that leaves
+  nothing to pay (paid, or 0 €) end the request too. Moving an item to Post during an online deposit →
+  `409 ONLINE_DEPOSIT_POST`.
+- A card payment can land while staff act: every change to what is owed (payment state, price, request, stop,
+  collect at handover, cancel) first closes the open Stripe page; if Stripe says it was paid meanwhile the change is
+  refused with `409 ONLINE_PAYMENT_ARRIVED` and the webhook records the payment against the unchanged order.
+- Under review (`onlinePaymentReview`): the customer cannot pay again, staff cannot request again
+  (`409 ONLINE_PAYMENT_REVIEW`) nor collect at handover (`409 PAYMENT_PENDING`).
 - Needs attention adds orders unpaid 48 h after the request and orders with `onlinePaymentReview`.
 
 Customer (public, the form token from the customer's link, rate limited):
-- `GET /api/pay/{token}` → `{ code, state: "due" | "changed" | "settled" | "none", mode, amountDue, total, amountPaid,
-  balanceAfter, available }`. Dead links answer like the form (`404`, `FORM_CANCELLED`, `FORM_EXPIRED`).
+- `GET /api/pay/{token}` → `{ code, state: "due" | "changed" | "settled" | "none" | "review" | "processing", mode,
+  amountDue, total, amountPaid, balanceAfter, available }`. `review`: a payment staff must check; `processing`: a
+  delayed method (e.g. SEPA) is on its way. Dead links answer like the form (`404`, `FORM_CANCELLED`, `FORM_EXPIRED`).
 - `POST /api/pay/{token}` `{ locale?: "de" | "en" }` → `{ checkoutUrl }` (Stripe, one hour). A second call reuses the
   open page; the amount always comes from the order. `409 ONLINE_PAYMENT_DONE`, `ONLINE_PAYMENT_NOT_REQUESTED`,
-  `ONLINE_PAYMENT_CHANGED` (a deposit no longer fits a changed total). Success and cancel both return to
+  `ONLINE_PAYMENT_CHANGED` (a deposit no longer fits a changed total), `ONLINE_PAYMENT_REVIEW`,
+  `ONLINE_PAYMENT_PROCESSING`. Success and cancel both return to
   `/track/{code}?payment=done|cancelled`: no form token reaches Stripe, and returning is not proof of payment.
 
 Webhook: sessions with `metadata.purpose = send_link` (or a stored session id) go to `OnlinePaymentService`; nothing on
-that path deletes or releases an order. Paid → `DEPOSIT`/`PAID`, method card, request cleared. Wrong amount, paid twice
-or a cancelled order → `onlinePaymentReview`. A job every 5 minutes reconciles open sessions past their hour.
-E-mail: while the online payment is open, the confirmation waits; on payment the customer gets the confirmation (or
-«Zahlung erhalten» if they already had it). Mock: `pay.start` pays at once and returns `/track/{code}?payment=done`.
+that path deletes or releases an order. Paid → `DEPOSIT`/`PAID`, method card, request cleared; an e-mail Stripe asked
+for is kept when the order had none. Complete but unpaid (delayed method) → session `PROCESSING` until
+`async_payment_succeeded` (recorded) or `async_payment_failed` (link free again). Wrong amount, paid twice, a cancelled
+order or a paid session without a row → `onlinePaymentReview`. A job every 5 minutes reconciles open sessions past
+their hour. Every writer of the order's payment fields takes the schedule lock and the order's row lock
+(`findForHandover`); the customer form takes the row lock.
+E-mail: one order confirmation per order (`orders.confirmation_sent`, decided when the event is published). While the
+online payment is open it waits; on payment the customer gets it, or «Zahlung erhalten» if they already had it (e.g.
+staff typed the e-mail in New sale). Since V26 a form completed after a confirmation no longer sends a second one. Mock: `pay.start` pays at once and returns `/track/{code}?payment=done`.

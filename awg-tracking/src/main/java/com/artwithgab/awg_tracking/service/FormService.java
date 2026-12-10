@@ -100,7 +100,10 @@ public class FormService {
      */
     @Transactional
     public SubmitFormResponse submit(String token, CustomerFormRequest payload, Map<String, MultipartFile> files) {
-        Order order = find(token);
+        // Row lock only (photos are decoded in this transaction): enough to serialise with the Send link webhook.
+        if (token == null || token.length() < 20 || token.length() > 100) throw new ResourceNotFoundException("This form link is not valid.");
+        UUID id = orderRepository.findIdByFormToken(token).orElseThrow(() -> new ResourceNotFoundException("This form link is not valid."));
+        Order order = requireActiveForm(orderRepository.findForHandover(id).orElseThrow(() -> new ResourceNotFoundException("This form link is not valid.")));
         requireEditable(order);
         applyCustomer(order.getCustomer(), payload.customerName(), payload.phone(), payload.email());
         java.util.List<String> addressBefore = addressKey(order.getDeliveryAddress());
@@ -123,8 +126,7 @@ public class FormService {
      */
     @Transactional
     public CustomerFormViewDto saveCustomerDetails(UUID orderId, StaffCustomerDetailsRequest payload, Map<String, MultipartFile> files) {
-        Order order = requireActiveForm(orderRepository.findById(orderId)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found")));
+        Order order = requireActiveForm(orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found")));
         requireEditable(order);
         if (payload == null) throw new BadRequestException("The request could not be read.");
         applyCustomer(order.getCustomer(), payload.customerName(), payload.phone(), payload.email());

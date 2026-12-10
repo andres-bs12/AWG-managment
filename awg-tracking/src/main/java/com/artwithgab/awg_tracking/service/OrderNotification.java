@@ -9,11 +9,17 @@ import java.util.Comparator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** A complete snapshot taken while the order is still attached to its transaction. */
+/**
+ * A complete snapshot taken while the order is still attached to its transaction. The customer e-mail runs after
+ * commit, so what it depends on is decided here, at publish time: {@code onlineHeld} (a Send link payment was still
+ * open), {@code confirmedBefore} (the customer already had the order confirmation) and {@code confirms} (this event's
+ * mail is the confirmation).
+ */
 public record OrderNotification(Kind kind, String code, String customerName, String customerEmail,
                                 BigDecimal total, BigDecimal amountPaid, String paymentState,
                                 String address, String items, String orderId, boolean unconfirmedWeb, LocalDate arrivalFrom,
-                                LocalDate arrivalTo, String trackingUrl) {
+                                LocalDate arrivalTo, String trackingUrl, boolean onlineHeld, boolean confirmedBefore,
+                                boolean confirms) {
     public enum Kind {
         WEB_PAID("New web order paid - please review", "Deine Online-Bestellung wurde bezahlt", "Your online order has been paid"),
         SALE_CREATED("Stall sale created", "Deine Bestellung wurde aufgenommen", "Your order has been placed"),
@@ -37,7 +43,17 @@ public record OrderNotification(Kind kind, String code, String customerName, Str
         final String owner, german, english;
         Kind(String owner, String german, String english) { this.owner = owner; this.german = german; this.english = english; }
     }
+    /**
+     * Builds the event and, when its customer mail is the order confirmation and the customer has an e-mail, records
+     * that the confirmation went out ({@link Order#isConfirmationSent()}), so no later event sends a second one.
+     * Call it only to publish the event.
+     */
     public static OrderNotification from(Order order, Kind kind) {
+        boolean held = order.getOnlinePaymentMode() != null;
+        boolean confirmedBefore = order.isConfirmationSent();
+        boolean confirms = confirms(kind, order);
+        String email = order.getCustomer() == null ? null : order.getCustomer().getEmail();
+        if (confirms && email != null && !email.isBlank()) order.setConfirmationSent(true);
         var a = order.getDeliveryAddress();
         String address = a == null ? "Not provided" : Stream.of(a.getLine1(), a.getLine2(), a.getPostalCode(), a.getCity())
                 .filter(s -> s != null && !s.isBlank()).collect(Collectors.joining(", "));
@@ -48,7 +64,22 @@ public record OrderNotification(Kind kind, String code, String customerName, Str
         return new OrderNotification(kind, order.getCode(), order.getCustomer().getName(), order.getCustomer().getEmail(),
                 order.getTotal(), order.getAmountPaid(), String.valueOf(order.getPaymentState()), address, items,
                 order.getId() == null ? null : order.getId().toString(), order.isUnconfirmedWeb(), from, to,
-                kind == Kind.POST_SHIPPED ? AustrianPost.trackingUrl(order.getTrackingNumber()) : null);
+                kind == Kind.POST_SHIPPED ? AustrianPost.trackingUrl(order.getTrackingNumber()) : null,
+                held, confirmedBefore, confirms);
+    }
+
+    /**
+     * Whether this event's customer mail is the order confirmation. At most one per order: while a Send link payment
+     * is open it waits for the payment, and once sent no later event repeats it. A web payment always confirms.
+     */
+    public static boolean confirms(Kind kind, Order order) {
+        if (order.isUnconfirmedWeb()) return false;
+        return switch (kind) {
+            case WEB_PAID -> true;
+            case SALE_CREATED, FORM_COMPLETED -> order.getOnlinePaymentMode() == null && !order.isConfirmationSent();
+            case ONLINE_PAID, ORDER_CONFIRMED -> !order.isConfirmationSent();
+            default -> false;
+        };
     }
 
     /** One readable line per item for the owner, e.g. "Custom · Green · Luna · name LUNA · Post Fri 27 Nov · paint Thu 26 Nov 10:00 · Painted · 60.00 EUR". */

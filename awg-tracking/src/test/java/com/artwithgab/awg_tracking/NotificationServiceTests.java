@@ -281,7 +281,7 @@ class NotificationServiceTests {
         NotificationService service = new NotificationService(provider, properties, invoiceDelivery, new com.artwithgab.awg_tracking.security.RateLimiter(java.time.Clock.systemUTC()));
         ReflectionTestUtils.setField(service, "host", "");
         service.onOrderNotification(new OrderNotification(OrderNotification.Kind.CANCELLED, "AWG1234", "Customer", "customer@example.com",
-                BigDecimal.TEN, BigDecimal.ZERO, "UNPAID", "", "", null, false, null, null, null));
+                BigDecimal.TEN, BigDecimal.ZERO, "UNPAID", "", "", null, false, null, null, null, false, false, false));
         var invoice = new com.artwithgab.awg_tracking.model.Invoice();
         invoice.setNumber(1L);
         invoice.setRecipient("customer@example.com");
