@@ -51,9 +51,10 @@ public record OrderNotification(Kind kind, String code, String customerName, Str
     public static OrderNotification from(Order order, Kind kind) {
         boolean held = order.getOnlinePaymentMode() != null;
         boolean confirmedBefore = order.isConfirmationSent();
-        boolean confirms = confirms(kind, order);
         String email = order.getCustomer() == null ? null : order.getCustomer().getEmail();
-        if (confirms && email != null && !email.isBlank()) order.setConfirmationSent(true);
+        // True only when the flag is set in this same transaction: an e-mail added later cannot make it a confirmation.
+        boolean confirms = confirms(kind, order) && email != null && !email.isBlank();
+        if (confirms) order.setConfirmationSent(true);
         var a = order.getDeliveryAddress();
         String address = a == null ? "Not provided" : Stream.of(a.getLine1(), a.getLine2(), a.getPostalCode(), a.getCity())
                 .filter(s -> s != null && !s.isBlank()).collect(Collectors.joining(", "));

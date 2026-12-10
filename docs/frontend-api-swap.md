@@ -163,7 +163,7 @@ Staff (bearer):
 - `PUT /api/orders/{id}/customer-details` (multipart like the QR form: part `payload` + files `photo-{id}`) →
   `CustomerFormView`. Every field optional; blank never overwrites; absent item rows stay; empty photo lists allowed;
   never marks the form submitted nor sends e-mail.
-- `Order.onlinePayment`: `{ mode, amountDue, deposit, requestedAt, overdue, depositValid }` or null;
+- `Order.onlinePayment`: `{ mode, amountDue, deposit, requestedAt, overdue, depositValid, processing }` or null;
   `Order.onlinePaymentReview` (paid online but not recorded: check Stripe; «Mark reviewed» clears it).
   `OrderSummary` adds `awaitingOnlinePayment`, `onlinePaymentRequestedAt`, `onlinePaymentReview`.
 - Hold: starting a painting → `409 ONLINE_PAYMENT_PENDING` (one already under way may finish); handover without
@@ -173,7 +173,9 @@ Staff (bearer):
   `409 ONLINE_DEPOSIT_POST`.
 - A card payment can land while staff act: every change to what is owed (payment state, price, request, stop,
   collect at handover, cancel) first closes the open Stripe page; if Stripe says it was paid meanwhile the change is
-  refused with `409 ONLINE_PAYMENT_ARRIVED` and the webhook records the payment against the unchanged order.
+  refused with `409 ONLINE_PAYMENT_ARRIVED` and the webhook records the payment against the unchanged order. A delayed
+  payment on its way (`onlinePayment.processing`) refuses them with `409 ONLINE_PAYMENT_PROCESSING`; Stripe unreachable
+  refuses them with `502` (nothing changes, try again).
 - Under review (`onlinePaymentReview`): the customer cannot pay again, staff cannot request again
   (`409 ONLINE_PAYMENT_REVIEW`) nor collect at handover (`409 PAYMENT_PENDING`).
 - Needs attention adds orders unpaid 48 h after the request and orders with `onlinePaymentReview`.
@@ -193,7 +195,8 @@ that path deletes or releases an order. Paid → `DEPOSIT`/`PAID`, method card, 
 for is kept when the order had none. Complete but unpaid (delayed method) → session `PROCESSING` until
 `async_payment_succeeded` (recorded) or `async_payment_failed` (link free again). Wrong amount, paid twice, a cancelled
 order or a paid session without a row → `onlinePaymentReview`. A job every 5 minutes reconciles open sessions past
-their hour. Every writer of the order's payment fields takes the schedule lock and the order's row lock
+their hour and delayed payments whose result webhook may be lost (paid → recorded; still unconfirmed after 10 days →
+review), one transaction per session. Every writer of the order's payment fields takes the schedule lock and the order's row lock
 (`findForHandover`); the customer form takes the row lock.
 E-mail: one order confirmation per order (`orders.confirmation_sent`, decided when the event is published). While the
 online payment is open it waits; on payment the customer gets it, or «Zahlung erhalten» if they already had it (e.g.

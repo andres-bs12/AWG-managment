@@ -112,9 +112,11 @@ public class FormService {
         boolean first = !order.isFormSubmitted();
         order.setFormSubmitted(true);
         if (payload.locale() != null) order.setLocale(payload.locale());
+        boolean confirmedBefore = order.isConfirmationSent();
         events.publishEvent(OrderNotification.from(order, first ? OrderNotification.Kind.FORM_COMPLETED : OrderNotification.Kind.FORM_SUBMITTED));
-        // A later edit that moves the parcel also confirms the new address to the customer.
-        if (!first && addressBefore != null && !addressBefore.equals(addressKey(order.getDeliveryAddress()))) {
+        // A move of the parcel is confirmed to the customer: on a later edit, or on the first form when the order
+        // confirmation already went out (staff typed the e-mail and address in New sale), since it is not sent again.
+        if ((!first || confirmedBefore) && addressBefore != null && !addressBefore.equals(addressKey(order.getDeliveryAddress()))) {
             events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.ADDRESS_CHANGED));
         }
         return new SubmitFormResponse(order.getCode());

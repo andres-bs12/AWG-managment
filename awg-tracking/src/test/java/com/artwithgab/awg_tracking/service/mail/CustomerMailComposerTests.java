@@ -93,6 +93,15 @@ class CustomerMailComposerTests {
         assertThat(CustomerMailComposer.choose(OrderNotification.from(order, OrderNotification.Kind.FORM_COMPLETED), order)).isNull();
     }
 
+    /** Neon, second pass: without an e-mail the event is not a confirmation either, even if one is added before the mail runs. */
+    @Test void anEventWithoutEmailIsNeverAConfirmation() {
+        Order order = order("");
+        var sale = OrderNotification.from(order, OrderNotification.Kind.SALE_CREATED);
+        assertThat(sale.confirms()).isFalse();
+        order.getCustomer().setEmail("luna@example.com"); // saved by another request before the mail ran
+        assertThat(CustomerMailComposer.choose(sale, order)).isNull();
+    }
+
     /** A sale without an e-mail confirms nothing, so the customer's form still sends the confirmation. */
     @Test void aSaleWithoutEmailLeavesTheConfirmationToTheForm() {
         Order order = order("");

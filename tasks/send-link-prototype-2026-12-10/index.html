@@ -823,13 +823,13 @@ ${tiles('pf', i, d, l.photos, { l, your: l.your })}
 ${it.withName ? pfield({ id: `pf-back-${i}`, label: l.back, hint: l.backHint, value: d.items[i].backName, ph: l.backPh, max: 12, cls: 'up', auto: 'off', err: e[`pf-back-${i}`] }) : ''}</section>`).join('');
   const addr = S.post ? `<div class="addr"><h3>${l.address}</h3>${pfield({ id: 'pf-line1', label: l.street, value: d.address.line1, ph: l.streetPh, auto: 'address-line1' })}${pfield({ id: 'pf-line2', label: l.line2, value: d.address.line2, ph: l.line2Ph, auto: 'address-line2' })}<div class="row2">${pfield({ id: 'pf-postal', label: l.postal, value: d.address.postal, ph: l.postalPh, im: 'numeric', max: 4, cls: 'postal', auto: 'postal-code', err: e['pf-postal'] })}${pfield({ id: 'pf-city', label: l.city, value: d.address.city, ph: l.cityPh, auto: 'address-level2' })}</div></div>` : '';
   const notes = its.map((_, i) => pfield({ id: `pf-note-${i}`, label: its.length > 1 ? `${l.note} · ${l.orn(i + 1)}` : l.note, value: d.items[i].note, ph: l.notePh, area: true })).join('');
-  return `<section style="max-width:var(--layout-form-max);margin:0 auto"><div class="nsHead"><div class="headRow"><button class="btn sec" type="button" data-act="pfBack"><span aria-hidden="true">‹</span> Back</button><h1>Customer details · ${CODE}</h1></div><p class="muted">Everything is optional. Saving sends nothing to the customer.</p></div>
+  return `<section style="max-width:var(--layout-form-max);margin:0 auto"><div class="nsHead"><div class="headRow"><button class="btn sec" type="button" data-act="pfBack"><span aria-hidden="true">‹</span> Back</button><h1>Customer details · ${CODE}</h1></div><p class="muted">Everything is optional. It saves as you type and sends nothing to the customer.</p></div>
 <form class="pcard form" id="pfForm" novalidate style="margin:0 0 var(--space-6);width:100%">
 <div class="fdetails"><div class="fitems">${parts}</div>
 <div class="fsect">${pfield({ id: 'pf-name', label: l.yourName, value: d.name, ph: l.namePh, auto: 'off' })}${pfield({ id: 'pf-email', label: l.email, value: d.email, ph: l.emailPh, type: 'email', auto: 'off', err: e['pf-email'] })}${pfield({ id: 'pf-phone', label: l.phone, value: d.phone, ph: l.phonePh, type: 'tel', auto: 'off', err: e['pf-phone'] })}${addr}</div>
 <div class="fsect">${notes}</div>
 <div class="agreed"><p class="pmuted">${l.agreed}</p><p class="facts">${S.post ? 'Post · Tue 15 Dec · Estimated arrival Wed 16 – Thu 17 Dec' : 'Rathausplatz · Sat 12 Dec · from 16:00'}</p></div></div>
-<div class="factions"><button class="cbtn lg" type="submit">Save</button></div></form></section>`;
+<div class="factions"><p class="muted" id="pfSaved" role="status" aria-live="polite"></p><button class="cbtn lg" type="submit">Done</button></div></form></section>`;
 }
 
 /* ---------- staff: order detail ---------- */
@@ -1050,7 +1050,7 @@ function go(n, opts = {}) {
   if (n !== 4) S.odNotice = '';
   if (n === 1) { S.choice = null; S.status = 'new'; }
   if (n === 2) { S.choice = 'link'; if (!opts.keep) S.status = 'new'; }
-  if (n === 3) { S.draft = clone(D); S.pfErr = {}; }
+  if (n === 3) { S.draft = D; S.pfErr = {}; } // staff details save as they are typed (rule §7)
   if (n >= 4 && n <= 7 && S.status === 'new') { S.status = 'waiting'; S.via = S.via || 'Sent on WhatsApp'; }
   if (n === 4) S.pm = { state: 'paid', method: null, dep: half().toFixed(2) };
   if (n === 7 && formNeeded()) { D = preset('all'); S.data = 'all'; }
@@ -1179,6 +1179,7 @@ function onInput(t) {
   else if (['line1', 'line2', 'postal', 'city'].includes(key)) obj.address[key] = t.value;
   else if (key === 'back') obj.items[+idx].backName = t.value;
   else if (key === 'note') obj.items[+idx].note = t.value;
+  if (pre === 'pf') { const saved = document.getElementById('pfSaved'); if (saved) saved.textContent = 'Saved'; }
   const v = validFor(key, t.value);
   if (v !== null && t.tagName === 'INPUT') { if (v) t.setAttribute('data-valid', 'true'); else t.removeAttribute('data-valid'); }
   const field = t.closest('.pfield');
@@ -1240,7 +1241,7 @@ function proto(x) {
   if (k === 'reset') { S = { ...DEFAULTS }; D = preset('partly'); return go(1); }
   if (k === 'pay') S.pay = v;
   if (k === 'post') S.post = v === '1';
-  if (k === 'data') { S.data = v; D = preset(v); if (S.screen === 3) S.draft = clone(D); }
+  if (k === 'data') { S.data = v; D = preset(v); if (S.screen === 3) S.draft = D; }
   if (k === 'items') S.items = +v;
   if (k === 'disc') S.discount = v === '1';
   if (k === 'over') S.overdue = v === '1';

@@ -10,5 +10,7 @@ import java.math.BigDecimal;
  * ({@code depositValid} false) and staff must set the amount again.
  */
 public record OnlinePaymentDto(OnlinePaymentMode mode, BigDecimal amountDue, BigDecimal deposit, String requestedAt,
-                               boolean overdue, boolean depositValid) {
+                               boolean overdue, boolean depositValid,
+                               /** A delayed payment (e.g. SEPA) is on its way: staff changes wait for it. */
+                               boolean processing) {
 }

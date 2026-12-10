@@ -19,6 +19,10 @@ public interface OnlinePaymentRepository extends JpaRepository<OnlinePayment, UU
 
     boolean existsByStatusAndExpiresAtBefore(OnlinePaymentStatus status, Instant before);
 
+    boolean existsByStatus(OnlinePaymentStatus status);
+
+    List<OnlinePayment> findByStatus(OnlinePaymentStatus status);
+
     List<OnlinePayment> findByOrderIdAndStatus(UUID orderId, OnlinePaymentStatus status);
 
     /** Sessions whose hour is over but that no webhook closed: reconciled with Stripe. */

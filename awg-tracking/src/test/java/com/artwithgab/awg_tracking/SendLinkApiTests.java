@@ -70,6 +70,12 @@ class SendLinkApiTests extends ApiTestSupport {
                 });
         when(stripe.verifySignature(anyString(), anyString())).thenReturn(true);
         when(stripe.expireOrReconcile(anyString())).thenReturn("expired");
+        when(stripe.retrieveSession(anyString())).thenReturn(session("open", "unpaid"));
+    }
+
+    private static tools.jackson.databind.JsonNode session(String status, String paymentStatus) {
+        return new tools.jackson.databind.ObjectMapper().createObjectNode().put("status", status).put("payment_status", paymentStatus)
+                .put("amount_total", 5000).put("currency", "eur");
     }
 
     /** Frees the painting time again: the home calendar has only a few sessions a day. */
@@ -700,6 +706,132 @@ class SendLinkApiTests extends ApiTestSupport {
         order(token, id).andExpect(jsonPath("$.paymentState").value("paid")).andExpect(jsonPath("$.onlinePayment").doesNotExist());
         assertThat(notifications(id, OrderNotification.Kind.ORDER_CONFIRMED)).hasSize(1);
         assertThat(notifications(id, OrderNotification.Kind.ORDER_CONFIRMED).getFirst().confirms()).isTrue();
+    }
+
+
+    // ─── Neon review, second pass ───────────────────────────────────────────
+
+    /** A delayed payment on its way refuses staff changes; the job records it if its webhook is lost, or reviews it. */
+    @Test
+    void aDelayedPaymentOnItsWayHoldsStaffChangesAndTheJobFollowsIt() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "full", null);
+        startOk(formToken(token, id));
+        String session = openSession(id).getStripeSessionId();
+        webhook("checkout.session.completed", session, "unpaid", 5000, Map.of("status", "complete"));
+        order(token, id).andExpect(jsonPath("$.onlinePayment.processing").value(true));
+
+        assertCode(staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "paid", "method", "cash")), 409, "ONLINE_PAYMENT_PROCESSING");
+        assertCode(staff(token, delete("/api/orders/" + id + "/online-payment"), Map.of()), 409, "ONLINE_PAYMENT_PROCESSING");
+        assertCode(staff(token, patch("/api/orders/" + id + "/price"), Map.of("chargedTotal", 40)), 409, "ONLINE_PAYMENT_PROCESSING");
+        assertCode(staff(token, post("/api/orders/" + id + "/cancel"), Map.of()), 409, "ONLINE_PAYMENT_PROCESSING");
+
+        // The async webhook was lost: the job asks Stripe and records the money.
+        when(stripe.retrieveSession(session)).thenReturn(session("complete", "paid"));
+        onlinePayments.reconcile();
+        order(token, id).andExpect(jsonPath("$.paymentState").value("paid"));
+
+        // Another order whose delayed payment never resolves goes to review after the limit.
+        String other = customSale(token);
+        requestOk(token, other, "full", null);
+        startOk(formToken(token, other));
+        OnlinePayment stuck = openSession(other);
+        webhook("checkout.session.completed", stuck.getStripeSessionId(), "unpaid", 5000, Map.of("status", "complete"));
+        stuck = payments.findByStripeSessionId(stuck.getStripeSessionId()).orElseThrow();
+        stuck.setCreatedAt(clock.instant().minus(OnlinePaymentService.PROCESSING_LIMIT).minus(Duration.ofHours(1)));
+        payments.saveAndFlush(stuck);
+        when(stripe.retrieveSession(stuck.getStripeSessionId())).thenReturn(session("complete", "unpaid"));
+        onlinePayments.reconcile();
+        order(token, other).andExpect(jsonPath("$.onlinePaymentReview").value(true));
+    }
+
+    /** One session that fails in the job does not stop (or undo) the others: each runs on its own. */
+    @Test
+    void theJobReconcilesEachSessionOnItsOwn() throws Exception {
+        String token = login();
+        String a = customSale(token);
+        String b = customSale(token);
+        for (String id : List.of(a, b)) {
+            requestOk(token, id, "full", null);
+            startOk(formToken(token, id));
+            jdbc.update("update online_payment set expires_at = ? where stripe_session_id = ?",
+                    Timestamp.from(clock.instant().minus(Duration.ofMinutes(10))), openSession(id).getStripeSessionId());
+        }
+        String failing = openSession(a).getStripeSessionId();
+        String fine = openSession(b).getStripeSessionId();
+        when(stripe.expireOrReconcile(failing)).thenThrow(new StripeClient.PaymentProviderException());
+        onlinePayments.reconcile();
+        assertThat(payments.findByStripeSessionId(fine).orElseThrow().getStatus()).isEqualTo(OnlinePaymentStatus.EXPIRED);
+    }
+
+    /** Stripe unreachable: the staff change is refused (502), so no page stays open behind a changed order. */
+    @Test
+    void aStaffChangeIsRefusedWhenStripeCannotCloseTheOpenPage() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "full", null);
+        String form = formToken(token, id);
+        startOk(form);
+        String session = openSession(id).getStripeSessionId();
+        when(stripe.expireOrReconcile(session)).thenThrow(new StripeClient.PaymentProviderException());
+
+        MvcResult res = staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "paid", "method", "cash"));
+        assertThat(res.getResponse().getStatus()).isEqualTo(502);
+        order(token, id).andExpect(jsonPath("$.paymentState").value("unpaid")).andExpect(jsonPath("$.onlinePayment.mode").value("full"));
+
+        // The pay page never opens a second page while the first cannot be closed.
+        when(stripe.retrieveSession(session)).thenReturn(session("expired", "unpaid"));
+        org.mockito.Mockito.clearInvocations(stripe);
+        assertThat(start(form).getResponse().getStatus()).isEqualTo(502);
+        verify(stripe, org.mockito.Mockito.never()).createPaymentSession(anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any());
+    }
+
+    /** A page Stripe no longer has open (closed behind a rolled-back change) is replaced, never handed out again. */
+    @Test
+    void aPageStripeClosedIsReplacedInsteadOfHandedOutAgain() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "full", null);
+        String form = formToken(token, id);
+        String first = startOk(form);
+        when(stripe.retrieveSession(openSession(id).getStripeSessionId())).thenReturn(session("expired", "unpaid"));
+        assertThat(startOk(form)).isNotEqualTo(first);
+    }
+
+    /** Review outlives the request: the pay page says so even when nothing is requested any more. */
+    @Test
+    void reviewIsShownEvenWithoutAnOpenRequest() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        String form = formToken(token, id);
+        webhook("checkout.session.completed", "cs_test_lost_row", "paid", 5000,
+                Map.of("metadata", Map.of("purpose", "send_link", "orderId", id)));
+        mvc.perform(get("/api/pay/" + form)).andExpect(jsonPath("$.state").value("review"));
+        assertCode(start(form), 409, "ONLINE_PAYMENT_REVIEW");
+    }
+
+
+    /** Neon note: staff typed the e-mail and Post address in New sale (confirmed at once); a new address on the first form is confirmed. */
+    @Test
+    void aNewAddressOnTheFirstFormIsConfirmedWhenTheOrderWasAlreadyConfirmed() throws Exception {
+        String token = login();
+        String id = firstFreeSale(token, (date, start) -> {
+            var item = customItem(false, date, start, start + 1, "post", null, null);
+            item.put("address", LINZ);
+            return Map.of("email", "kundin@example.com", "items", List.of(item));
+        });
+        String form = formToken(token, id);
+        Map<String, Object> payload = Map.of("customerName", "Maria Muster", "phone", "+43 660 1234567", "email", "kundin@example.com",
+                "address", Map.of("line1", "Landstraße 5", "postalCode", "4020", "city", "Linz"),
+                "items", List.of(Map.of("orderItemId", itemId(id), "petName", "Bella", "photos", List.of(Map.of("id", "p1", "name", "bella.jpg")))));
+        var req = multipart("/api/forms/" + form)
+                .file(new org.springframework.mock.web.MockMultipartFile("payload", "payload", "application/json", json(payload).getBytes()))
+                .file(new org.springframework.mock.web.MockMultipartFile("photo-p1", "bella.jpg", "image/jpeg", TestImages.jpeg()));
+        MvcResult res = mvc.perform(withIp(req)).andReturn();
+        assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isEqualTo(200);
+        assertThat(notifications(id, OrderNotification.Kind.FORM_COMPLETED).getFirst().confirms()).isFalse();
+        assertThat(notifications(id, OrderNotification.Kind.ADDRESS_CHANGED)).hasSize(1);
     }
 
 }

@@ -144,7 +144,9 @@ pasaron. Causa de cada uno y regla que lo evita:
    nuevos tomaban `ScheduleLock`, pero «Mark paid», cambiar el precio y entregar escribían los mismos campos sin él, y
    `Order` no tiene `@Version`. Regla: para cada campo compartido, listar con `grep` **todos** los métodos que lo
    escriben y comprobar que todos toman el mismo lock y releen tras tomarlo (`lockSchedule()` y luego
-   `findForHandover`).
+   `findForHandover`). (Corrección: `Order` sí tiene `@jakarta.persistence.Version`; un `grep "@Version"` no lo
+   encontró por el nombre completo. La versión impide sobrescribir en silencio, pero `start()` no modificaba el
+   pedido, así que no lo protegía de crear un cobro con datos viejos. Buscar anotaciones por la palabra sola.)
 3. **Cambiar el estado antes de llamar a algo que lo lee.** Se borraba la petición de pago y después se cerraba la
    sesión de Stripe, que comparaba contra la petición ya borrada y mandaba un pago bueno a revisión. Regla: antes de
    llamar a un método, leer qué estado consulta; reconciliar lo externo **antes** de cambiar lo local.
@@ -174,6 +176,16 @@ pasaron. Causa de cada uno y regla que lo evita:
     sueltas; `refresh` con lock y cascada lanza un NPE interno de Hibernate 7). Regla: resolver el token a un id con
     una consulta escalar (`findIdByFormToken`), tomar el lock y cargar el pedido **una sola vez** con
     `findForHandover`; nada cargado antes del lock.
+
+12. **(Segunda pasada) repetí el punto 4:** añadí el estado `PROCESSING` (SEPA) y no lo pasé por la tabla de
+    puertas: el staff podía cancelar o cobrar mientras el dinero venía en camino, y el job nunca lo revisaba. Regla:
+    cada estado nuevo de un arreglo vuelve a pasar por la tabla del punto 4 antes de pedir la revisión.
+13. **Tragarse un error externo para «no bloquear»** dejó Stripe y la base de datos en desacuerdo (una página de
+    pago viva tras cancelar o cambiar el precio). Regla: si la llamada externa que mantiene la coherencia falla, la
+    acción falla (502) y se reintenta; nunca se sigue como si hubiera ido bien.
+14. **Un job que recorre varios elementos en una sola transacción** retiene sus locks (aquí el contador de facturas)
+    al pasar al siguiente y puede bloquearse con otra petición. Regla: una transacción por elemento
+    (`TransactionTemplate`), como `RetentionService`.
 
 **Pruebas que faltaban y ahora son obligatorias en código de dinero:** «el pago llega mientras el staff hace X»
 (una por cada acción del staff), «doble toque», «el webhook no llega» (job), «estado del proveedor intermedio»,

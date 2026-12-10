@@ -33,6 +33,7 @@ import java.util.Optional;
 public class ViewMapper {
     private final com.artwithgab.awg_tracking.config.AwgProperties properties;
     private final java.time.Clock clock;
+    private final com.artwithgab.awg_tracking.repository.OnlinePaymentRepository onlinePayments;
 
     public static String photoUrl(PhotoRef ref) {
         return "/api/photos/" + ref.getPhotoId();
@@ -107,7 +108,8 @@ public class ViewMapper {
         return new com.artwithgab.awg_tracking.dto.order.OnlinePaymentDto(o.getOnlinePaymentMode(), o.onlineAmountDue(),
                 o.getOnlinePaymentDeposit(), o.getOnlinePaymentRequestedAt() == null ? null : o.getOnlinePaymentRequestedAt().toString(),
                 o.isOnlinePaymentOverdue(clock.instant()),
-                o.getOnlinePaymentMode() != com.artwithgab.awg_tracking.enums.OnlinePaymentMode.DEPOSIT || o.isOnlineDepositValid());
+                o.getOnlinePaymentMode() != com.artwithgab.awg_tracking.enums.OnlinePaymentMode.DEPOSIT || o.isOnlineDepositValid(),
+                onlinePayments.existsByOrderIdAndStatus(o.getId(), com.artwithgab.awg_tracking.enums.OnlinePaymentStatus.PROCESSING));
     }
 
     private static Optional<MarketDay> soldOn(Order o) {

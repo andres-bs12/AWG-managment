@@ -7,7 +7,7 @@ ALTER TABLE orders ADD COLUMN online_payment_requested_at TIMESTAMP WITH TIME ZO
 -- e-mail or a completed form is taken as confirmed, so a later online payment sends the payment e-mail instead.
 ALTER TABLE orders ADD COLUMN confirmation_sent BOOLEAN NOT NULL DEFAULT FALSE;
 UPDATE orders SET confirmation_sent = TRUE
- WHERE form_submitted = TRUE OR customer_id IN (SELECT id FROM customer WHERE email <> '');
+ WHERE form_submitted = TRUE OR customer_id IN (SELECT id FROM customer WHERE TRIM(email) <> '');
 -- A paid online payment staff must check in Stripe (paid twice, unexpected amount, cancelled order).
 ALTER TABLE orders ADD COLUMN online_payment_review BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE orders ADD CONSTRAINT orders_online_payment_mode_check CHECK (online_payment_mode IN ('FULL', 'DEPOSIT'));
