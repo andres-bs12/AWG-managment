@@ -697,10 +697,6 @@ public class OrderService {
             }
             case POST -> {
                 if (postDate == null) throw new BadRequestException("Choose a Post day.").code("VALIDATION").field("postDate");
-                // Post orders are paid in full (Send link): an online deposit must be switched to Full first.
-                if (order.isAwaitingOnlinePayment() && order.getOnlinePaymentMode() == com.artwithgab.awg_tracking.enums.OnlinePaymentMode.DEPOSIT) {
-                    throw new ConflictException("Orders sent by Post are paid in full: switch the online payment to Full first.").code("ONLINE_DEPOSIT_POST");
-                }
                 if (postDate.isBefore(index.today())) {
                     throw new BadRequestException("That day has already passed.").code("VALIDATION").field("postDate");
                 }

@@ -90,9 +90,6 @@ public class OnlinePaymentService {
         if (!stripe.isConfigured()) throw unavailable();
         BigDecimal amount = null;
         if (mode == OnlinePaymentMode.DEPOSIT) {
-            if (!order.postItems().isEmpty()) {
-                throw new BadRequestException("Orders sent by Post are paid in full.").code("ONLINE_DEPOSIT_POST").field("mode");
-            }
             if (order.getPaymentState() != PaymentState.UNPAID) {
                 throw new BadRequestException("A deposit is already recorded: ask for the rest with Full.").code("ONLINE_DEPOSIT_PAID").field("mode");
             }

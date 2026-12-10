@@ -1723,9 +1723,6 @@ export function requestOnlinePayment(orderId: string, mode: OnlinePaymentMode, d
   if (order.paymentState === 'paid' || order.total <= 0) throw sendLinkError('This order is already paid.', 409, 'ALREADY_PAID')
   let amount: number | null = null
   if (mode === 'deposit') {
-    if (state.items.some(item => item.orderId === orderId && item.delivery.kind === 'post')) {
-      throw sendLinkError('Orders sent by Post are paid in full.', 400, 'ONLINE_DEPOSIT_POST', 'mode')
-    }
     if (order.paymentState !== 'unpaid') throw sendLinkError('A deposit is already recorded: ask for the rest with Full.', 400, 'ONLINE_DEPOSIT_PAID', 'mode')
     amount = deposit == null ? cents(order.total / 2) : cents(deposit)
     if (!(amount > 0 && amount < order.total)) throw sendLinkError('A deposit must be more than 0 and less than the total.', 400, 'VALIDATION', 'deposit')
@@ -1833,10 +1830,6 @@ export function changeItemHandoff(orderId: string, itemId: string, input: { mark
   const item = state.items.find(row => row.id === itemId && row.orderId === orderId)
   if (!item) throw Object.assign(new Error('Item not found'), { status: 404 })
   if (item.handedOver || order.handedOver) throw Object.assign(new Error('This ornament is already handed over.'), { status: 409, code: 'ALREADY_HANDED_OVER' })
-  // Post orders are paid in full (Send link): an online deposit must be switched to Full first (mirrors OrderService).
-  if (input.postDate && awaitingOnlinePayment(order) && order.onlinePayment?.mode === 'deposit') {
-    throw sendLinkError('Orders sent by Post are paid in full: switch the online payment to Full first.', 409, 'ONLINE_DEPOSIT_POST')
-  }
   const today = todayDay().date
   const paintedLater = (subject: string, block: TimeBlock, date: string, handoff: string) => Object.assign(
     new Error(`${subject} painted on ${formatDateLabel(date)} until ${formatHour(block.endHour)}. Move its paint session first, or choose a later ${handoff}.`),

@@ -155,8 +155,8 @@ order is held. Plan and corner cases: `tasks/send-link-plan-2026-12-10.md`.
 
 Staff (bearer):
 - `PUT /api/orders/{id}/online-payment` `{ mode: "full" | "deposit", deposit?: number }` → `Order`. Deposit defaults to
-  50 % of the total, must be > 0 and < total, only on an unpaid order (`400 ONLINE_DEPOSIT_PAID`) and never when an item
-  ships by Post (`400 ONLINE_DEPOSIT_POST`). `409 WEB_ORDER`, `409 ALREADY_PAID`, `409 ALREADY_HANDED_OVER`,
+  50 % of the total, must be > 0 and < total, only on an unpaid order (`400 ONLINE_DEPOSIT_PAID`). Post orders may pay a
+  deposit too (owner, 2026-12-11): the rest is asked with a second request in `full` before shipping. `409 WEB_ORDER`, `409 ALREADY_PAID`, `409 ALREADY_HANDED_OVER`,
   `409 ORDER_CANCELLED`, `503 ONLINE_PAYMENT_UNAVAILABLE` (Stripe keys missing). Changing the amount closes an open
   Stripe page.
 - `DELETE /api/orders/{id}/online-payment` → `Order`: stop asking; the hold ends.
@@ -175,8 +175,7 @@ Staff (bearer):
 - Hold: starting a painting → `409 ONLINE_PAYMENT_PENDING` (one already under way may finish); handover without
   `collectMethod` → `409 ONLINE_PAYMENT_PENDING`; with it, the request ends. A payment recorded with
   `/payment-state` (paid or deposit, which also clears `onlinePaymentReview`), a cancellation and a price that leaves
-  nothing to pay (paid, or 0 €) end the request too. Moving an item to Post during an online deposit →
-  `409 ONLINE_DEPOSIT_POST`.
+  nothing to pay (paid, or 0 €) end the request too.
 - A card payment can land while staff act: every change to what is owed (payment state, price, request, stop,
   collect at handover, cancel) first closes the open Stripe page; if Stripe says it was paid meanwhile the change is
   refused with `409 ONLINE_PAYMENT_ARRIVED` and the webhook records the payment against the unchanged order. A delayed

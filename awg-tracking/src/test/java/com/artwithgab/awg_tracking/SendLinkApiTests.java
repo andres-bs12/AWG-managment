@@ -291,14 +291,22 @@ class SendLinkApiTests extends ApiTestSupport {
         order(token, id).andExpect(jsonPath("$.onlinePayment.amountDue").value(30.0));
     }
 
+    /** Owner, 2026-12-11: Post orders may pay a deposit online too; a second link with Full asks for the rest. */
     @Test
-    void ordersSentByPostArePaidInFull() throws Exception {
+    void ordersSentByPostCanPayADepositAndThenTheRest() throws Exception {
         String token = login();
         String id = postSale(token);
-        MvcResult deposit = request(token, id, "deposit", null);
-        assertThat(deposit.getResponse().getStatus()).isEqualTo(400);
-        assertThat(this.<String>read(deposit, "$.code")).isEqualTo("ONLINE_DEPOSIT_POST");
+        requestOk(token, id, "deposit", 20.0);
+        startOk(formToken(token, id));
+        String first = openSession(id).getStripeSessionId();
+        webhook("checkout.session.completed", first, "paid", 2000, Map.of());
+        order(token, id).andExpect(jsonPath("$.paymentState").value("deposit")).andExpect(jsonPath("$.amountPaid").value(20.0));
+
         requestOk(token, id, "full", null);
+        double rest = this.<Number>read(order(token, id).andReturn(), "$.onlinePayment.amountDue").doubleValue();
+        startOk(formToken(token, id));
+        webhook("checkout.session.completed", openSession(id).getStripeSessionId(), "paid", Math.round(rest * 100), Map.of());
+        order(token, id).andExpect(jsonPath("$.paymentState").value("paid"));
     }
 
     @Test
@@ -665,13 +673,15 @@ class SendLinkApiTests extends ApiTestSupport {
         assertThat(setStatus(token, free, "in_progress").getResponse().getStatus()).isEqualTo(204);
     }
 
-    /** Post orders are paid in full: moving an item to Post while an online deposit is open is refused. */
+    /** An open online deposit no longer stops an item from moving to Post (owner, 2026-12-11). */
     @Test
-    void movingAnItemToPostWithAnOnlineDepositIsRefused() throws Exception {
+    void anItemCanMoveToPostWithAnOnlineDepositOpen() throws Exception {
         String token = login();
         String id = customSale(token);
         requestOk(token, id, "deposit", null);
-        assertCode(staff(token, patch("/api/orders/" + id + "/items/" + itemId(id) + "/handoff"), Map.of("postDate", WED)), 409, "ONLINE_DEPOSIT_POST");
+        MvcResult moved = staff(token, patch("/api/orders/" + id + "/items/" + itemId(id) + "/handoff"), Map.of("postDate", WED));
+        assertThat(moved.getResponse().getStatus()).as(moved.getResponse().getContentAsString()).isLessThan(300);
+        order(token, id).andExpect(jsonPath("$.onlinePayment.mode").value("deposit"));
     }
 
     /** A paid Send link session with no record (e.g. after a restore) puts its order in review instead of being lost. */
