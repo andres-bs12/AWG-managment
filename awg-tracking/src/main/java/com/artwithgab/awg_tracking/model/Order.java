@@ -112,8 +112,66 @@ public class Order {
     /** When staff confirmed they saw a new web order; null keeps it in "Needs attention". Stall sales start reviewed. */
     private Instant reviewedAt;
 
+    // ─── Send link: online payment of a stall sale (null mode = none requested) ─────
+
+    /** What staff asked the customer to pay online; null when no online payment is requested. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 16)
+    private com.artwithgab.awg_tracking.enums.OnlinePaymentMode onlinePaymentMode;
+
+    /** Deposit asked for in {@code DEPOSIT} mode (more than 0 and less than the total). */
+    @Column(precision = 10, scale = 2)
+    private BigDecimal onlinePaymentDeposit;
+
+    /** When staff last asked for the online payment; after 48 h without payment the order needs attention. */
+    private Instant onlinePaymentRequestedAt;
+
+    /** The customer already had the order confirmation when the payment was requested (payment e-mail follows). */
+    @Column(nullable = false)
+    private boolean onlinePaymentAfterConfirmation = false;
+
+    /** A paid online payment staff must check in Stripe; "Mark reviewed" clears it. */
+    @Column(nullable = false)
+    private boolean onlinePaymentReview = false;
+
+    /** Online payment requested and not settled: painting and handover wait for it. */
+    public boolean isAwaitingOnlinePayment() {
+        return onlinePaymentMode != null && !isCancelled() && paymentState != PaymentState.PAID;
+    }
+
+    /** Owner, 2026-12-10: an online payment not made within 48 h shows in "Needs attention"; staff decides. */
+    public static final java.time.Duration ONLINE_PAYMENT_ATTENTION_AFTER = java.time.Duration.ofHours(48);
+
+    public boolean isOnlinePaymentOverdue(Instant now) {
+        return isAwaitingOnlinePayment() && onlinePaymentRequestedAt != null
+                && !now.isBefore(onlinePaymentRequestedAt.plus(ONLINE_PAYMENT_ATTENTION_AFTER));
+    }
+
+    /** Total minus what was received, never negative. */
+    public BigDecimal balanceDue() {
+        BigDecimal paid = amountPaid == null ? BigDecimal.ZERO : amountPaid;
+        return total.subtract(paid).max(BigDecimal.ZERO);
+    }
+
+    /**
+     * What the customer pays online now: the balance in FULL mode, the deposit in DEPOSIT mode.
+     * Zero when nothing is requested or the requested deposit no longer fits the total.
+     */
+    public BigDecimal onlineAmountDue() {
+        if (!isAwaitingOnlinePayment()) return BigDecimal.ZERO;
+        if (onlinePaymentMode == com.artwithgab.awg_tracking.enums.OnlinePaymentMode.FULL) return balanceDue();
+        return isOnlineDepositValid() ? onlinePaymentDeposit : BigDecimal.ZERO;
+    }
+
+    /** A deposit only fits an unpaid order and must stay below the total (the price may change after the request). */
+    public boolean isOnlineDepositValid() {
+        return onlinePaymentDeposit != null && onlinePaymentDeposit.signum() > 0 && onlinePaymentDeposit.compareTo(total) < 0
+                && paymentState == PaymentState.UNPAID;
+    }
+
     public boolean needsReview() {
-        return source == OrderSource.WEB && checkoutStatus == CheckoutStatus.CONFIRMED && reviewedAt == null && !isCancelled();
+        return onlinePaymentReview
+                || source == OrderSource.WEB && checkoutStatus == CheckoutStatus.CONFIRMED && reviewedAt == null && !isCancelled();
     }
 
     public List<OrderItem> postItems() {

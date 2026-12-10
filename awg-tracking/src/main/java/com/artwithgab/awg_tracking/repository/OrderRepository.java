@@ -69,6 +69,15 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, org.springf
             + " and o.checkoutStatus = com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED and o.reviewedAt is null order by o.createdAt desc")
     List<Order> findUnreviewedWebOrders();
 
+    /** Send link payments staff must check in Stripe (paid twice, wrong amount, cancelled order). */
+    @Query("select o from Order o join fetch o.customer where o.onlinePaymentReview = true order by o.createdAt desc")
+    List<Order> findByOnlinePaymentReviewTrueOrderByCreatedAtDesc();
+
+    /** Send link payments requested before {@code before} and still not made. */
+    @Query("select o from Order o join fetch o.customer where o.status <> 'CANCELLED' and o.onlinePaymentMode is not null"
+            + " and o.paymentState <> com.artwithgab.awg_tracking.enums.PaymentState.PAID and o.onlinePaymentRequestedAt < :before order by o.onlinePaymentRequestedAt")
+    List<Order> findOverdueOnlinePayments(@org.springframework.data.repository.query.Param("before") Instant before);
+
     /** Orders created in [from, to), with items, for the staff Statistics page. */
     @Query("select distinct o from Order o left join fetch o.orderItems where o.createdAt >= :from and o.createdAt < :to")
     List<Order> findCreatedBetween(@org.springframework.data.repository.query.Param("from") Instant from,

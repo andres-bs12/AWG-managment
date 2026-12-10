@@ -49,6 +49,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/track/*/address").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/forms/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/forms/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/pay/*").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/pay/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/photos/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/shop/config").permitAll()

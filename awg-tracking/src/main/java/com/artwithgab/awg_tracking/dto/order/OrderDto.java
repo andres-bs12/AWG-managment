@@ -41,6 +41,10 @@ public record OrderDto(
         BigDecimal discount,
         /** Stall market day the sale is counted for; null for web orders or when no stall was open. */
         String soldOnMarketDayId,
-        String soldAtMarketName
+        String soldAtMarketName,
+        /** Send link: the online payment requested and not made yet; null otherwise. */
+        OnlinePaymentDto onlinePayment,
+        /** Send link: a paid online payment staff must check in Stripe. */
+        boolean onlinePaymentReview
 ) {
 }

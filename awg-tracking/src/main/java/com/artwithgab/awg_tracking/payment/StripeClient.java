@@ -26,7 +26,7 @@ import java.util.List;
 
 /**
  * Minimal Stripe Checkout client over the REST API (no SDK): creates hosted Checkout Sessions and
- * verifies webhook signatures. Used ONLY by the public web shop; stall sales never go through Stripe.
+ * verifies webhook signatures. Used by the public web shop and by Send link (a stall sale a remote customer pays online).
  * Keys come from STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET; without them the shop answers 503.
  */
 @Component
@@ -98,6 +98,52 @@ public class StripeClient {
             return new Session(json.path("id").asString(), json.path("url").asString());
         } catch (RestClientException | IllegalArgumentException e) {
             log.warn("Stripe checkout session failed: {}", describe(e));
+            throw new PaymentProviderException();
+        }
+    }
+
+    /** Metadata value that marks a Send link session; the web shop never sets it. */
+    public static final String SEND_LINK_PURPOSE = "send_link";
+
+    /**
+     * Opens a Checkout Session for a Send link payment (a stall sale paid online by a remote customer).
+     * One line with the order code; success and cancel both return to Track, so no form token reaches Stripe.
+     */
+    public Session createPaymentSession(String paymentId, String orderId, String orderCode, String email, String lineName,
+                                        BigDecimal amount, Instant expiresAt, String locale) {
+        if (!isConfigured()) throw new ShopUnavailableException();
+        var shop = props.shop();
+        String back = shop.publicBaseUrl().replaceAll("/+$", "") + "/track/" + java.net.URLEncoder.encode(orderCode, StandardCharsets.UTF_8);
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("mode", "payment");
+        form.add("client_reference_id", orderId);
+        form.add("metadata[purpose]", SEND_LINK_PURPOSE);
+        form.add("metadata[orderId]", orderId);
+        form.add("metadata[orderCode]", orderCode);
+        form.add("metadata[paymentId]", paymentId);
+        form.add("payment_intent_data[metadata][orderId]", orderId);
+        form.add("payment_intent_data[metadata][purpose]", SEND_LINK_PURPOSE);
+        form.add("success_url", back + "?payment=done");
+        form.add("cancel_url", back + "?payment=cancelled");
+        form.add("expires_at", String.valueOf(expiresAt.getEpochSecond()));
+        form.add("locale", "en".equals(locale) ? "en" : "de".equals(locale) ? "de" : "auto");
+        if (notBlank(email)) form.add("customer_email", email);
+        form.add("line_items[0][quantity]", "1");
+        form.add("line_items[0][price_data][currency]", "eur");
+        form.add("line_items[0][price_data][unit_amount]", amount.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).toPlainString());
+        form.add("line_items[0][price_data][product_data][name]", lineName);
+        try {
+            String body = restClient.post().uri("/checkout/sessions")
+                    .header("Authorization", "Bearer " + shop.stripeSecretKey())
+                    .header("Idempotency-Key", "send-link-" + paymentId)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .body(String.class);
+            JsonNode json = objectMapper.readTree(body);
+            return new Session(json.path("id").asString(), json.path("url").asString());
+        } catch (RestClientException | IllegalArgumentException e) {
+            log.warn("Stripe payment session failed: {}", describe(e));
             throw new PaymentProviderException();
         }
     }

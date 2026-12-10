@@ -82,7 +82,10 @@ public class CustomerMailComposer {
 
     static Template choose(OrderNotification.Kind kind, Order order) {
         return switch (kind) {
-            case WEB_PAID, SALE_CREATED, FORM_COMPLETED -> Template.CONFIRMED;
+            case WEB_PAID, ORDER_CONFIRMED -> Template.CONFIRMED;
+            // Send link: while the online payment is open the confirmation waits for it (one e-mail, with the payment).
+            case SALE_CREATED, FORM_COMPLETED -> order.getOnlinePaymentMode() != null ? null : Template.CONFIRMED;
+            case ONLINE_PAID -> order.isOnlinePaymentAfterConfirmation() ? Template.PAYMENT : Template.CONFIRMED;
             case PAYMENT_CHANGED -> order.getPaymentState() == PaymentState.UNPAID ? null : Template.PAYMENT;
             // Post parcels get "on its way" next; a "ready" mail would only add noise.
             case ALL_FINISHED -> order.getOrderItems().stream().anyMatch(i -> i.getDeliveryKind() != DeliveryKind.POST && !i.isHandedOver())
@@ -91,7 +94,7 @@ public class CustomerMailComposer {
             case POST_SHIPPED -> Template.SHIPPED;
             case CANCELLED -> Template.CANCELLED;
             case ADDRESS_CHANGED -> order.getDeliveryAddress() == null ? null : Template.ADDRESS;
-            case FORM_SUBMITTED, PAYMENT_REVIEW -> null;
+            case FORM_SUBMITTED, PAYMENT_REVIEW, ONLINE_PAYMENT_REVIEW -> null;
         };
     }
 

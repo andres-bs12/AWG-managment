@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class CustomerMailComposerTests {
@@ -48,6 +49,24 @@ class CustomerMailComposerTests {
         when(props.mail()).thenReturn(new AwgProperties.Mail("hello@artwithgab.com", "owner@example.com"));
         when(days.findAllWithMarket()).thenReturn(List.of());
         return order;
+    }
+
+    @Test void sendLinkHoldsTheConfirmationUntilTheOnlinePayment() {
+        Order order = order("luna@example.com");
+        order.setOnlinePaymentMode(com.artwithgab.awg_tracking.enums.OnlinePaymentMode.FULL);
+        assertThat(CustomerMailComposer.choose(OrderNotification.Kind.FORM_COMPLETED, order)).isNull();
+        assertThat(CustomerMailComposer.choose(OrderNotification.Kind.SALE_CREATED, order)).isNull();
+        assertThat(CustomerMailComposer.choose(OrderNotification.Kind.ONLINE_PAID, order)).isEqualTo(CustomerMailComposer.Template.CONFIRMED);
+        assertThat(CustomerMailComposer.choose(OrderNotification.Kind.ORDER_CONFIRMED, order)).isEqualTo(CustomerMailComposer.Template.CONFIRMED);
+        assertThat(CustomerMailComposer.choose(OrderNotification.Kind.ONLINE_PAYMENT_REVIEW, order)).isNull();
+        order.setOnlinePaymentMode(null);
+        assertThat(CustomerMailComposer.choose(OrderNotification.Kind.FORM_COMPLETED, order)).isEqualTo(CustomerMailComposer.Template.CONFIRMED);
+    }
+
+    @Test void anOnlinePaymentAfterTheConfirmationSendsThePaymentMail() {
+        Order order = order("luna@example.com");
+        order.setOnlinePaymentAfterConfirmation(true);
+        assertThat(CustomerMailComposer.choose(OrderNotification.Kind.ONLINE_PAID, order)).isEqualTo(CustomerMailComposer.Template.PAYMENT);
     }
 
     @Test void stallCustomerWithoutEmailYetGetsNothing() {

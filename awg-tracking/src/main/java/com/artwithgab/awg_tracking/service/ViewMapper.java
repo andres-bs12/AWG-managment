@@ -32,6 +32,7 @@ import java.util.Optional;
 @lombok.RequiredArgsConstructor
 public class ViewMapper {
     private final com.artwithgab.awg_tracking.config.AwgProperties properties;
+    private final java.time.Clock clock;
 
     public static String photoUrl(PhotoRef ref) {
         return "/api/photos/" + ref.getPhotoId();
@@ -96,7 +97,17 @@ public class ViewMapper {
                 o.needsReview(), o.getReviewedAt() == null ? null : o.getReviewedAt().toString(),
                 o.getDiscount() == null ? java.math.BigDecimal.ZERO : o.getDiscount(),
                 soldOn(o).map(d -> d.getId().toString()).orElse(null),
-                soldOn(o).map(d -> d.getMarket().getName()).orElse(null));
+                soldOn(o).map(d -> d.getMarket().getName()).orElse(null),
+                onlinePayment(o), o.isOnlinePaymentReview());
+    }
+
+    /** The Send link payment still to be made, or null. */
+    public com.artwithgab.awg_tracking.dto.order.OnlinePaymentDto onlinePayment(Order o) {
+        if (!o.isAwaitingOnlinePayment()) return null;
+        return new com.artwithgab.awg_tracking.dto.order.OnlinePaymentDto(o.getOnlinePaymentMode(), o.onlineAmountDue(),
+                o.getOnlinePaymentDeposit(), o.getOnlinePaymentRequestedAt() == null ? null : o.getOnlinePaymentRequestedAt().toString(),
+                o.isOnlinePaymentOverdue(clock.instant()),
+                o.getOnlinePaymentMode() != com.artwithgab.awg_tracking.enums.OnlinePaymentMode.DEPOSIT || o.isOnlineDepositValid());
     }
 
     private static Optional<MarketDay> soldOn(Order o) {

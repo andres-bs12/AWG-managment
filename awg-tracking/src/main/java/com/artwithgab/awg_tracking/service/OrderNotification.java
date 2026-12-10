@@ -27,7 +27,13 @@ public record OrderNotification(Kind kind, String code, String customerName, Str
         FORM_COMPLETED("Customer form completed", "", ""),
         /** Later edits of an already completed form: owner notice only. */
         FORM_SUBMITTED("Customer form edited", "", ""),
-        PAYMENT_REVIEW("Stripe payment needs review (amount/currency mismatch)", "", "");
+        PAYMENT_REVIEW("Stripe payment needs review (amount/currency mismatch)", "", ""),
+        /** Send link: the customer paid the requested amount online; they get the confirmation (or the payment e-mail). */
+        ONLINE_PAID("Online payment received (Send link)", "", ""),
+        /** Send link: a paid session that was not recorded (paid twice, wrong amount, cancelled order): check Stripe. */
+        ONLINE_PAYMENT_REVIEW("Online payment needs review in Stripe (Send link)", "", ""),
+        /** Send link ended without an online payment after the customer completed the form: the held confirmation goes out. */
+        ORDER_CONFIRMED("Online payment no longer requested - order confirmed", "", "");
         final String owner, german, english;
         Kind(String owner, String german, String english) { this.owner = owner; this.german = german; this.english = english; }
     }
