@@ -540,7 +540,16 @@ details.card>summary{min-height:44px;padding:var(--space-1) 0;font-weight:600;cu
 .pctl:has(input.postal)::after{content:none}
 .pfield[data-invalid] :is(input,textarea){border-color:var(--color-error)}
 .perr{margin-top:var(--space-2);color:var(--color-error);font-size:.875rem;font-weight:600}
-.addr{display:grid;gap:var(--space-5)}
+.addr,.fgroup{display:grid;gap:var(--space-5)}
+/* customer order summary: label left, value right (form link and pay-only page) */
+.osum{display:grid;margin:0;padding:0 var(--space-4);border:1px solid var(--color-border);border-radius:var(--radius-control);background:#fff;text-align:left}
+.osum>div{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-4);padding:var(--space-3) 0}
+.osum>div+div{border-top:1px solid var(--color-border)}
+.osum dt{flex:0 1 auto;color:var(--color-text-muted)}
+.osum dd{flex:0 1 auto;min-width:0;margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.osum dd.money{flex:none;white-space:nowrap;overflow-wrap:normal}
+.osum>div.stack{display:grid;gap:var(--space-1)}
+.osum>div.stack dd{text-align:left;overflow-wrap:normal}
 .row2{display:grid;grid-template-columns:var(--layout-postcode-max) minmax(0,1fr);gap:var(--space-3);max-width:var(--layout-field-max)}
 .plabel{font-weight:600;line-height:1.4}
 .tiles{display:flex;flex-wrap:wrap;gap:18px;margin-top:var(--space-2)}
@@ -884,21 +893,21 @@ function qrSvg() {
 /* ---------- copy ---------- */
 const T = {
   de: {
-    title: 'Deine Bestellung', lead: 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.',
+    title: 'Deine Bestellung', lead: 'Danke für deine Bestellung! Damit ich dein Motiv malen kann, brauche ich nur noch ein paar Angaben von dir.',
     leadDone: 'Danke, ich habe alles! Du kannst es noch ändern, bis ich mit dem Malen beginne.', payLead: 'Danke für deine Bestellung! Ich habe alles, was ich zum Malen brauche.',
     chosen: 'Schon gewählt', size: { big: 'Groß 10 cm', medium: 'Mittel 8 cm' }, color: { red: 'Rot', green: 'Grün', beige: 'Beige' }, finish: { shiny: 'Glänzend', matte: 'Matt' },
-    withName: 'Mit Namen', nameIs: n => `Name: ${n}`, chPhotos: 'Fotos ändern', chName: 'Namen ändern', chBoth: 'Fotos und Namen ändern',
-    photos: 'Fotos deines Tiers', photosHint: 'Am besten hell und scharf.', addPhoto: 'Foto hinzufügen', count: n => `${n} von 6 Fotos`, photoAlt: (n, name) => `Foto ${n} von ${name}`, remove: n => `Foto ${n} entfernen`,
-    back: 'Name auf der Rückseite', backHint: 'Max. 5 Buchstaben. Schon in der Bestellung enthalten.', backPh: 'z. B. LUNA',
-    contact: 'Kontakt', chContact: 'Kontakt ändern', yourName: 'Dein Name', email: 'E-Mail', phone: 'Telefon', namePh: 'z. B. Anna Huber', emailPh: 'name@beispiel.at', phonePh: '+43 660 1234567',
+    withName: 'Mit Namen', nameIs: n => `Name: ${n}`,
+    photos: 'Fotos für die Kugel', photosHint: 'Am besten hell und scharf.', addPhoto: 'Foto hinzufügen', count: n => `${n} von 6 Fotos`, photoAlt: (n, name) => (name ? `Foto ${n} von ${name}` : `Foto ${n}`), remove: n => `Foto ${n} entfernen`,
+    back: 'Name auf der Rückseite', backHint: 'Bis zu 5 Buchstaben.', backPh: 'z. B. LUNA',
+    contact: 'Kontakt', yourName: 'Dein Name', email: 'E-Mail', phone: 'Telefon', namePh: 'z. B. Anna Huber', emailPh: 'name@beispiel.at', phonePh: '+43 660 1234567',
     address: 'Lieferadresse', street: 'Straße und Hausnummer', line2: 'Stiege, Tür, Stock (optional)', postal: 'Postleitzahl', city: 'Ort', streetPh: 'z. B. Hauptstraße 12', line2Ph: 'z. B. Stiege 2, Tür 5', postalPh: '1070', cityPh: 'Wien',
-    note: 'Notiz für Gaby (optional)', noteFor: n => `Notiz für Gaby · Kugel ${n} (optional)`, notePh: 'z. B. Bitte mit dem roten Halsband malen.', ornOf: (n, t) => `Kugel ${n} von ${t}`, orn: n => `Kugel ${n}`, ornOne: 'Deine Kugel', your: 'deinem Tier',
+    note: 'Notiz für Gaby (optional)', noteFor: n => `Notiz für Gaby · Kugel ${n} (optional)`, notePh: 'z. B. Bitte die Farben wie auf dem Foto.', ornOf: (n, t) => `Kugel ${n} von ${t}`, orn: n => `Kugel ${n}`, ornOne: 'Deine Kugel', your: '',
     agreed: 'Schon vereinbart', pickupLine: () => `Rathausplatz · ${DAYS[S.pickDay].de} · ab ${hh(pickHourOr())}`, postLine: 'Versand per Post · Zustellung voraussichtlich 16.–17. Dezember',
     depLine: (a, b) => `Anzahlung ${a} · Rest ${b} ${S.post ? 'vor dem Versand' : 'bei der Abholung'}`, goFull: a => `Weiter zur Zahlung · ${a}`, goDep: a => `Weiter zur Anzahlung · ${a}`, stripe: 'Sicher bezahlen mit Stripe',
     fix: 'Bitte prüfe die markierten Felder.', needPhoto: 'Füge mindestens ein Foto hinzu.', needBack: 'Gib den Namen für die Rückseite ein.', backLong: 'Der Name auf der Rückseite muss 1–5 Buchstaben haben. Bitte gib einen kürzeren Namen ein.',
     needName: 'Gib deinen Namen ein.', needEmail: 'Gib deine E-Mail-Adresse ein.', badEmail: 'Gib eine gültige E-Mail ein.', needPhone: 'Gib deine Telefonnummer ein.', badPhone: 'Gib eine Telefonnummer mit mindestens 6 Ziffern ein.',
     needStreet: 'Gib Straße und Hausnummer ein.', badPostal: 'Gib eine vierstellige österreichische Postleitzahl ein.', needCity: 'Gib den Ort ein.',
-    when: 'Wann', whenPickup: () => `${DAYS[S.pickDay].de} · ab ${hh(pickHourOr())}`, finishedOrn: 'Fertige Kugel', atUntil: 'Ich bin bis 20:00 am Rathausplatz', postWhen: 'Versand per Post', postArrive: 'Zustellung voraussichtlich 16.–17. Dezember', deliveryTo: 'Lieferadresse',
+    pickupL: 'Abholung', shipL: 'Versand', shipVal: 'Post · Ankunft 16.–⁠17. Dez.', when: 'Wann', whenPickup: () => `${DAYS[S.pickDay].de} · ab ${hh(pickHourOr())}`, finishedOrn: 'Fertige Kugel', atUntil: 'Ich bin bis 20:00 am Rathausplatz', postWhen: 'Versand per Post', postArrive: 'Zustellung voraussichtlich 16.–17. Dezember', deliveryTo: 'Lieferadresse',
     includes: 'Diese Bestellung enthält', postFee: 'Versand per Post', discount: 'Rabatt', totalL: 'Gesamtbetrag', depNow: 'Anzahlung jetzt', get restPickup() { return S.post ? 'Rest vor dem Versand' : 'Rest bei der Abholung'; },
     payBtn: a => payMode() === 'deposit' ? `Weiter zur Anzahlung · ${a}` : `Weiter zur Zahlung · ${a}`, chDetails: 'Fotos oder Angaben ändern', nothingDue: 'Hier ist online nichts mehr zu zahlen.', goTrack: 'Bestellung verfolgen',
     checking: 'Deine Zahlung wird geprüft', checkingBody: 'Das dauert meist nur ein paar Sekunden. Die Seite aktualisiert sich von selbst.',
@@ -908,21 +917,21 @@ const T = {
     contactQ: 'Fragen? Schreib uns.', home: 'Zur Startseite', footer: 'Handgemacht in Wien mit Liebe von ArtWithGab', progress: 'Bestellfortschritt', langL: 'Sprache',
   },
   en: {
-    title: 'Your order', lead: 'Thank you for your order! To paint your pet, I just need a few details from you.',
+    title: 'Your order', lead: 'Thank you for your order! To paint your ornament, I just need a few details from you.',
     leadDone: 'Thank you, I have everything! You can still change it until I start painting.', payLead: 'Thank you for your order! I have everything I need to paint.',
     chosen: 'Already chosen', size: { big: 'Big 10 cm', medium: 'Medium 8 cm' }, color: { red: 'Red', green: 'Green', beige: 'Beige' }, finish: { shiny: 'Shiny', matte: 'Matte' },
-    withName: 'With name', nameIs: n => `Name: ${n}`, chPhotos: 'Change photos', chName: 'Change name', chBoth: 'Change photos and name',
-    photos: 'Photos of your pet', photosHint: 'Bright and sharp photos work best.', addPhoto: 'Add photo', count: n => `${n} of 6 photos`, photoAlt: (n, name) => `Photo ${n} of ${name}`, remove: n => `Remove photo ${n}`,
-    back: 'Name on the back', backHint: 'Up to 5 letters. Already included in your order.', backPh: 'e.g. LUNA',
-    contact: 'Contact', chContact: 'Change contact', yourName: 'Your name', email: 'Email', phone: 'Phone', namePh: 'e.g. Anna Huber', emailPh: 'name@example.com', phonePh: '+43 660 1234567',
+    withName: 'With name', nameIs: n => `Name: ${n}`,
+    photos: 'Photos for the ornament', photosHint: 'Bright and sharp photos work best.', addPhoto: 'Add photo', count: n => `${n} of 6 photos`, photoAlt: (n, name) => (name ? `Photo ${n} of ${name}` : `Photo ${n}`), remove: n => `Remove photo ${n}`,
+    back: 'Name on the back', backHint: 'Up to 5 letters.', backPh: 'e.g. LUNA',
+    contact: 'Contact', yourName: 'Your name', email: 'Email', phone: 'Phone', namePh: 'e.g. Anna Huber', emailPh: 'name@example.com', phonePh: '+43 660 1234567',
     address: 'Delivery address', street: 'Street and number', line2: 'Apartment, floor (optional)', postal: 'Postcode', city: 'City', streetPh: 'e.g. Hauptstraße 12', line2Ph: 'e.g. Stiege 2, Tür 5', postalPh: '1070', cityPh: 'Wien',
-    note: 'Note for Gaby (optional)', noteFor: n => `Note for Gaby · Ornament ${n} (optional)`, notePh: 'e.g. Please show her red collar.', ornOf: (n, t) => `Ornament ${n} of ${t}`, orn: n => `Ornament ${n}`, ornOne: 'Your ornament', your: 'your pet',
+    note: 'Note for Gaby (optional)', noteFor: n => `Note for Gaby · Ornament ${n} (optional)`, notePh: 'e.g. Please keep the colours from the photo.', ornOf: (n, t) => `Ornament ${n} of ${t}`, orn: n => `Ornament ${n}`, ornOne: 'Your ornament', your: '',
     agreed: 'Already agreed', pickupLine: () => `Rathausplatz · ${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}`, postLine: 'Shipping by post · Estimated delivery 16–17 December',
     depLine: (a, b) => `Deposit ${a} · ${b} left to pay ${S.post ? 'before shipping' : 'at pickup'}`, goFull: a => `Continue to payment · ${a}`, goDep: a => `Continue to deposit · ${a}`, stripe: 'Secure payment with Stripe',
     fix: 'Please check the highlighted fields.', needPhoto: 'Add at least one photo.', needBack: 'Enter the name for the back.', backLong: 'The name on the back must contain 1–5 letters. Please enter a shorter name.',
     needName: 'Enter your name.', needEmail: 'Enter your email address.', badEmail: 'Enter a valid email.', needPhone: 'Enter your phone number.', badPhone: 'Enter a phone number with at least 6 digits.',
     needStreet: 'Enter the street and house number.', badPostal: 'Enter a four-digit Austrian postcode.', needCity: 'Enter the city or town.',
-    when: 'When', whenPickup: () => `${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}`, finishedOrn: 'Ready-made ornament', atUntil: 'I am at Rathausplatz until 20:00', postWhen: 'Shipping by post', postArrive: 'Estimated delivery 16–17 December', deliveryTo: 'Delivery address',
+    pickupL: 'Pickup', shipL: 'Shipping', shipVal: 'Post · Arrives 16–⁠17 Dec', when: 'When', whenPickup: () => `${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}`, finishedOrn: 'Ready-made ornament', atUntil: 'I am at Rathausplatz until 20:00', postWhen: 'Shipping by post', postArrive: 'Estimated delivery 16–17 December', deliveryTo: 'Delivery address',
     includes: 'This order includes', postFee: 'Shipping by post', discount: 'Discount', totalL: 'Order total', depNow: 'Deposit now', get restPickup() { return S.post ? 'Left to pay before shipping' : 'Left to pay at pickup'; },
     payBtn: a => payMode() === 'deposit' ? `Continue to deposit · ${a}` : `Continue to payment · ${a}`, chDetails: 'Change photos or details', nothingDue: 'There is nothing left to pay online here.', goTrack: 'Track order',
     checking: 'Checking your payment', checkingBody: 'This usually takes a few seconds. The page updates by itself.',
@@ -1209,7 +1218,7 @@ ${list.length < 6 ? `<div class="addSlot" ${err ? 'data-invalid' : ''}><input cl
 }
 
 /* ---------- staff: prefill form ---------- */
-const EN_STAFF = { ...T.en, photos: 'Photos of the pet', back: 'Name on the back', backHint: 'Up to 5 letters.', yourName: 'Name', email: 'E-mail', line2: 'Apartment, floor', note: 'Note for Gaby', address: 'Post address', count: n => `${n} of 6 photos`, your: 'the pet' };
+const EN_STAFF = { ...T.en, photos: 'Photos', back: 'Name on the back', backHint: 'Up to 5 letters.', yourName: 'Name', email: 'E-mail', line2: 'Apartment, floor', note: 'Note for Gaby', address: 'Post address', count: n => `${n} of 6 photos`, your: '' };
 function prefill() {
   const d = S.draft, l = EN_STAFF, its = items(), e = S.pfErr || {};
   const parts = its.map((it, i) => `<section class="fitem">${its.length > 1 ? `<h3>${l.ornOf(i + 1, its.length)}</h3>` : ''}
@@ -1223,7 +1232,7 @@ ${it.withName ? pfield({ id: `pf-back-${i}`, label: l.back, hint: l.backHint, va
 <div class="fdetails"><div class="fitems">${parts}</div>
 <div class="fsect">${pfield({ id: 'pf-name', label: l.yourName, value: d.name, ph: l.namePh, auto: 'off' })}${pfield({ id: 'pf-email', label: l.email, value: d.email, ph: d.noEmail ? '' : l.emailPh, type: 'email', auto: 'off', err: e['pf-email'], disabled: d.noEmail, after: `<label class="pcheck"><input type="checkbox" data-chk="noEmail" ${d.noEmail ? 'checked' : ''}>No e-mail</label>` })}${pfield({ id: 'pf-phone', label: l.phone, value: d.phone, ph: d.noPhone ? '' : l.phonePh, type: 'tel', auto: 'off', err: e['pf-phone'], disabled: d.noPhone, after: `<label class="pcheck"><input type="checkbox" data-chk="noPhone" ${d.noPhone ? 'checked' : ''}>No phone</label>` })}${addr}</div>
 <div class="fsect">${notes}</div>
-<div class="agreed"><p class="pmuted">${l.agreed}</p><p class="facts">${S.post ? 'Post · Tue 15 Dec · Estimated arrival Wed 16 – Thu 17 Dec' : `Rathausplatz · ${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}`}</p></div></div>
+<dl class="osum">${S.post ? '<div class="stack"><dt>Shipping</dt><dd>Post · Tue 15 Dec · arrives 16–17 Dec</dd></div>' : `<div class="stack"><dt>Pickup</dt><dd>Rathausplatz · ${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}</dd></div>`}</dl></div>
 <div class="factions"><p class="muted" id="pfSaved" role="status" aria-live="polite">${S.pfSaved ? 'Saved' : ''}</p><button class="cbtn lg" type="submit">Done</button></div></form></section>`;
 }
 
@@ -1325,44 +1334,30 @@ function agenda() {
 }
 
 /* ---------- customer: form link ---------- */
-function snapshot() {
-  S.cInit = { name: !D.name.trim(), email: !D.email.trim(), phone: !D.phone.trim(), addr: S.post && !hasAddr(D), photos: D.items.map(i => !i.photos.length), back: D.items.map(i => !i.backName.trim()) };
-  S.cEdit = {}; S.cErr = {};
-}
+function snapshot() { S.cErr = {}; }
+/* The customer form is the live QR form: the same fields in the same order, with what staff entered already filled in. */
 function custForm() {
-  const l = L(), its = items(), e = S.cErr || {}, init = S.cInit, ed = S.cEdit;
-  const waiting = S.status === 'waiting';
+  const l = L(), its = items(), e = S.cErr || {};
+  const waiting = S.status === 'waiting', mode = payMode();
   const allThere = missing().length === 0;
   const parts = its.map((it, i) => {
-    const di = D.items[i], editing = ed['i' + i];
-    const openPhotos = init.photos[i] || editing, openBack = it.withName && (init.back[i] || editing);
-    const facts = [l.size[it.size], l.color[it.color], l.finish[it.finish], it.withName ? (!openBack && di.backName ? l.nameIs(di.backName.toUpperCase()) : l.withName) : ''].filter(Boolean).join(SEP);
-    const nm = it.withName ? capName(di.backName) : '';
-    const closedPh = !openPhotos && di.photos.length, closedBack = it.withName && !openBack && di.backName;
-    const change = closedPh && closedBack ? l.chBoth : closedPh ? l.chPhotos : closedBack ? l.chName : '';
+    const di = D.items[i], nm = it.withName ? capName(di.backName) : '';
+    const facts = [l.size[it.size], l.color[it.color], l.finish[it.finish], it.withName ? l.withName : ''].filter(Boolean).join(SEP);
     return `<section class="fitem">${its.length > 1 ? `<h3>${l.ornOf(i + 1, its.length)}${nm ? ` – ${esc(nm)}` : ''}</h3>` : ''}
-<div class="chosen"><div class="chosenArt">${orn(it.color, it.pet)}</div><div class="chosenText"><p class="pmuted">${l.chosen}</p><p class="facts">${esc(facts)}</p>${closedPh ? `<div class="thumbs">${di.photos.map((p, n) => `<span role="img" aria-label="${esc(l.photoAlt(n + 1, nm || l.your))}">${photoHtml(p)}</span>`).join('')}</div>` : ''}${change ? `<button class="linkBtn" type="button" data-act="cEdit" data-k="i${i}">${change}</button>` : ''}</div></div>
-${openPhotos ? tiles('cf', i, D, l.photos, { l, hint: l.photosHint, your: l.your, err: e[`cf-photos-${i}`] }) : ''}
-${openBack ? pfield({ id: `cf-back-${i}`, label: l.back, hint: l.backHint, value: di.backName, ph: l.backPh, max: 12, cls: 'up', auto: 'off', err: e[`cf-back-${i}`] }) : ''}</section>`;
+<div class="chosen"><div class="chosenArt">${orn(it.color, it.pet)}</div><div class="chosenText"><p class="facts">${esc(facts)}</p></div></div>
+${tiles('cf', i, D, l.photos, { l, hint: l.photosHint, your: '', err: e[`cf-photos-${i}`] })}
+${it.withName ? pfield({ id: `cf-back-${i}`, label: l.back, hint: l.backHint, value: di.backName, ph: l.backPh, max: 12, cls: 'up', auto: 'off', err: e[`cf-back-${i}`] }) : ''}</section>`;
   }).join('');
-  const editC = ed.c;
-  const known = [!init.name && D.name, !init.email && D.email, !init.phone && D.phone].filter(Boolean);
-  const addrKnown = S.post && !init.addr;
-  const addrLine = `${D.address.line1}${D.address.line2 ? ', ' + D.address.line2 : ''}, ${D.address.postal} ${D.address.city}`;
-  const showKnown = !editC && (known.length || addrKnown);
-  const f = (k, o) => (editC || init[k] ? pfield(o) : '');
-  const addrOpen = S.post && (editC || init.addr);
-  const contact = `<div class="fsect">${showKnown ? `<div class="known"><p class="pmuted">${l.contact}</p>${known.length ? `<p class="facts">${esc(known.join(SEP))}</p>` : ''}${addrKnown ? `<p class="facts">${esc(addrLine)}</p>` : ''}<button class="linkBtn" type="button" data-act="cEdit" data-k="c">${l.chContact}</button></div>` : ''}
-${f('name', { id: 'cf-name', label: l.yourName, value: D.name, ph: l.namePh, auto: 'name', err: e['cf-name'] })}${f('email', { id: 'cf-email', label: l.email, value: D.email, ph: l.emailPh, type: 'email', auto: 'email', err: e['cf-email'] })}${f('phone', { id: 'cf-phone', label: l.phone, value: D.phone, ph: l.phonePh, type: 'tel', auto: 'tel', err: e['cf-phone'] })}
-${addrOpen ? `<div class="addr"><h3>${l.address}</h3>${pfield({ id: 'cf-line1', label: l.street, value: D.address.line1, ph: l.streetPh, auto: 'address-line1', err: e['cf-line1'] })}${pfield({ id: 'cf-line2', label: l.line2, value: D.address.line2, ph: l.line2Ph, auto: 'address-line2' })}<div class="row2">${pfield({ id: 'cf-postal', label: l.postal, value: D.address.postal, ph: l.postalPh, im: 'numeric', max: 4, cls: 'postal', auto: 'postal-code', err: e['cf-postal'] })}${pfield({ id: 'cf-city', label: l.city, value: D.address.city, ph: l.cityPh, auto: 'address-level2', err: e['cf-city'] })}</div></div>` : ''}</div>`;
+  const addr = S.post ? `<div class="addr" role="group" aria-labelledby="cf-ah"><h3 id="cf-ah">${l.address}</h3>${pfield({ id: 'cf-line1', label: l.street, value: D.address.line1, ph: l.streetPh, auto: 'address-line1', err: e['cf-line1'] })}${pfield({ id: 'cf-line2', label: l.line2, value: D.address.line2, ph: l.line2Ph, auto: 'address-line2' })}<div class="row2">${pfield({ id: 'cf-postal', label: l.postal, value: D.address.postal, ph: l.postalPh, im: 'numeric', max: 4, cls: 'postal', auto: 'postal-code', err: e['cf-postal'] })}${pfield({ id: 'cf-city', label: l.city, value: D.address.city, ph: l.cityPh, auto: 'address-level2', err: e['cf-city'] })}</div></div>` : '';
+  const contact = `<div class="fsect"><div class="fgroup" role="group" aria-labelledby="cf-ch"><h3 id="cf-ch">${l.contact}</h3>${pfield({ id: 'cf-name', label: l.yourName, value: D.name, ph: l.namePh, auto: 'name', err: e['cf-name'] })}${pfield({ id: 'cf-email', label: l.email, value: D.email, ph: l.emailPh, type: 'email', auto: 'email', err: e['cf-email'] })}${pfield({ id: 'cf-phone', label: l.phone, value: D.phone, ph: l.phonePh, type: 'tel', auto: 'tel', err: e['cf-phone'] })}</div>${addr}</div>`;
   const notes = `<div class="fsect">${its.map((_, i) => pfield({ id: `cf-note-${i}`, label: its.length > 1 ? l.noteFor(i + 1) : l.note, value: D.items[i].note, ph: l.notePh, area: true })).join('')}</div>`;
-  const mode = payMode();
-  const agreed = `<div class="agreed"><p class="pmuted">${l.agreed}</p><p class="facts">${S.post ? l.postLine : l.pickupLine()}</p>${waiting && mode === 'deposit' ? `<p class="facts">${l.depLine(eurC(dueNow()), eurC(total() - dueNow()))}</p>` : ''}</div>`;
+  const rest = waiting && mode === 'deposit' ? `<div><dt>${l.restPickup}</dt><dd class="money">${eurC(total() - dueNow())}</dd></div>` : '';
+  const sum = `<dl class="osum">${handoffRow(false)}${rest}</dl>`;
   const errList = Object.entries(e);
   const summaryBox = errList.length ? `<div class="esum" role="alert" tabindex="-1" id="esum" aria-labelledby="esum-h"><h3 id="esum-h">${l.fix}</h3><ul>${errList.map(([id, msg]) => `<li><a href="#${id}" data-act="toField" data-id="${id}">${esc(msg)}</a></li>`).join('')}</ul></div>` : '';
   const btn = waiting ? (mode === 'deposit' ? l.goDep(eurC(dueNow())) : l.goFull(eurC(total()))) : (S.lang === 'de' ? 'An die Werkstatt senden' : 'Send to the workshop');
   return `<form class="pcard form" id="cfForm" novalidate><header class="phead"><h1 id="cf-h" tabindex="-1">${l.title}</h1><p class="lead">${allThere ? l.leadDone : l.lead}</p></header>
-${summaryBox}<div class="fdetails"><div class="fitems">${parts}</div>${contact}${notes}${agreed}</div>
+${summaryBox}<div class="fdetails"><div class="fitems">${parts}</div>${contact}${notes}${sum}</div>
 <div class="factions"><button class="cbtn lg" type="submit">${btn}</button></div></form>`;
 }
 function custValidate() {
@@ -1395,15 +1390,21 @@ function receipt(state, withPay) {
 <div class="rtot"><div><span>${l.totalL}</span><strong>${eurC(total())}</strong></div>${state ? `<span class="rstate" ${state === l.payPaid ? 'data-paid' : ''}>${state}</span>` : ''}</div>
 ${withPay && dep ? `<dl class="rpay"><div class="now"><dt>${l.depNow}</dt><dd>${eurC(dueNow())}</dd></div><div><dt>${l.restPickup}</dt><dd>${eurC(total() - dueNow())}</dd></div></dl>` : ''}</section>`;
 }
-function whenFacts() {
+/* One summary row for the handoff, label left and value right: the form link and the pay-only page. */
+function handoffRow(withAddr) {
+  const l = L(), addr = withAddr && S.post && hasAddr(D) ? `${D.address.line1}${D.address.line2 ? ', ' + D.address.line2 : ''}, ${D.address.postal} ${D.address.city}` : '';
+  const keep = v => v.split(' · ').map(p => p.replace(/ /g, '\u00a0')).join(' · '); // break only between parts
+  return `<div class="stack"><dt>${S.post ? l.shipL : l.pickupL}</dt><dd>${keep(S.post ? l.shipVal : l.pickupLine())}${addr ? `<span class="extra">${esc(addr)}</span>` : ''}</dd></div>`;
+}
+function whenFacts(withAddr = true) {
   const l = L();
-  const addr = hasAddr(D) ? `${D.address.line1}${D.address.line2 ? ', ' + D.address.line2 : ''}, ${D.address.postal} ${D.address.city}` : '';
+  const addr = withAddr && hasAddr(D) ? `${D.address.line1}${D.address.line2 ? ', ' + D.address.line2 : ''}, ${D.address.postal} ${D.address.city}` : '';
   return S.post ? `<div><dt>${l.when}</dt><dd>${l.postWhen}<span class="extra">${l.postArrive}</span>${addr ? `<span class="extra">${esc(addr)}</span>` : ''}</dd></div>` : `<div><dt>${l.when}</dt><dd>${l.whenPickup()}<span class="extra">${l.atUntil}</span></dd></div>`;
 }
 function payPage() {
   const l = L();
   if (S.status !== 'waiting') return `<div class="pcard narrow paypage"><header class="phead"><h1>${l.title}</h1></header><p>${l.nothingDue}</p><div class="factions"><button class="cbtn lg" type="button" data-act="trackView">${l.goTrack}</button></div></div>`;
-  return `<div class="pcard narrow paypage"><header class="phead"><h1>${l.title}</h1><p class="lead">${l.payLead}</p></header><dl class="tfacts">${whenFacts()}</dl>${receipt('', true)}
+  return `<div class="pcard narrow paypage"><header class="phead"><h1>${l.title}</h1><p class="lead">${l.payLead}</p></header><dl class="osum">${handoffRow(true)}</dl>${receipt('', true)}
 <button class="quiet" type="button" data-act="go" data-to="6">${l.chDetails}</button><div class="factions"><button class="cbtn lg" type="button" data-act="payGo">${l.payBtn(eurC(dueNow()))}</button></div></div>`;
 }
 function trackPage() {
@@ -1629,7 +1630,6 @@ const A = {
     S.status = 'manual'; S.odNotice = pm.state === 'deposit' ? 'Deposit recorded.' : 'Marked as paid.'; render(true);
   },
   trackView: () => go(8, { view: true }),
-  cEdit: el => { S.cEdit[el.dataset.k] = true; const k = el.dataset.k; S.focus = k === 'c' ? '#cf-name' : `#cf-photos-${k.slice(1)}`; render(true); },
   toField: el => { const t = document.getElementById(el.dataset.id); if (t) { t.focus(); t.scrollIntoView({ block: 'center' }); } },
   payGo: () => stripeSheet(),
   stripePay: () => { closeDialog(); go(8); },
