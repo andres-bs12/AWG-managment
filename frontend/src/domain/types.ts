@@ -108,6 +108,8 @@ export type OnlinePayment = {
   /** Requested more than 48 hours ago and still not paid: the order shows in "Needs attention". */
   overdue: boolean
   depositValid: boolean
+  /** A delayed payment (e.g. SEPA) is on its way: staff changes wait for it. Optional for older servers. */
+  processing?: boolean
 }
 
 /**

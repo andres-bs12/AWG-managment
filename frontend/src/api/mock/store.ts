@@ -1704,7 +1704,8 @@ export function awaitingOnlinePayment(order: Order) {
 function refreshOnlinePayment(order: Order) {
   const online = order.onlinePayment
   if (!online) return
-  if (order.status === 'CANCELLED' || order.paymentState === 'paid') { order.onlinePayment = null; return }
+  // Nothing left to pay (paid, or a price of 0 €) ends the request, like the backend.
+  if (order.status === 'CANCELLED' || order.paymentState === 'paid' || order.total <= 0) { order.onlinePayment = null; return }
   const balance = Math.max(0, cents(order.total - (order.amountPaid ?? 0)))
   const depositValid = online.mode !== 'deposit'
     || (online.deposit != null && online.deposit > 0 && online.deposit < order.total && order.paymentState === 'unpaid')
@@ -1731,7 +1732,7 @@ export function requestOnlinePayment(orderId: string, mode: OnlinePaymentMode, d
   }
   const previous = order.onlinePayment
   const changed = !previous || previous.mode !== mode || previous.deposit !== amount
-  order.onlinePayment = { mode, deposit: amount, requestedAt: changed || !previous ? new Date().toISOString() : previous.requestedAt, amountDue: 0, overdue: false, depositValid: true }
+  order.onlinePayment = { mode, deposit: amount, requestedAt: changed || !previous ? new Date().toISOString() : previous.requestedAt, amountDue: 0, overdue: false, depositValid: true, processing: false }
   refreshOnlinePayment(order)
   emit()
   return order
@@ -1758,8 +1759,9 @@ export function payView(token: string): PayView {
   const online = order.onlinePayment
   const due = online?.amountDue ?? 0
   const paid = order.amountPaid ?? 0
-  const view: PayView['state'] = order.paymentState === 'paid' ? 'settled' : !online ? 'none'
-    : order.onlinePaymentReview ? 'review' : due > 0 ? 'due' : 'changed'
+  // Review first: it outlives the request (mirrors OnlinePaymentService.payView).
+  const view: PayView['state'] = order.paymentState === 'paid' ? 'settled' : order.onlinePaymentReview ? 'review'
+    : !online ? 'none' : due > 0 ? 'due' : 'changed'
   return { code: order.code, state: view, mode: online?.mode ?? null, amountDue: due, total: order.total, amountPaid: paid,
     balanceAfter: Math.max(0, cents(order.total - paid - due)), available: true }
 }
