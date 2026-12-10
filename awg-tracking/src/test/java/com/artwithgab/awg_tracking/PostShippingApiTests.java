@@ -266,13 +266,6 @@ class PostShippingApiTests extends ApiTestSupport {
     void staffNeedsAnAustrianAddressAndAnAvailableWindow() throws Exception {
         String token = login();
         var custom = customPost(WED, 10.0);
-        custom.remove("address");
-        var finished = finishedPost();
-        finished.remove("address");
-        var missing = sale(token, custom, finished);
-        assertEquals(400, missing.getResponse().getStatus());
-        assertEquals("address", this.<String>read(missing, "$.field"));
-
         custom.put("address", Map.of("line1", "Hauptplatz 1", "city", "Linz", "postalCode", "0020"));
         var invalid = sale(token, custom);
         assertEquals(400, invalid.getResponse().getStatus());
@@ -281,6 +274,18 @@ class PostShippingApiTests extends ApiTestSupport {
         var tooLate = sale(token, customItem(false, "2026-12-18", 12.0, 13.0, "post", null, null));
         assertEquals(400, tooLate.getResponse().getStatus());
         assertEquals("SHIPPING_UNAVAILABLE", this.<String>read(tooLate, "$.code"));
+    }
+
+    /** Owner, 2026-12-10: New sale never asks the address; it comes from Customer details or the customer's form. */
+    @Test
+    void aPostSaleNeedsNoAddressYetEvenWithAReadyMadePiece() throws Exception {
+        String token = login();
+        var custom = customPost(WED, 10.0);
+        custom.remove("address");
+        var finished = finishedPost();
+        finished.remove("address");
+        var res = sale(token, custom, finished);
+        assertEquals(201, res.getResponse().getStatus(), res.getResponse().getContentAsString());
     }
 
     @Test

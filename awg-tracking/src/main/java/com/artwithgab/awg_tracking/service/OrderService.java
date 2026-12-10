@@ -338,10 +338,8 @@ public class OrderService {
             }
             address = candidate;
         }
-        // Custom-only parcels can get their address from the customer QR form.
-        if (address == null && postItems.stream().anyMatch(item -> item.kind() == ItemKind.GENERIC)) {
-            AustrianPost.requireAddress(null);
-        }
+        // Owner, 2026-12-10: the address is never asked in New sale; it comes from Customer details or the QR form
+        // (a ready-made piece only travels with a personalised one, which waits for the form anyway).
         return address;
     }
 
@@ -910,16 +908,19 @@ public class OrderService {
 
     /**
      * Orders staff must look at: new paid web orders to review, web checkouts still waiting for Stripe or paid with a
-     * mismatching amount, Send link payments to check in Stripe, and Send link payments not made within 48 hours.
+     * mismatching amount, Send link payments to check in Stripe, Send link payments not made within 48 hours, and
+     * personalised ornaments still without photos two days before painting (a customer who took the QR home).
      */
     @Transactional(readOnly = true)
     public List<OrderSummaryDto> needingAttention() {
         java.time.Instant overdueBefore = clock.instant().minus(Order.ONLINE_PAYMENT_ATTENTION_AFTER);
+        java.time.LocalDateTime paintsBefore = LocalDate.now(clock).plusDays(PHOTOS_ATTENTION_DAYS + 1).atStartOfDay();
         java.util.Set<UUID> seen = new java.util.HashSet<>();
         return java.util.stream.Stream.of(orderRepository.findUnreviewedWebOrders(),
                         orderRepository.findByCheckoutStatusIn(List.of(CheckoutStatus.PENDING, CheckoutStatus.REVIEW)),
                         orderRepository.findByOnlinePaymentReviewTrueOrderByCreatedAtDesc(),
-                        orderRepository.findOverdueOnlinePayments(overdueBefore))
+                        orderRepository.findOverdueOnlinePayments(overdueBefore),
+                        orderRepository.findWithoutPhotosPaintingBefore(paintsBefore))
                 .flatMap(List::stream)
                 .filter(o -> seen.add(o.getId()))
                 .map(OrderService::summary).toList();
@@ -959,7 +960,20 @@ public class OrderService {
                 web ? "web" : "stall", o.getStatus(),
                 o.getAmountPaid() == null ? BigDecimal.ZERO : o.getAmountPaid(), soldAtMarketName, saleItems, o.needsReview(),
                 o.isAwaitingOnlinePayment(), o.isAwaitingOnlinePayment() && o.getOnlinePaymentRequestedAt() != null
-                        ? o.getOnlinePaymentRequestedAt().toString() : null, o.isOnlinePaymentReview());
+                        ? o.getOnlinePaymentRequestedAt().toString() : null, o.isOnlinePaymentReview(), photosMissingPaintDate(o));
+    }
+
+    /** Owner, 2026-12-10: an ornament still without photos this many days before painting needs attention. */
+    static final int PHOTOS_ATTENTION_DAYS = 2;
+
+    /** First paint day of a personalised ornament that still has no photos and is not started; null if none. */
+    static String photosMissingPaintDate(Order o) {
+        if (o.isCancelled()) return null;
+        return o.getOrderItems().stream()
+                .filter(i -> i.getItemKind() == ItemKind.CUSTOM && i.getPhotos().isEmpty() && !i.isHandedOver()
+                        && (i.getProductionStatus() == null || i.getProductionStatus() == ProductionStatus.NOT_STARTED)
+                        && i.getPaintStart() != null)
+                .map(i -> i.getPaintStart().toLocalDate()).min(Comparator.naturalOrder()).map(Object::toString).orElse(null);
     }
 
     // ─── Helpers ────────────────────────────────────────────────────────────

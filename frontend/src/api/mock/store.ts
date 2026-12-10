@@ -1800,8 +1800,10 @@ export function saveCustomerDetails(orderId: string, payload: StaffCustomerDetai
   const email = payload.email?.trim()
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw sendLinkError('Invalid email.', 400, 'VALIDATION', 'email')
   if (payload.customerName?.trim()) customer.name = payload.customerName.trim()
-  if (payload.phone?.trim()) customer.phone = payload.phone.trim()
-  if (email) customer.email = email
+  if (payload.phone?.trim()) { customer.phone = payload.phone.trim(); customer.noPhone = false }
+  else if (payload.noPhone !== undefined) { customer.noPhone = payload.noPhone; if (payload.noPhone) customer.phone = '' }
+  if (email) { customer.email = email; customer.noEmail = false }
+  else if (payload.noEmail !== undefined) { customer.noEmail = payload.noEmail; if (payload.noEmail) customer.email = '' }
   const address = payload.address
   if (address?.line1?.trim() && view.needsAddress) {
     if (!AUSTRIAN_POSTAL_REGEX.test(address.postalCode?.trim() ?? '')) throw sendLinkError('Invalid postal code.', 400, 'POSTAL_INVALID', 'address.postalCode')
@@ -2269,8 +2271,20 @@ function orderSummary(order: Order): import('../../domain/types').OrderSummary {
   const soldAtMarketName = state.markets.find(market => market.id === marketId)?.name ?? null
   return { id: order.id, code: order.code, customerName: bundle.customer.name, phone: bundle.customer.phone, createdAt: order.createdAt, paymentState: order.paymentState, checkoutStatus: order.checkoutStatus ?? (order.paymentReview ? 'review' : null), total: order.total, items: bundle.items.length, nextHandoffDate: dates[0] ?? null, handedOver: order.handedOver, source: order.source ?? 'stall', status: order.status ?? 'ACTIVE', amountPaid: paymentSummary(order).paid, soldAtMarketName, saleItems: [], needsReview: (Boolean(order.needsReview) && order.status !== 'CANCELLED') || Boolean(order.onlinePaymentReview),
     awaitingOnlinePayment: awaitingOnlinePayment(order), onlinePaymentRequestedAt: awaitingOnlinePayment(order) ? order.onlinePayment?.requestedAt ?? null : null,
-    onlinePaymentReview: Boolean(order.onlinePaymentReview) }
+    onlinePaymentReview: Boolean(order.onlinePaymentReview), photosMissingPaintDate: photosMissingPaintDate(order) }
 }
+/** Mirrors OrderService.photosMissingPaintDate: first paint day of a personalised ornament without photos, not started. */
+function photosMissingPaintDate(order: Order): string | null {
+  if (order.status === 'CANCELLED') return null
+  const dates = state.items.filter(item => item.orderId === order.id && item.kind === 'custom' && !item.photos.length
+    && !item.handedOver && item.productionStatus === 'not_started')
+    .map(item => state.blocks.find(block => block.orderItemId === item.id))
+    .map(block => state.marketDays.find(day => day.id === block?.marketDayId)?.date)
+    .filter((date): date is string => Boolean(date)).sort()
+  return dates[0] ?? null
+}
+/** Owner, 2026-12-10: two days before painting, an ornament without photos needs attention. */
+const PHOTOS_ATTENTION_DAYS = 2
 /** Read-only snapshot for the mock Statistics endpoint. */
 export function statsSource(): { orders: Order[]; items: import('../../domain/types').OrderItem[] } {
   return { orders: state.orders, items: state.items }
@@ -2292,7 +2306,15 @@ export function listSales(filters: import('../../domain/types').SalesFilters): i
 export function attentionOrders() {
   for (const order of state.orders) refreshOnlinePayment(order)
   return state.orders.filter(order => order.onlinePaymentReview || (order.status !== 'CANCELLED' && (order.needsReview || order.paymentReview || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review'
-    || (awaitingOnlinePayment(order) && order.onlinePayment?.overdue)))).map(orderSummary)
+    || (awaitingOnlinePayment(order) && order.onlinePayment?.overdue) || photosDueSoon(order)))).map(orderSummary)
+}
+function photosDueSoon(order: Order): boolean {
+  if (order.checkoutStatus === 'pending' || order.checkoutStatus === 'review') return false
+  const date = photosMissingPaintDate(order)
+  if (!date) return false
+  const limit = new Date(`${todayDay().date}T00:00:00Z`)
+  limit.setUTCDate(limit.getUTCDate() + PHOTOS_ATTENTION_DAYS)
+  return date <= limit.toISOString().slice(0, 10)
 }
 /** Mirrors POST /api/orders/{id}/reviewed: the first review time is kept. */
 export function markOrderReviewed(id: string): Order {

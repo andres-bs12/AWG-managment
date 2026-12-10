@@ -162,10 +162,16 @@ Staff (bearer):
 - `DELETE /api/orders/{id}/online-payment` → `Order`: stop asking; the hold ends.
 - `PUT /api/orders/{id}/customer-details` (multipart like the QR form: part `payload` + files `photo-{id}`) →
   `CustomerFormView`. Every field optional; blank never overwrites; absent item rows stay; empty photo lists allowed;
-  never marks the form submitted nor sends e-mail.
+  never marks the form submitted nor sends e-mail. `noEmail` / `noPhone` (staff form only, elderly customers):
+  `true` ticks it and clears the stored value, `false` unticks it, absent keeps it; a value typed in the same save wins
+  and unticks it. `Customer` carries `noEmail` / `noPhone`; a ticked one counts as given (never type a made-up address).
+- New sale never asks the Post address (owner, 2026-12-10), not even with a ready-made piece in the parcel: it comes
+  from Customer details or the customer's form.
 - `Order.onlinePayment`: `{ mode, amountDue, deposit, requestedAt, overdue, depositValid, processing }` or null;
   `Order.onlinePaymentReview` (paid online but not recorded: check Stripe; «Mark reviewed» clears it).
-  `OrderSummary` adds `awaitingOnlinePayment`, `onlinePaymentRequestedAt`, `onlinePaymentReview`.
+  `OrderSummary` adds `awaitingOnlinePayment`, `onlinePaymentRequestedAt`, `onlinePaymentReview` and
+  `photosMissingPaintDate` (first paint day of a personalised ornament still without photos, not started). Needs
+  attention lists it from two days before that day (a customer who took the QR home).
 - Hold: starting a painting → `409 ONLINE_PAYMENT_PENDING` (one already under way may finish); handover without
   `collectMethod` → `409 ONLINE_PAYMENT_PENDING`; with it, the request ends. A payment recorded with
   `/payment-state` (paid or deposit, which also clears `onlinePaymentReview`), a cancellation and a price that leaves
@@ -174,8 +180,10 @@ Staff (bearer):
 - A card payment can land while staff act: every change to what is owed (payment state, price, request, stop,
   collect at handover, cancel) first closes the open Stripe page; if Stripe says it was paid meanwhile the change is
   refused with `409 ONLINE_PAYMENT_ARRIVED` and the webhook records the payment against the unchanged order. A delayed
-  payment on its way (`onlinePayment.processing`) refuses them with `409 ONLINE_PAYMENT_PROCESSING`; Stripe unreachable
-  refuses them with `502` (nothing changes, try again).
+  payment on its way (`onlinePayment.processing`) never blocks staff (it can take days or fail without a webhook):
+  money that arrives after staff changed what is owed goes to review. It holds only the customer's link of the same
+  request (`409 ONLINE_PAYMENT_PROCESSING`); Stop and a new request free it. Stripe unreachable refuses staff changes
+  with `502` (nothing changes, try again).
 - Under review (`onlinePaymentReview`): the customer cannot pay again, staff cannot request again
   (`409 ONLINE_PAYMENT_REVIEW`) nor collect at handover (`409 PAYMENT_PENDING`).
 - Needs attention adds orders unpaid 48 h after the request and orders with `onlinePaymentReview`.

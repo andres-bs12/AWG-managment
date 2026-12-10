@@ -146,14 +146,11 @@ public class OnlinePaymentService {
     /**
      * Closes the order's open Stripe pages before a change to what is owed. A page that was paid meanwhile is left
      * for the webhook (or the job) and the change is refused, so the payment is recorded against the order as it
-     * was; a delayed payment on its way refuses it too. If Stripe cannot be reached the change is refused (502), so
-     * Stripe and the database never disagree about an open page.
+     * was. If Stripe cannot be reached the change is refused (502), so Stripe and the database never disagree about
+     * an open page. A delayed payment on its way never blocks staff (it can take days, or fail without a webhook):
+     * the order shows it, and if the money arrives after staff changed what is owed it goes to review.
      */
     public void closeBeforeChange(Order order) {
-        if (payments.existsByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.PROCESSING)) {
-            throw new ConflictException("A bank payment for this order is on its way. Check it in Stripe first.")
-                    .code("ONLINE_PAYMENT_PROCESSING");
-        }
         if (expireOpenSessions(order)) {
             throw new ConflictException("A card payment for this order just came in. Reload the order in a minute.")
                     .code("ONLINE_PAYMENT_ARRIVED");
@@ -198,9 +195,7 @@ public class OnlinePaymentService {
         if (order.isOnlinePaymentReview()) {
             throw new ConflictException("We are checking a payment for this order. Please write to us.").code("ONLINE_PAYMENT_REVIEW");
         }
-        if (payments.existsByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.PROCESSING)) {
-            throw new ConflictException("Your payment is being processed.").code("ONLINE_PAYMENT_PROCESSING");
-        }
+        if (processingNow(order)) throw processing();
         if (!order.isAwaitingOnlinePayment()) {
             throw new ConflictException("No online payment is open for this order.").code("ONLINE_PAYMENT_NOT_REQUESTED");
         }
@@ -212,7 +207,10 @@ public class OnlinePaymentService {
         for (OnlinePayment p : payments.findByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.OPEN)) {
             if (p.getAmount().compareTo(due) == 0 && p.getExpiresAt().isAfter(now.plus(REUSE_MARGIN))) {
                 JsonNode live = stripe.retrieveSession(p.getStripeSessionId());
-                if (live != null && "open".equals(live.path("status").asString(""))) return new PayStartResponse(p.getCheckoutUrl());
+                String status = live == null ? "" : live.path("status").asString("");
+                if ("open".equals(status)) return new PayStartResponse(p.getCheckoutUrl());
+                // Completed before its webhook: the webhook records it; nothing is recorded here.
+                if ("complete".equals(status)) throw "paid".equals(live.path("payment_status").asString("")) ? alreadyPaid() : processing();
                 break;
             }
         }
@@ -309,7 +307,7 @@ public class OnlinePaymentService {
     @Scheduled(fixedDelayString = "PT5M", initialDelayString = "PT1M")
     public void reconcile() {
         Instant cutoff = clock.instant().minus(Duration.ofMinutes(2));
-        List<UUID> due = new java.util.ArrayList<>();
+        java.util.Set<UUID> due = new java.util.LinkedHashSet<>();
         payments.findByStatusAndExpiresAtBefore(OnlinePaymentStatus.OPEN, cutoff).forEach(p -> due.add(p.getId()));
         payments.findByStatus(OnlinePaymentStatus.PROCESSING).forEach(p -> due.add(p.getId()));
         for (UUID id : due) {
@@ -331,6 +329,7 @@ public class OnlinePaymentService {
             closeAndRecord(p); // chosen because its hour is over; a page closed meanwhile is no longer OPEN
         } else if (p.getStatus() == OnlinePaymentStatus.PROCESSING) {
             JsonNode session = stripe.retrieveSession(p.getStripeSessionId());
+            if (session == null) return;
             if ("paid".equals(session.path("payment_status").asString(""))) settle(p, session);
             else if (!"complete".equals(session.path("status").asString(""))) p.setStatus(OnlinePaymentStatus.EXPIRED);
             else if (p.getCreatedAt().isBefore(clock.instant().minus(PROCESSING_LIMIT))) {
@@ -356,7 +355,9 @@ public class OnlinePaymentService {
     private void settle(OnlinePayment p, JsonNode session) {
         if (session == null) return;
         // Recorded once. A page marked expired that Stripe reports paid is still money received: settled or reviewed.
-        if (p.getStatus() == OnlinePaymentStatus.PAID || p.getStatus() == OnlinePaymentStatus.REVIEW) return;
+        // A review without paidAt (a delayed payment unconfirmed after PROCESSING_LIMIT) holds no money yet: money
+        // that arrives later is settled, or reviewed again with an alert.
+        if (p.getStatus() == OnlinePaymentStatus.PAID || (p.getStatus() == OnlinePaymentStatus.REVIEW && p.getPaidAt() != null)) return;
         Order order = p.getOrder();
         if (!"paid".equals(session.path("payment_status").asString(""))) {
             if ("complete".equals(session.path("status").asString("")) && p.getStatus() == OnlinePaymentStatus.OPEN) {
@@ -391,7 +392,10 @@ public class OnlinePaymentService {
         // A pay-only link: Stripe asked for the e-mail staff did not have; the confirmation goes there.
         Customer customer = order.getCustomer();
         String stripeEmail = session.path("customer_details").path("email").asString("").trim();
-        if (customer != null && blank(customer.getEmail()) && validEmail(stripeEmail)) customer.setEmail(stripeEmail);
+        if (customer != null && blank(customer.getEmail()) && validEmail(stripeEmail)) {
+            customer.setEmail(stripeEmail);
+            customer.setNoEmail(false); // the customer gave one to Stripe
+        }
         // Staff had filled in everything, so the payment completes the order.
         if (!order.isFormSubmitted() && formComplete(order)) order.setFormSubmitted(true);
         for (OnlinePayment other : payments.findByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.OPEN)) {
@@ -404,6 +408,17 @@ public class OnlinePaymentService {
         }
         events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.ONLINE_PAID));
         log.info("Send link payment of order {} recorded ({} EUR)", order.getCode(), p.getAmount());
+    }
+
+    /** A delayed payment of the current request is on its way, so the customer's link waits for it. */
+    private boolean processingNow(Order order) {
+        return order.isAwaitingOnlinePayment() && order.getOnlinePaymentRequestedAt() != null
+                && payments.existsByOrderIdAndStatusAndCreatedAtGreaterThanEqual(order.getId(), OnlinePaymentStatus.PROCESSING,
+                        order.getOnlinePaymentRequestedAt());
+    }
+
+    private static ApiException processing() {
+        return new ConflictException("Your payment is being processed.").code("ONLINE_PAYMENT_PROCESSING");
     }
 
     /** Keeps a payment for staff to check in Stripe instead of recording it; the order shows in Needs attention. */
@@ -445,7 +460,7 @@ public class OnlinePaymentService {
         // Review and a delayed payment outlive the request, so they come before it.
         if (order.getPaymentState() == PaymentState.PAID) state = "settled";
         else if (order.isOnlinePaymentReview()) state = "review";
-        else if (payments.existsByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.PROCESSING)) state = "processing";
+        else if (processingNow(order)) state = "processing";
         else if (!order.isAwaitingOnlinePayment()) state = "none";
         else state = due.signum() > 0 ? "due" : "changed";
         BigDecimal balanceAfter = order.balanceDue().subtract(due).max(BigDecimal.ZERO);
@@ -453,10 +468,14 @@ public class OnlinePaymentService {
                 stripe.isConfigured());
     }
 
-    /** True when the QR form has everything the customer submit requires, so the order can start without it. */
+    /**
+     * True when the QR form has everything the customer submit requires, so the order can start without it. A phone
+     * or e-mail staff marked as "none" counts as given.
+     */
     static boolean formComplete(Order order) {
         Customer c = order.getCustomer();
-        if (c == null || c.publicName().isEmpty() || blank(c.getPhone()) || blank(c.getEmail())) return false;
+        if (c == null || c.publicName().isEmpty()) return false;
+        if ((blank(c.getPhone()) && !c.isNoPhone()) || (blank(c.getEmail()) && !c.isNoEmail())) return false;
         boolean needsAddress = order.getOrderItems().stream().anyMatch(i -> i.getDeliveryKind() != DeliveryKind.MARKET);
         if (needsAddress && order.getDeliveryAddress() == null) return false;
         for (OrderItem item : order.getOrderItems()) {

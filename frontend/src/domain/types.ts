@@ -27,6 +27,10 @@ export type Customer = {
   name: string
   phone: string
   email: string
+  /** Staff ticked "No e-mail" (elderly customers): complete without it, nothing is sent. */
+  noEmail?: boolean
+  /** Staff ticked "No phone". */
+  noPhone?: boolean
 }
 
 export type Address = {
@@ -92,6 +96,8 @@ export type OrderSummary = {
   onlinePaymentRequestedAt?: string | null
   /** Send link: a paid online payment staff must check in Stripe. */
   onlinePaymentReview?: boolean
+  /** First paint day of a personalised ornament still without photos (not started); in Needs attention 2 days before. */
+  photosMissingPaintDate?: string | null
 }
 
 export type OnlinePaymentMode = 'full' | 'deposit'
@@ -446,6 +452,9 @@ export type StaffCustomerDetailsPayload = {
   customerName?: string
   phone?: string
   email?: string
+  /** true ticks "No e-mail" (clears the stored one), false unticks, absent keeps it; a typed e-mail wins. */
+  noEmail?: boolean
+  noPhone?: boolean
   items: ItemFormPayload[]
 }
 

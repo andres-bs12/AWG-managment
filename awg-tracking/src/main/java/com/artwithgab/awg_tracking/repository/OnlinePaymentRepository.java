@@ -17,9 +17,8 @@ public interface OnlinePaymentRepository extends JpaRepository<OnlinePayment, UU
 
     boolean existsByOrderIdAndStatus(UUID orderId, OnlinePaymentStatus status);
 
-    boolean existsByStatusAndExpiresAtBefore(OnlinePaymentStatus status, Instant before);
 
-    boolean existsByStatus(OnlinePaymentStatus status);
+    boolean existsByOrderIdAndStatusAndCreatedAtGreaterThanEqual(UUID orderId, OnlinePaymentStatus status, Instant from);
 
     List<OnlinePayment> findByStatus(OnlinePaymentStatus status);
 

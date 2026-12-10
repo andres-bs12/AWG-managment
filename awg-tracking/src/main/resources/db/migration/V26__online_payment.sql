@@ -8,6 +8,9 @@ ALTER TABLE orders ADD COLUMN online_payment_requested_at TIMESTAMP WITH TIME ZO
 ALTER TABLE orders ADD COLUMN confirmation_sent BOOLEAN NOT NULL DEFAULT FALSE;
 UPDATE orders SET confirmation_sent = TRUE
  WHERE form_submitted = TRUE OR customer_id IN (SELECT id FROM customer WHERE TRIM(email) <> '');
+-- Staff ticked "No e-mail" / "No phone" (elderly customers without one): the details count as complete without it.
+ALTER TABLE customer ADD COLUMN no_email BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE customer ADD COLUMN no_phone BOOLEAN NOT NULL DEFAULT FALSE;
 -- A paid online payment staff must check in Stripe (paid twice, unexpected amount, cancelled order).
 ALTER TABLE orders ADD COLUMN online_payment_review BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE orders ADD CONSTRAINT orders_online_payment_mode_check CHECK (online_payment_mode IN ('FULL', 'DEPOSIT'));

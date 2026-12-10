@@ -21,6 +21,8 @@ public record OrderSummaryDto(String id, String code, String customerName, Strin
                               boolean awaitingOnlinePayment,
                               String onlinePaymentRequestedAt,
                               /** Send link: a paid online payment staff must check in Stripe. */
-                              boolean onlinePaymentReview) {
+                              boolean onlinePaymentReview,
+                              /** First paint day of a personalised ornament still without photos (not started); null if none. */
+                              String photosMissingPaintDate) {
     public record SaleItem(String id, ItemKind kind, CustomColor color, String photoUrl, String marketOrnamentId) {}
 }

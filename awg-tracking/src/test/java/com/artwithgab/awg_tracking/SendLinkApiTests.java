@@ -389,6 +389,9 @@ class SendLinkApiTests extends ApiTestSupport {
     void aPaymentNotMadeWithin48HoursNeedsAttention() throws Exception {
         String token = login();
         String id = customSale(token);
+        var withPhoto = orders.findById(UUID.fromString(id)).orElseThrow(); // so only the payment can bring it to attention
+        withPhoto.getOrderItems().getFirst().getPhotos().add(new com.artwithgab.awg_tracking.model.PhotoRef(UUID.randomUUID(), "luna.jpg"));
+        orders.saveAndFlush(withPhoto);
         requestOk(token, id, "full", null);
         String code = orders.findById(UUID.fromString(id)).orElseThrow().getCode();
         mvc.perform(get("/api/orders/attention").header("Authorization", bearer(token)))
@@ -711,39 +714,103 @@ class SendLinkApiTests extends ApiTestSupport {
 
     // ─── Neon review, second pass ───────────────────────────────────────────
 
-    /** A delayed payment on its way refuses staff changes; the job records it if its webhook is lost, or reviews it. */
+    /** Neon, third pass: a delayed payment on its way shows, but never locks staff out; money after their change goes to review. */
     @Test
-    void aDelayedPaymentOnItsWayHoldsStaffChangesAndTheJobFollowsIt() throws Exception {
+    void aDelayedPaymentOnItsWayShowsButNeverLocksStaffOut() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "full", null);
+        String form = formToken(token, id);
+        startOk(form);
+        String session = openSession(id).getStripeSessionId();
+        webhook("checkout.session.completed", session, "unpaid", 5000, Map.of("status", "complete"));
+        order(token, id).andExpect(jsonPath("$.onlinePayment.processing").value(true));
+        mvc.perform(get("/api/pay/" + form)).andExpect(jsonPath("$.state").value("processing"));
+        assertCode(start(form), 409, "ONLINE_PAYMENT_PROCESSING");
+
+        // The customer pays cash at the stall meanwhile; the bank payment then arrives: kept for review, never lost.
+        MvcResult cash = staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "paid", "method", "cash"));
+        assertThat(cash.getResponse().getStatus()).as(cash.getResponse().getContentAsString()).isEqualTo(200);
+        webhook("checkout.session.async_payment_succeeded", session, "paid", 5000, Map.of("status", "complete"));
+        order(token, id).andExpect(jsonPath("$.paymentState").value("paid")).andExpect(jsonPath("$.onlinePaymentReview").value(true));
+    }
+
+    /** Staff can send a new link after stopping: a delayed payment of the old request no longer holds the customer's link. */
+    @Test
+    void aNewRequestIsNotHeldByAnOldDelayedPayment() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "full", null);
+        String form = formToken(token, id);
+        startOk(form);
+        String old = openSession(id).getStripeSessionId();
+        webhook("checkout.session.completed", old, "unpaid", 5000, Map.of("status", "complete"));
+        // The test clock is frozen: the old page was opened before the new request, as it is in real time.
+        OnlinePayment oldRow = payments.findByStripeSessionId(old).orElseThrow();
+        oldRow.setCreatedAt(clock.instant().minus(Duration.ofHours(1)));
+        payments.saveAndFlush(oldRow);
+        assertThat(staff(token, delete("/api/orders/" + id + "/online-payment"), Map.of()).getResponse().getStatus()).isEqualTo(200);
+        requestOk(token, id, "full", null);
+        startOk(form);
+    }
+
+    /** The job records a delayed payment whose webhook was lost; one unconfirmed after the limit is reviewed, and its money is still recorded if it comes. */
+    @Test
+    void theJobFollowsDelayedPaymentsAndLateMoneyIsStillRecorded() throws Exception {
         String token = login();
         String id = customSale(token);
         requestOk(token, id, "full", null);
         startOk(formToken(token, id));
         String session = openSession(id).getStripeSessionId();
         webhook("checkout.session.completed", session, "unpaid", 5000, Map.of("status", "complete"));
-        order(token, id).andExpect(jsonPath("$.onlinePayment.processing").value(true));
-
-        assertCode(staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "paid", "method", "cash")), 409, "ONLINE_PAYMENT_PROCESSING");
-        assertCode(staff(token, delete("/api/orders/" + id + "/online-payment"), Map.of()), 409, "ONLINE_PAYMENT_PROCESSING");
-        assertCode(staff(token, patch("/api/orders/" + id + "/price"), Map.of("chargedTotal", 40)), 409, "ONLINE_PAYMENT_PROCESSING");
-        assertCode(staff(token, post("/api/orders/" + id + "/cancel"), Map.of()), 409, "ONLINE_PAYMENT_PROCESSING");
-
-        // The async webhook was lost: the job asks Stripe and records the money.
         when(stripe.retrieveSession(session)).thenReturn(session("complete", "paid"));
         onlinePayments.reconcile();
         order(token, id).andExpect(jsonPath("$.paymentState").value("paid"));
 
-        // Another order whose delayed payment never resolves goes to review after the limit.
         String other = customSale(token);
         requestOk(token, other, "full", null);
         startOk(formToken(token, other));
-        OnlinePayment stuck = openSession(other);
-        webhook("checkout.session.completed", stuck.getStripeSessionId(), "unpaid", 5000, Map.of("status", "complete"));
-        stuck = payments.findByStripeSessionId(stuck.getStripeSessionId()).orElseThrow();
+        String stuckId = openSession(other).getStripeSessionId();
+        webhook("checkout.session.completed", stuckId, "unpaid", 5000, Map.of("status", "complete"));
+        OnlinePayment stuck = payments.findByStripeSessionId(stuckId).orElseThrow();
         stuck.setCreatedAt(clock.instant().minus(OnlinePaymentService.PROCESSING_LIMIT).minus(Duration.ofHours(1)));
         payments.saveAndFlush(stuck);
-        when(stripe.retrieveSession(stuck.getStripeSessionId())).thenReturn(session("complete", "unpaid"));
+        when(stripe.retrieveSession(stuckId)).thenReturn(session("complete", "unpaid"));
         onlinePayments.reconcile();
         order(token, other).andExpect(jsonPath("$.onlinePaymentReview").value(true));
+
+        // Day 11: the bank payment arrives after all; the order still owes it, so it is recorded.
+        webhook("checkout.session.async_payment_succeeded", stuckId, "paid", 5000, Map.of("status", "complete"));
+        order(token, other).andExpect(jsonPath("$.paymentState").value("paid"));
+    }
+
+    /** Owner, 2026-12-10: a personalised ornament still without photos two days before painting shows in Needs attention. */
+    @Test
+    void anOrnamentWithoutPhotosShowsTwoDaysBeforePainting() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        var stored = orders.findById(UUID.fromString(id)).orElseThrow();
+        var item = stored.getOrderItems().getFirst();
+        java.time.LocalDate today = java.time.LocalDate.now(clock);
+        item.setPaintStart(today.plusDays(2).atTime(10, 0));
+        item.setPaintEnd(today.plusDays(2).atTime(11, 0));
+        orders.saveAndFlush(stored);
+        mvc.perform(get("/api/orders/attention").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$[?(@.id=='" + id + "')].photosMissingPaintDate").value(today.plusDays(2).toString()));
+
+        item.setPaintStart(today.plusDays(3).atTime(10, 0));
+        item.setPaintEnd(today.plusDays(3).atTime(11, 0));
+        orders.saveAndFlush(stored);
+        mvc.perform(get("/api/orders/attention").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$[?(@.id=='" + id + "')]").isEmpty());
+
+        // With a photo it no longer needs attention.
+        item.setPaintStart(today.plusDays(1).atTime(10, 0));
+        item.setPaintEnd(today.plusDays(1).atTime(11, 0));
+        item.getPhotos().add(new com.artwithgab.awg_tracking.model.PhotoRef(UUID.randomUUID(), "luna.jpg"));
+        orders.saveAndFlush(stored);
+        mvc.perform(get("/api/orders/attention").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$[?(@.id=='" + id + "')]").isEmpty());
     }
 
     /** One session that fails in the job does not stop (or undo) the others: each runs on its own. */

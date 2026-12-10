@@ -80,7 +80,7 @@ public class FormService {
 
     private com.artwithgab.awg_tracking.dto.common.CustomerDto publicCustomer(Customer c) {
         var dto = mapper.customer(c);
-        return new com.artwithgab.awg_tracking.dto.common.CustomerDto(dto.id(), c.publicName(), dto.phone(), dto.email());
+        return new com.artwithgab.awg_tracking.dto.common.CustomerDto(dto.id(), c.publicName(), dto.phone(), dto.email(), dto.noEmail(), dto.noPhone());
     }
 
     private static boolean needsAddress(Order order) {
@@ -132,6 +132,7 @@ public class FormService {
         requireEditable(order);
         if (payload == null) throw new BadRequestException("The request could not be read.");
         applyCustomer(order.getCustomer(), payload.customerName(), payload.phone(), payload.email());
+        applyMissing(order.getCustomer(), payload);
         applyAddress(order, payload.address(), false);
         applyItems(order, payload.items(), files == null ? Map.of() : files, false);
         return toView(order);
@@ -148,8 +149,28 @@ public class FormService {
 
     private static void applyCustomer(Customer customer, String name, String phone, String email) {
         if (name != null && !name.isBlank()) customer.setName(name.trim());
-        if (phone != null && !phone.isBlank()) customer.setPhone(phone.trim());
-        if (email != null && !email.isBlank()) customer.setEmail(email.trim());
+        if (phone != null && !phone.isBlank()) {
+            customer.setPhone(phone.trim());
+            customer.setNoPhone(false);
+        }
+        if (email != null && !email.isBlank()) {
+            customer.setEmail(email.trim());
+            customer.setNoEmail(false);
+        }
+    }
+
+    /** Staff's "No e-mail" / "No phone": ticking clears the stored value; a value typed in the same save wins. */
+    private static void applyMissing(Customer customer, StaffCustomerDetailsRequest payload) {
+        boolean emailTyped = payload.email() != null && !payload.email().isBlank();
+        boolean phoneTyped = payload.phone() != null && !payload.phone().isBlank();
+        if (payload.noEmail() != null && !emailTyped) {
+            customer.setNoEmail(payload.noEmail());
+            if (payload.noEmail()) customer.setEmail("");
+        }
+        if (payload.noPhone() != null && !phoneTyped) {
+            customer.setNoPhone(payload.noPhone());
+            if (payload.noPhone()) customer.setPhone("");
+        }
     }
 
     private static void applyAddress(Order order, com.artwithgab.awg_tracking.dto.common.AddressDto address, boolean required) {

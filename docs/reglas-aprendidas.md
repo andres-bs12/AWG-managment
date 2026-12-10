@@ -187,6 +187,12 @@ pasaron. Causa de cada uno y regla que lo evita:
     al pasar al siguiente y puede bloquearse con otra petición. Regla: una transacción por elemento
     (`TransactionTemplate`), como `RetentionService`.
 
+15. **(Tercera pasada) un estado de seguridad que bloquea a personas sin salida:** el pago SEPA «en camino»
+    bloqueaba al staff hasta 10 días si el aviso de fallo se perdía (Checkout sigue `complete` aunque el banco lo
+    rechace). Regla: todo bloqueo tiene una salida que el staff controla; si el dinero llega tarde, va a revisión y
+    nunca se pierde. Y un estado «revisión» no debe mezclar «hay dinero que revisar» con «no llegó nada»: se
+    distinguen por `paidAt`.
+
 **Pruebas que faltaban y ahora son obligatorias en código de dinero:** «el pago llega mientras el staff hace X»
 (una por cada acción del staff), «doble toque», «el webhook no llega» (job), «estado del proveedor intermedio»,
 y un test por cada celda de la tabla del punto 4. **Proceso:** el autor repasa esta lista antes de pedir la revisión

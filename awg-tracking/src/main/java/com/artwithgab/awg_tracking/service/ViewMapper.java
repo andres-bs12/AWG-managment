@@ -65,7 +65,7 @@ public class ViewMapper {
     }
 
     public CustomerDto customer(Customer c) {
-        return new CustomerDto(c.getId().toString(), nz(c.getName()), nz(c.getPhone()), nz(c.getEmail()));
+        return new CustomerDto(c.getId().toString(), nz(c.getName()), nz(c.getPhone()), nz(c.getEmail()), c.isNoEmail(), c.isNoPhone());
     }
 
     public AddressDto address(Address a) {

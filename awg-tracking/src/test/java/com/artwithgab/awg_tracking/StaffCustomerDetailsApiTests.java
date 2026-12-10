@@ -442,4 +442,32 @@ class StaffCustomerDetailsApiTests extends ApiTestSupport {
         assertEquals(400, duplicateId.getResponse().getStatus());
         assertEquals("items[1].orderItemId", this.<String>read(duplicateId, "$.field"));
     }
+
+    /** Owner, 2026-12-10: elderly customers without e-mail or phone. Staff tick it instead of typing a made-up address. */
+    @Test
+    void noEmailAndNoPhoneAreStoredAndATypedValueUnticksThem() throws Exception {
+        String staff = login();
+        Created c = createOrder(staff, customItem(false, TUE, 10.0, 11.0, "post", dayId(staff, WED), null));
+        assertEquals(200, saveDetails(staff, c.orderId(), Map.of("email", "old@example.com", "phone", "+43 660 1234567"))
+                .getResponse().getStatus());
+
+        MvcResult none = saveDetails(staff, c.orderId(), Map.of("customerName", "Maria Muster", "noEmail", true, "noPhone", true));
+        assertEquals(200, none.getResponse().getStatus(), none.getResponse().getContentAsString());
+        assertEquals("", this.<String>read(none, "$.customer.email"));
+        assertEquals("", this.<String>read(none, "$.customer.phone"));
+        assertEquals(true, this.<Boolean>read(none, "$.customer.noEmail"));
+        mvc.perform(get("/api/orders/" + c.orderId() + "/bundle").header("Authorization", bearer(staff)))
+                .andExpect(jsonPath("$.customer.noEmail").value(true))
+                .andExpect(jsonPath("$.customer.noPhone").value(true));
+
+        // A save without the flags keeps them; a typed value wins over the tick and unticks it.
+        assertEquals(true, this.<Boolean>read(saveDetails(staff, c.orderId(), Map.of()), "$.customer.noPhone"));
+        MvcResult typed = saveDetails(staff, c.orderId(), Map.of("email", "maria@example.com", "noEmail", true));
+        assertEquals("maria@example.com", this.<String>read(typed, "$.customer.email"));
+        assertEquals(false, this.<Boolean>read(typed, "$.customer.noEmail"));
+        assertEquals(true, this.<Boolean>read(typed, "$.customer.noPhone"));
+        MvcResult unticked = saveDetails(staff, c.orderId(), Map.of("noPhone", false));
+        assertEquals(false, this.<Boolean>read(unticked, "$.customer.noPhone"));
+    }
+
 }

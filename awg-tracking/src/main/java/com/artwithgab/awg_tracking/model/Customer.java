@@ -44,6 +44,12 @@ public class Customer {
     private String email = "";
     @Column(nullable = false)
     private String phone = "";
+    /** Staff ticked "No e-mail": the customer has none (never a made-up address), so the details are complete without it. */
+    @Column(name = "no_email", nullable = false)
+    private boolean noEmail;
+    /** Staff ticked "No phone". */
+    @Column(name = "no_phone", nullable = false)
+    private boolean noPhone;
 
     @OneToMany(mappedBy = "customer")
     private List<Order> orders = new ArrayList<>();

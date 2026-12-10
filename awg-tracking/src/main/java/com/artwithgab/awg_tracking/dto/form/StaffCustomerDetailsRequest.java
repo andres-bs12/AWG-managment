@@ -20,7 +20,11 @@ public record StaffCustomerDetailsRequest(
         @Size(max = 40) String phone,
         @Email @Size(max = 200) String email,
         @Size(max = 20) List<@NotNull @Valid ItemFormRequest> items,
-        @Valid AddressDto address
+        @Valid AddressDto address,
+        /** True: the customer has no e-mail (the stored one is cleared); false: unticked; null: unchanged. */
+        Boolean noEmail,
+        /** Same for the phone. */
+        Boolean noPhone
 ) {
     public StaffCustomerDetailsRequest {
         if (email != null && email.length() <= 200) {
