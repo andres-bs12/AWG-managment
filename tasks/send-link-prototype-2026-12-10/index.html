@@ -900,7 +900,7 @@ const T = {
     needStreet: 'Gib Straße und Hausnummer ein.', badPostal: 'Gib eine vierstellige österreichische Postleitzahl ein.', needCity: 'Gib den Ort ein.',
     when: 'Wann', whenPickup: () => `${DAYS[S.pickDay].de} · ab ${hh(pickHourOr())}`, finishedOrn: 'Fertige Kugel', atUntil: 'Ich bin bis 20:00 am Rathausplatz', postWhen: 'Versand per Post', postArrive: 'Zustellung voraussichtlich 16.–17. Dezember', deliveryTo: 'Lieferadresse',
     includes: 'Diese Bestellung enthält', postFee: 'Versand per Post', discount: 'Rabatt', totalL: 'Gesamtbetrag', depNow: 'Anzahlung jetzt', get restPickup() { return S.post ? 'Rest vor dem Versand' : 'Rest bei der Abholung'; },
-    payBtn: a => `Mit Stripe bezahlen · ${a}`, chDetails: 'Fotos oder Angaben ändern', nothingDue: 'Hier ist online nichts mehr zu zahlen.', goTrack: 'Bestellung verfolgen',
+    payBtn: a => payMode() === 'deposit' ? `Weiter zur Anzahlung · ${a}` : `Weiter zur Zahlung · ${a}`, chDetails: 'Fotos oder Angaben ändern', nothingDue: 'Hier ist online nichts mehr zu zahlen.', goTrack: 'Bestellung verfolgen',
     checking: 'Deine Zahlung wird geprüft', checkingBody: 'Das dauert meist nur ein paar Sekunden. Die Seite aktualisiert sich von selbst.',
     lateTitle: 'Noch keine Bestätigung', lateBody: 'Die Bestätigung dauert länger als sonst. Sieh in ein paar Minuten noch einmal nach.', retry: 'Erneut prüfen',
     paidBanner: 'Danke, deine Zahlung ist angekommen!', greet: n => `Hallo ${n}, hier ist deine Bestellung`, inWork: 'In der Werkstatt', steps: ['In der Werkstatt', 'Fertig', 'Übergeben'], stepsPost: ['In der Werkstatt', 'Fertig', 'Versand'],
@@ -924,7 +924,7 @@ const T = {
     needStreet: 'Enter the street and house number.', badPostal: 'Enter a four-digit Austrian postcode.', needCity: 'Enter the city or town.',
     when: 'When', whenPickup: () => `${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}`, finishedOrn: 'Ready-made ornament', atUntil: 'I am at Rathausplatz until 20:00', postWhen: 'Shipping by post', postArrive: 'Estimated delivery 16–17 December', deliveryTo: 'Delivery address',
     includes: 'This order includes', postFee: 'Shipping by post', discount: 'Discount', totalL: 'Order total', depNow: 'Deposit now', get restPickup() { return S.post ? 'Left to pay before shipping' : 'Left to pay at pickup'; },
-    payBtn: a => `Pay with Stripe · ${a}`, chDetails: 'Change photos or details', nothingDue: 'There is nothing left to pay online here.', goTrack: 'Track order',
+    payBtn: a => payMode() === 'deposit' ? `Continue to deposit · ${a}` : `Continue to payment · ${a}`, chDetails: 'Change photos or details', nothingDue: 'There is nothing left to pay online here.', goTrack: 'Track order',
     checking: 'Checking your payment', checkingBody: 'This usually takes a few seconds. The page updates by itself.',
     lateTitle: 'No confirmation yet', lateBody: 'The confirmation is taking longer than usual. Check again in a few minutes.', retry: 'Check again',
     paidBanner: 'Thank you, your payment has arrived!', greet: n => `Hi ${n}, here is your order`, inWork: 'In the workshop', steps: ['In the workshop', 'Ready', 'Handed over'], stepsPost: ['In the workshop', 'Ready', 'Shipping'],
@@ -1363,7 +1363,7 @@ ${addrOpen ? `<div class="addr"><h3>${l.address}</h3>${pfield({ id: 'cf-line1', 
   const btn = waiting ? (mode === 'deposit' ? l.goDep(eurC(dueNow())) : l.goFull(eurC(total()))) : (S.lang === 'de' ? 'An die Werkstatt senden' : 'Send to the workshop');
   return `<form class="pcard form" id="cfForm" novalidate><header class="phead"><h1 id="cf-h" tabindex="-1">${l.title}</h1><p class="lead">${allThere ? l.leadDone : l.lead}</p></header>
 ${summaryBox}<div class="fdetails"><div class="fitems">${parts}</div>${contact}${notes}${agreed}</div>
-<div class="factions"><button class="cbtn lg" type="submit">${btn}</button>${waiting ? `<small class="stripeLine">${l.stripe}</small>` : ''}</div></form>`;
+<div class="factions"><button class="cbtn lg" type="submit">${btn}</button></div></form>`;
 }
 function custValidate() {
   const l = L(), e = {}, its = items();
