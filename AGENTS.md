@@ -319,6 +319,26 @@ Pedido del dueño: «cuando Gaby está pintando en el modo foto, esas dos barras
 - **Pruebas:** `e2e/paint-mode.spec.ts` (15 casos en escritorio, tablet, móvil, los dos iPad y los teléfonos de staff), `staff-review.spec.ts` (zoom tras el refresco).
 - **Revisión cruzada (Gemini 4 Neon high, solo lectura):** «not safe to ship» con 10 hallazgos, todos reales y corregidos con prueba. Los más serios: un botón con foco de teclado que desaparece (Start painting) dejaba las barras fijas; el segundo toque de un doble toque no cancelaba el toque simple pendiente (las barras parpadeaban); un lector de pantalla podía activar controles de una barra escondida; Tab no cerraba el deslizador de zoom. Una segunda pasada sobre los arreglos encontró tres fallos nuevos en ellos (el peor: en Safari/iPad, tocar «Fit» con el deslizador enfocado lo cerraba sin aplicar el toque), también corregidos con prueba. Detalle en `docs/agent-routing.md`. Capturas antes/después en `tasks/audit-results/paint-immersive-shots/`. **Sin probar:** iPad y iPhone reales (Safari de iOS y VoiceOver).
 
+## Jueves 10 dic: «Send link», venta a distancia con pago online (rama `feat/send-link-2026-12-10`, sin desplegar)
+
+Pedido del dueño: clientes que piden por WhatsApp. El staff crea la venta, pone lo que ya tiene (nombre, teléfono,
+fotos) y manda un enlace; el cliente completa lo que falta y paga con Stripe la mitad o el total (el staff elige el
+depósito). Si ya está todo, el enlace es solo de pago. **«Solo cuando se paga se puede continuar»:** hasta el pago no
+empieza la pintura y la entrega exige cobrar. Plan, decisiones y casos límite: `tasks/send-link-plan-2026-12-10.md`;
+contrato HTTP en `docs/frontend-api-swap.md` («Send link»).
+
+- **Backend hecho** (Flyway **V26**: columnas `orders.online_payment_*` y tabla `online_payment`): pedir/parar el pago
+  (staff), `GET/POST /api/pay/{token}` (público), webhook que nunca borra el pedido, revisión en Needs attention (pagado
+  dos veces, importe raro, pedido cancelado), 48 h sin pago → Needs attention, job de conciliación, un solo correo de
+  confirmación. Depósito nunca con Post. Guardado parcial del staff (`PUT /api/orders/{id}/customer-details`, hecho por
+  Gemini 4 Carbon y corregido por Claude para no cambiar el envío del cliente). Capa de datos del frontend (contratos,
+  HTTP, mock, textos de error) hecha. 414 pruebas de backend en verde.
+- **Pendiente:** prototipo interactivo para la aprobación del dueño (regla del 9 dic) y, tras su «aprobado», las pantallas:
+  paso 3 de New sale («Customer is here» / «Send link»), tarjeta en el detalle del pedido, formulario del staff, botón de
+  pago en el formulario QR, página `/pay/:token`, Track tras volver de Stripe, etiqueta en Agenda y Needs attention.
+- **Al desplegar:** V26 se aplica sola; Stripe está en live con una clave restringida a Checkout Sessions, que debería bastar
+  (crear, leer y expirar sesiones): confirmarlo con una compra real pequeña de un depósito. El webhook ya recibe `checkout.session.*`.
+
 ## Estado y siguientes tareas
 
 **Traspaso 2026-11-27 (leer primero).** **Producción = `main` 72eb858 (PRs #5–#15), desplegada el 2026-11-27 ~02:10 Viena** desde el Mac del dueño con `deploy/deploy.sh`, con CI completo en verde (backend con PostgreSQL, frontend, e2e-full 4/4) y Flyway hasta **V24**. Antes del despliegue: copia `~/backups/pre-deploy-20261127T0045.sql.gz` en el servidor y revisión de seguridad y UX en [tasks/audit-results/pre-deploy-2026-11-27.md](tasks/audit-results/pre-deploy-2026-11-27.md). Comprobado tras desplegar: `/api/health` ok, precios 50/45/35, nombre 5 €, envío 5 €, máx. 5 letras, `/buy` y `/staff/login` 200. Firewall `awg-web`, puerto 22: solo la IP de casa del dueño (178.190.163.101/32); se quitó 91.141.60.130/32. «Gaby paints at» = FRANCIS ya está puesto en producción el 27, 28 y 29 nov. Pasos que faltan, en orden:

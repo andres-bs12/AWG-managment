@@ -146,3 +146,41 @@ Invoices use `V12__invoices.sql`. They run entirely behind existing payment/hand
 The current public UI remains the three-screen flow (Design → Delivery/contact → Review), with one page per ornament, tile picker, optional paid back name and no separate pet-name field or mobile design substeps. `petName` is optional; a paid back name also supplies it. The API retains existing legacy fields. Track consumes cancellation and per-item handover data while retaining the newer public layout. The public Track UI offers a lookup only. The legacy address PATCH is still in the backend with form-token authorization.
 
 `GET /api/track/{code}` adds `discount` (2026-11-27): the stall discount in euros (`0` when none). Item `cost` stays the list price and `total` is what was charged, so Track shows a «Rabatt» line. Optional in TypeScript for older servers.
+
+## Send link: a stall sale paid online (2026-12-10, Flyway V26)
+
+Owner: customers who order by WhatsApp. Staff create the sale, fill in what the customer already sent and ask for an
+online payment (full balance, or a deposit); the customer completes the form and pays with Stripe. Until it is paid the
+order is held. Plan and corner cases: `tasks/send-link-plan-2026-12-10.md`.
+
+Staff (bearer):
+- `PUT /api/orders/{id}/online-payment` `{ mode: "full" | "deposit", deposit?: number }` → `Order`. Deposit defaults to
+  50 % of the total, must be > 0 and < total, only on an unpaid order (`400 ONLINE_DEPOSIT_PAID`) and never when an item
+  ships by Post (`400 ONLINE_DEPOSIT_POST`). `409 WEB_ORDER`, `409 ALREADY_PAID`, `409 ALREADY_HANDED_OVER`,
+  `409 ORDER_CANCELLED`, `503 ONLINE_PAYMENT_UNAVAILABLE` (Stripe keys missing). Changing the amount closes an open
+  Stripe page.
+- `DELETE /api/orders/{id}/online-payment` → `Order`: stop asking; the hold ends.
+- `PUT /api/orders/{id}/customer-details` (multipart like the QR form: part `payload` + files `photo-{id}`) →
+  `CustomerFormView`. Every field optional; blank never overwrites; absent item rows stay; empty photo lists allowed;
+  never marks the form submitted nor sends e-mail.
+- `Order.onlinePayment`: `{ mode, amountDue, deposit, requestedAt, overdue, depositValid }` or null;
+  `Order.onlinePaymentReview` (paid online but not recorded: check Stripe; «Mark reviewed» clears it).
+  `OrderSummary` adds `awaitingOnlinePayment`, `onlinePaymentRequestedAt`, `onlinePaymentReview`.
+- Hold: starting a painting → `409 ONLINE_PAYMENT_PENDING` (one already under way may finish); handover without
+  `collectMethod` → `409 ONLINE_PAYMENT_PENDING`; with it, the request ends. A payment recorded with
+  `/payment-state` (paid or deposit) and a cancellation end the request too.
+- Needs attention adds orders unpaid 48 h after the request and orders with `onlinePaymentReview`.
+
+Customer (public, the form token from the customer's link, rate limited):
+- `GET /api/pay/{token}` → `{ code, state: "due" | "changed" | "settled" | "none", mode, amountDue, total, amountPaid,
+  balanceAfter, available }`. Dead links answer like the form (`404`, `FORM_CANCELLED`, `FORM_EXPIRED`).
+- `POST /api/pay/{token}` `{ locale?: "de" | "en" }` → `{ checkoutUrl }` (Stripe, one hour). A second call reuses the
+  open page; the amount always comes from the order. `409 ONLINE_PAYMENT_DONE`, `ONLINE_PAYMENT_NOT_REQUESTED`,
+  `ONLINE_PAYMENT_CHANGED` (a deposit no longer fits a changed total). Success and cancel both return to
+  `/track/{code}?payment=done|cancelled`: no form token reaches Stripe, and returning is not proof of payment.
+
+Webhook: sessions with `metadata.purpose = send_link` (or a stored session id) go to `OnlinePaymentService`; nothing on
+that path deletes or releases an order. Paid → `DEPOSIT`/`PAID`, method card, request cleared. Wrong amount, paid twice
+or a cancelled order → `onlinePaymentReview`. A job every 5 minutes reconciles open sessions past their hour.
+E-mail: while the online payment is open, the confirmation waits; on payment the customer gets the confirmation (or
+«Zahlung erhalten» if they already had it). Mock: `pay.start` pays at once and returns `/track/{code}?payment=done`.
