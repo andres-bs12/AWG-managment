@@ -36,6 +36,10 @@ public class FormService {
     private Order find(String token) {
         if (token == null || token.length() < 20 || token.length() > 100) throw new ResourceNotFoundException("This form link is not valid.");
         Order order = orderRepository.findByFormToken(token).orElseThrow(() -> new ResourceNotFoundException("This form link is not valid."));
+        return requireActiveForm(order);
+    }
+
+    private Order requireActiveForm(Order order) {
         // A sale made again at the stall leaves the first QR in the customer's hand: say so instead of "expired".
         if (order.isCancelled()) {
             throw new ResourceNotFoundException("This order was cancelled.").code("FORM_CANCELLED");
@@ -48,7 +52,10 @@ public class FormService {
 
     @Transactional(readOnly = true)
     public CustomerFormViewDto getForm(String token) {
-        Order order = find(token);
+        return toView(find(token));
+    }
+
+    private CustomerFormViewDto toView(Order order) {
         CalendarIndex index = calendarService.snapshot();
         List<OrderItem> items = order.getOrderItems();
         if (items.isEmpty()) throw new ResourceNotFoundException("Form data missing");
@@ -59,7 +66,7 @@ public class FormService {
                 order.getTotal(),
                 order.getPaymentState(),
                 itemDtos,
-                token,
+                order.getFormToken(),
                 order.getCode(),
                 items.stream().anyMatch(OrderItem::isWithName),
                 order.isFormSubmitted(),
@@ -94,59 +101,11 @@ public class FormService {
     @Transactional
     public SubmitFormResponse submit(String token, CustomerFormRequest payload, Map<String, MultipartFile> files) {
         Order order = find(token);
-        if (order.isUnconfirmedWeb()) {
-            throw new ConflictException("Payment must be confirmed before changing the order.").code("PAYMENT_PENDING");
-        }
-        if (!isEditable(order)) {
-            throw new ConflictException("Painting has already started. Contact us to change the details.").code("FORM_LOCKED");
-        }
-        Customer customer = order.getCustomer();
-        customer.setName(payload.customerName().trim());
-        customer.setPhone(payload.phone().trim());
-        customer.setEmail(payload.email().trim());
+        requireEditable(order);
+        applyCustomer(order.getCustomer(), payload.customerName(), payload.phone(), payload.email());
         java.util.List<String> addressBefore = addressKey(order.getDeliveryAddress());
-        boolean post = !order.postItems().isEmpty();
-        if (post) {
-            if (payload.address() != null || order.getDeliveryAddress() == null) {
-                AustrianPost.requireAddress(payload.address());
-                order.setDeliveryAddress(OrderService.toAddress(payload.address()));
-            }
-        } else if (needsAddress(order)) {
-            if (payload.address() == null || payload.address().line1() == null || payload.address().line1().isBlank()) {
-                if (order.getDeliveryAddress() == null) {
-                    throw new BadRequestException("Add the delivery address in Vienna.").code("VALIDATION").field("address");
-                }
-            } else {
-                if (!ViennaAddress.isViennaPostal(payload.address().postalCode())) {
-                    throw new BadRequestException("We only deliver inside Vienna (postal codes 1010–1230).")
-                            .code("POSTAL_OUTSIDE_VIENNA").field("address.postalCode");
-                }
-                order.setDeliveryAddress(OrderService.toAddress(payload.address()));
-            }
-        }
-
-        Map<UUID, ItemFormRequest> byItem = new HashMap<>();
-        for (ItemFormRequest row : payload.items()) byItem.put(row.orderItemId(), row);
-
-        for (OrderItem item : order.getOrderItems()) {
-            ItemFormRequest row = byItem.get(item.getId());
-            if (row == null) {
-                if (item.getItemKind() == ItemKind.CUSTOM) throw new BadRequestException("Fill in every custom ornament.");
-                continue;
-            }
-            item.setPetName(row.petName() == null ? "" : row.petName().trim());
-            item.setNote(row.note() == null ? "" : row.note().trim());
-            if (item.isWithName()) {
-                // A name saved under an older, higher limit may be re-sent unchanged.
-                String back = pricingService.requireBackName(row.backName(), item.getNameInOrnament(),
-                        "items[" + payload.items().indexOf(row) + "].backName");
-                item.setNameInOrnament(back);
-            }
-            if (item.getItemKind() == ItemKind.CUSTOM && row.photos().isEmpty()) {
-                throw new BadRequestException("Add at least one photo for each ornament.");
-            }
-            replacePhotos(item, row, files, payload.items().indexOf(row));
-        }
+        applyAddress(order, payload.address(), true);
+        applyItems(order, payload.items(), files == null ? Map.of() : files, true);
         boolean first = !order.isFormSubmitted();
         order.setFormSubmitted(true);
         if (payload.locale() != null) order.setLocale(payload.locale());
@@ -158,11 +117,116 @@ public class FormService {
         return new SubmitFormResponse(order.getCode());
     }
 
-    private void replacePhotos(OrderItem item, ItemFormRequest row, Map<String, MultipartFile> files, int index) {
+    /**
+     * Pre-fills whatever customer details and reference photos staff already received (e.g. via WhatsApp)
+     * before sharing the form link. Never marks the form submitted, changes locale or sends e-mails.
+     */
+    @Transactional
+    public CustomerFormViewDto saveCustomerDetails(UUID orderId, StaffCustomerDetailsRequest payload, Map<String, MultipartFile> files) {
+        Order order = requireActiveForm(orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found")));
+        requireEditable(order);
+        if (payload == null) throw new BadRequestException("The request could not be read.");
+        applyCustomer(order.getCustomer(), payload.customerName(), payload.phone(), payload.email());
+        applyAddress(order, payload.address(), false);
+        applyItems(order, payload.items(), files == null ? Map.of() : files, false);
+        return toView(order);
+    }
+
+    private static void requireEditable(Order order) {
+        if (order.isUnconfirmedWeb()) {
+            throw new ConflictException("Payment must be confirmed before changing the order.").code("PAYMENT_PENDING");
+        }
+        if (!isEditable(order)) {
+            throw new ConflictException("Painting has already started. Contact us to change the details.").code("FORM_LOCKED");
+        }
+    }
+
+    private static void applyCustomer(Customer customer, String name, String phone, String email) {
+        if (name != null && !name.isBlank()) customer.setName(name.trim());
+        if (phone != null && !phone.isBlank()) customer.setPhone(phone.trim());
+        if (email != null && !email.isBlank()) customer.setEmail(email.trim());
+    }
+
+    private static void applyAddress(Order order, com.artwithgab.awg_tracking.dto.common.AddressDto address, boolean required) {
+        boolean post = !order.postItems().isEmpty();
+        if (post) {
+            if (address != null || (required && order.getDeliveryAddress() == null)) {
+                AustrianPost.requireAddress(address);
+                order.setDeliveryAddress(OrderService.toAddress(address));
+            }
+        } else if (needsAddress(order)) {
+            // Legacy Vienna delivery: a blank street keeps the stored address (the customer submit requires one).
+            if (address == null || address.line1() == null || address.line1().isBlank()) {
+                if (required && order.getDeliveryAddress() == null) {
+                    throw new BadRequestException("Add the delivery address in Vienna.").code("VALIDATION").field("address");
+                }
+            } else {
+                if (!ViennaAddress.isViennaPostal(address.postalCode())) {
+                    throw new BadRequestException("We only deliver inside Vienna (postal codes 1010–1230).")
+                            .code("POSTAL_OUTSIDE_VIENNA").field("address.postalCode");
+                }
+                order.setDeliveryAddress(OrderService.toAddress(address));
+            }
+        }
+    }
+
+    private void applyItems(Order order, List<ItemFormRequest> rows, Map<String, MultipartFile> files, boolean requireComplete) {
+        List<ItemFormRequest> list = rows == null ? List.of() : rows;
+        Set<UUID> validIds = new HashSet<>();
+        for (OrderItem item : order.getOrderItems()) validIds.add(item.getId());
+
+        Map<UUID, ItemFormRequest> byItem = new HashMap<>();
+        Map<UUID, Integer> indexByItem = new HashMap<>();
+        for (int i = 0; i < list.size(); i++) {
+            ItemFormRequest row = list.get(i);
+            // Staff saves are strict; the customer submit keeps its old leniency (unknown rows ignored, last one wins).
+            if (!requireComplete && (row == null || row.orderItemId() == null || !validIds.contains(row.orderItemId()))) {
+                throw new BadRequestException("Select valid items from this order.")
+                        .code("VALIDATION").field("items[" + i + "].orderItemId");
+            }
+            if (row == null || row.orderItemId() == null) continue;
+            if (byItem.put(row.orderItemId(), row) != null && !requireComplete) {
+                throw new BadRequestException("Each ornament can only appear once.")
+                        .code("VALIDATION").field("items[" + i + "].orderItemId");
+            }
+            indexByItem.put(row.orderItemId(), i);
+        }
+
+        for (OrderItem item : order.getOrderItems()) {
+            ItemFormRequest row = byItem.get(item.getId());
+            if (row == null) {
+                if (requireComplete && item.getItemKind() == ItemKind.CUSTOM) {
+                    throw new BadRequestException("Fill in every custom ornament.");
+                }
+                continue;
+            }
+            int index = indexByItem.get(item.getId());
+            item.setPetName(row.petName() == null ? "" : row.petName().trim());
+            item.setNote(row.note() == null ? "" : row.note().trim());
+            if (item.isWithName()) {
+                if (requireComplete || (row.backName() != null && !row.backName().isBlank())) {
+                    // A name saved under an older, higher limit may be re-sent unchanged.
+                    String back = pricingService.requireBackName(row.backName(), item.getNameInOrnament(),
+                            "items[" + index + "].backName");
+                    item.setNameInOrnament(back);
+                } else {
+                    item.setNameInOrnament(null);
+                }
+            }
+            List<FormPhotoRef> photos = row.photos() == null ? List.of() : row.photos();
+            if (requireComplete && item.getItemKind() == ItemKind.CUSTOM && photos.isEmpty()) {
+                throw new BadRequestException("Add at least one photo for each ornament.");
+            }
+            replacePhotos(item, photos, files, index);
+        }
+    }
+
+    private void replacePhotos(OrderItem item, List<FormPhotoRef> photos, Map<String, MultipartFile> files, int index) {
         Set<UUID> current = new HashSet<>();
         item.getPhotos().forEach(p -> current.add(p.getPhotoId()));
         List<PhotoRef> next = new ArrayList<>();
-        for (FormPhotoRef ref : row.photos()) {
+        for (FormPhotoRef ref : photos) {
             MultipartFile file = files.get("photo-" + ref.id());
             if (file != null) {
                 StoredPhoto stored = photoStorage.store(file, item.getId(), ref.name(), index);
