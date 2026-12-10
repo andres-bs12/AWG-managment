@@ -87,6 +87,44 @@ export type OrderSummary = {
   amountPaid?: number
   /** A paid web order nobody on staff has marked as reviewed yet. */
   needsReview?: boolean
+  /** Send link: an online payment is requested and not made yet (painting waits for it). */
+  awaitingOnlinePayment?: boolean
+  onlinePaymentRequestedAt?: string | null
+  /** Send link: a paid online payment staff must check in Stripe. */
+  onlinePaymentReview?: boolean
+}
+
+export type OnlinePaymentMode = 'full' | 'deposit'
+
+/**
+ * Send link: the online payment staff asked a remote customer for, while it is not made. `amountDue` is 0 when a
+ * deposit no longer fits a changed total (`depositValid` false): staff sets the amount again.
+ */
+export type OnlinePayment = {
+  mode: OnlinePaymentMode
+  amountDue: number
+  deposit: number | null
+  requestedAt: string | null
+  /** Requested more than 48 hours ago and still not paid: the order shows in "Needs attention". */
+  overdue: boolean
+  depositValid: boolean
+}
+
+/**
+ * What the customer's link shows about paying online. `due`: pay `amountDue` now; `changed`: the requested amount no
+ * longer fits the order; `settled`: nothing left to pay online; `none`: no online payment requested.
+ */
+export type PayView = {
+  code: string
+  state: 'due' | 'changed' | 'settled' | 'none'
+  mode: OnlinePaymentMode | null
+  amountDue: number
+  total: number
+  amountPaid: number
+  /** Left to pay at pickup after this payment. */
+  balanceAfter: number
+  /** False while online payment is not set up (Stripe keys missing). */
+  available: boolean
 }
 
 export type SaleItemPreview = {
@@ -147,6 +185,10 @@ export type Order = {
   needsReview?: boolean
   /** Null on a new web order until staff reviews it; missing means nothing to review. */
   reviewedAt?: string | null
+  /** Send link: the online payment requested and not made yet; null otherwise. */
+  onlinePayment?: OnlinePayment | null
+  /** Send link: a paid online payment staff must check in Stripe ("Mark reviewed" clears it). */
+  onlinePaymentReview?: boolean
   /** Append-only payment entries. Older records may not have this field yet. */
   paymentEntries?: PaymentEntry[]
   /** Previously recorded amount from legacy orders without individual receipts. */
@@ -390,6 +432,18 @@ export type CustomerFormPayload = {
   items: ItemFormPayload[]
   /** Language for customer e-mails. */
   locale?: 'de' | 'en'
+}
+
+/**
+ * Staff fill in what a remote customer already sent (Send link). Every field is optional: what is missing stays as it
+ * is, an item row that is absent stays untouched, and the order's form is not marked as submitted.
+ */
+export type StaffCustomerDetailsPayload = {
+  address?: Address
+  customerName?: string
+  phone?: string
+  email?: string
+  items: ItemFormPayload[]
 }
 
 export type CreateSaleItemInput = {

@@ -8,6 +8,7 @@ import type {
   CustomerFormView,
   Order,
   OrderItem,
+  PayView,
   Photo,
   ShopConfig,
   ShippingQuote,
@@ -240,6 +241,8 @@ export const httpApi: Api = {
     search: (query) => request(`/api/orders/search?q=${enc(query)}`, {}, staff),
     attention: () => request('/api/orders/attention', {}, staff),
     markReviewed: (id) => request(`/api/orders/${enc(id)}/reviewed`, { method: 'POST' }, staff),
+    saveCustomerDetails: async (orderId, payload) => fixForm(await request<CustomerFormView>(
+      `/api/orders/${enc(orderId)}/customer-details`, { method: 'PUT', body: buildFormData(payload) }, staff)),
     getOrder: (id) => request(`/api/orders/${enc(id)}`, {}, staff),
     getOrderByCode: async (code) => {
       try {
@@ -277,6 +280,9 @@ export const httpApi: Api = {
       ),
   },
   payments: {
+    requestOnlinePayment: (orderId, mode, deposit) =>
+      request(`/api/orders/${enc(orderId)}/online-payment`, jsonInit('PUT', { mode, ...(deposit != null ? { deposit } : {}) }), staff),
+    stopOnlinePayment: (orderId) => request(`/api/orders/${enc(orderId)}/online-payment`, { method: 'DELETE' }, staff),
     setPrice: (orderId, chargedTotal) => request(`/api/orders/${enc(orderId)}/price`, jsonInit('PATCH', { chargedTotal }), staff),
     setPaymentState: (orderId, state, method, amountPaid) =>
       request(
@@ -284,6 +290,10 @@ export const httpApi: Api = {
         jsonInit('PATCH', { state, method: method ?? null, amountPaid }),
         staff,
       ),
+  },
+  pay: {
+    view: (token) => request<PayView>(`/api/pay/${enc(token)}`),
+    start: (token, locale) => request<{ checkoutUrl: string }>(`/api/pay/${enc(token)}`, jsonInit('POST', { locale })),
   },
   tracking: {
     getByCode: (code) =>

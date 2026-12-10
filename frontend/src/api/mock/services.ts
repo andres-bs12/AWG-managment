@@ -38,6 +38,12 @@ import {
   setItemStaffNote,
   setHandedOver,
   setPaymentState,
+  awaitingOnlinePayment,
+  payView,
+  requestOnlinePayment,
+  saveCustomerDetails,
+  startPayment,
+  stopOnlinePayment,
   setOrderPrice,
   setSaleMarket,
   submitForm,
@@ -167,16 +173,28 @@ export const mockApi: Api = {
     setSaleMarket: (orderId, marketDayId) => later(() => setSaleMarket(orderId, marketDayId)),
     changeItemHandoff: (orderId, itemId, input) => later(() => { changeItemHandoff(orderId, itemId, input) }),
     setItemStaffNote: (orderId, itemId, note) => later(() => { setItemStaffNote(orderId, itemId, note) }),
+    saveCustomerDetails: (orderId, payload) => later(() => saveCustomerDetails(orderId, payload), 300),
     setHandedOver: (orderId, handedOver, itemIds, trackingNumber, collectMethod) =>
       later(() => {
+        // Send link: without collecting it now, handover waits for the online payment (mirrors OrderService).
+        if (handedOver && !collectMethod && awaitingOnlinePayment(getOrder(orderId))) {
+          throw Object.assign(new Error('This order is waiting for its online payment. Collect the payment or stop the online payment first.'),
+            { status: 409, code: 'ONLINE_PAYMENT_PENDING' })
+        }
         // Hand-over validates first, so a refused hand-over leaves the payment untouched.
         setHandedOver(orderId, handedOver, itemIds, trackingNumber)
         if (handedOver && collectMethod) setPaymentState(orderId, 'paid', collectMethod)
       }),
   },
   payments: {
+    requestOnlinePayment: (orderId, mode, deposit) => later(() => requestOnlinePayment(orderId, mode, deposit)),
+    stopOnlinePayment: (orderId) => later(() => stopOnlinePayment(orderId)),
     setPaymentState: (orderId, state, method, amountPaid) => later(() => setPaymentState(orderId, state, method, amountPaid)),
     setPrice: (orderId, chargedTotal) => later(() => setOrderPrice(orderId, chargedTotal)),
+  },
+  pay: {
+    view: (token) => later(() => payView(token)),
+    start: (token, locale) => later(() => startPayment(token, locale), 400),
   },
   tracking: {
     getByCode: (code) => later(() => getTrackByCode(code), 420),
