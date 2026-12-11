@@ -315,11 +315,20 @@ export function NewSalePage() {
       api.inventory.list(),
       api.prices.get().catch(() => null),
     ]).then(async ([m, d, agenda, config, stock, serverPrices]) => {
-      // A newer load replaces this one, except before anything has loaded: when the data changes often (another
-      // iPad, polling), every load was cancelled by the next and Continue kept saying prices were still loading.
-      if (!active && configLoaded.current) return
+      const pricesOk = [config.customPrice, config.customMediumPrice, config.finishedPrice, config.nameExtra].every(Number.isFinite)
+      if (!active) {
+        // A newer load replaces this one. Before any prices have arrived, keep at least these: when the data changes
+        // often (another iPad, polling), every load was cancelled by the next and Continue kept saying prices were
+        // still loading. Nothing else from a replaced load is applied.
+        if (!configLoaded.current && pricesOk) {
+          configLoaded.current = true
+          setPrices({ customPrice: config.customPrice, customMediumPrice: config.customMediumPrice, finishedPrice: config.finishedPrice,
+            nameExtra: config.nameExtra, shippingFee: serverPrices?.shippingFee ?? config.deliveryFee ?? 5 })
+        }
+        return
+      }
       configLoaded.current = true
-      if (![config.customPrice, config.customMediumPrice, config.finishedPrice, config.nameExtra].every(Number.isFinite)) throw new Error('Server prices are unavailable. Retry before creating a sale.')
+      if (!pricesOk) throw new Error('Server prices are unavailable. Retry before creating a sale.')
       setPrices({
         customPrice: config.customPrice,
         customMediumPrice: config.customMediumPrice,
