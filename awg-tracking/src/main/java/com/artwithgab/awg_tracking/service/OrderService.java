@@ -857,13 +857,24 @@ public class OrderService {
     /** Staff sales use Vienna calendar dates and bounded, deterministic database pagination. */
     @Transactional(readOnly = true)
     public SalesPageDto listSales(String state, String source, LocalDate from, LocalDate to, int page, int size, String query) {
-        return listSales(state, source, from, to, page, size, query, null);
+        return listSales(state, source, from, to, page, size, query, null, true);
     }
 
-    /** {@code market} keeps stall sales whose ornaments were sold on one of that market's days. */
+    /** The staff Sales page: a cancelled order is not a sale, so it is listed only under {@code state=cancelled}. */
     @Transactional(readOnly = true)
     public SalesPageDto listSales(String state, String source, LocalDate from, LocalDate to, int page, int size, String query, UUID market) {
-        Set<String> states = Set.of("unpaid", "deposit", "paid", "pending", "review");
+        return listSales(state, source, from, to, page, size, query, market, false);
+    }
+
+    /**
+     * {@code market} keeps stall sales whose ornaments were sold on one of that market's days.
+     * {@code withCancelled} lists cancelled orders next to the sales when no state is asked for (the MCP
+     * list of recent orders); a payment state never matches a cancelled order.
+     */
+    @Transactional(readOnly = true)
+    public SalesPageDto listSales(String state, String source, LocalDate from, LocalDate to, int page, int size, String query, UUID market,
+                                  boolean withCancelled) {
+        Set<String> states = Set.of("unpaid", "deposit", "paid", "pending", "review", "cancelled", "due");
         if (state != null && !states.contains(state)) throw new BadRequestException("Choose a valid payment state.").code("VALIDATION").field("state");
         if (source != null && !Set.of("stall", "web").contains(source)) throw new BadRequestException("Choose a valid sale source.").code("VALIDATION").field("source");
         if (page < 0 || size < 1 || size > 50) throw new BadRequestException("Choose a valid sales page (1–50 orders).").code("VALIDATION").field("page");
@@ -874,10 +885,18 @@ public class OrderService {
             List<jakarta.persistence.criteria.Predicate> predicates = new ArrayList<>();
             // Retention erases personal data; erased orders are not returned by staff search.
             predicates.add(cb.isNull(root.get("anonymizedAt")));
-            if ("pending".equals(state) || "review".equals(state)) {
+            // A cancelled order owes nothing: it is never "unpaid", "deposit" or "paid" (owner, 2026-12-11).
+            if ("cancelled".equals(state)) predicates.add(cb.equal(root.get("status"), "CANCELLED"));
+            // orders.status is NOT NULL (V9), so a plain inequality keeps every other order.
+            else if (state != null || !withCancelled) predicates.add(cb.notEqual(root.get("status"), "CANCELLED"));
+            if ("cancelled".equals(state)) {
+                // No payment condition: every cancelled order, whatever it had paid.
+            } else if ("pending".equals(state) || "review".equals(state)) {
                 predicates.add(cb.equal(root.get("checkoutStatus"), CheckoutStatus.valueOf(state.toUpperCase(Locale.ROOT))));
             } else if (state != null) {
-                predicates.add(cb.equal(root.get("paymentState"), PaymentState.valueOf(state.toUpperCase(Locale.ROOT))));
+                // "due" is everything still to collect: unpaid sales and deposits.
+                predicates.add("due".equals(state) ? root.get("paymentState").in(PaymentState.UNPAID, PaymentState.DEPOSIT)
+                        : cb.equal(root.get("paymentState"), PaymentState.valueOf(state.toUpperCase(Locale.ROOT))));
                 // Pending/review is the displayed payment state, rather than "unpaid".
                 predicates.add(cb.or(cb.isNull(root.get("checkoutStatus")), cb.equal(root.get("checkoutStatus"), CheckoutStatus.CONFIRMED)));
             }
@@ -910,18 +929,21 @@ public class OrderService {
         var result = orderRepository.findAll(filters, org.springframework.data.domain.PageRequest.of(page, size,
                 org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt", "id")));
         // Totals cover every page of the filters, so Today + a market shows that day's card and cash takings.
-        BigDecimal card = BigDecimal.ZERO, cash = BigDecimal.ZERO, other = BigDecimal.ZERO, due = BigDecimal.ZERO;
+        BigDecimal card = BigDecimal.ZERO, cash = BigDecimal.ZERO, other = BigDecimal.ZERO, due = BigDecimal.ZERO, total = BigDecimal.ZERO;
+        long count = 0;
         for (Order order : orderRepository.findAll(filters)) {
             if (order.isCancelled() || order.isUnconfirmedWeb()) continue;
             BigDecimal paid = order.getAmountPaid() == null ? BigDecimal.ZERO : order.getAmountPaid();
             due = due.add(order.getTotal().subtract(paid).max(BigDecimal.ZERO));
+            total = total.add(order.getTotal());
+            count++;
             if (paid.signum() == 0) continue;
             if (order.getPaymentMethod() == PaymentMethod.CARD) card = card.add(paid);
             else if (order.getPaymentMethod() == PaymentMethod.CASH) cash = cash.add(paid);
             else other = other.add(paid);
         }
         return new SalesPageDto(result.getContent().stream().map(order -> summary(order, true)).toList(),
-                page, size, result.getTotalElements(), result.getTotalPages(), new SalesPageDto.Received(card, cash, other, due));
+                page, size, result.getTotalElements(), result.getTotalPages(), new SalesPageDto.Received(card, cash, other, due, total, count));
     }
 
     /**

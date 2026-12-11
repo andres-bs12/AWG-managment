@@ -2,9 +2,12 @@
 .page h1 { margin: 0; }
 .period { max-width: var(--layout-staff-side); }
 .period fieldset { margin: 0; }
-.filterRow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); max-width: var(--measure-prose); }
+.filterRow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: var(--space-3); max-width: var(--measure-prose); }
 .filterRow > div { margin-bottom: 0; }
 .filterRow select { min-width: 0; width: 100%; }
+/* The fields keep their bottom margin; the button lines up with their controls. With no filter it keeps its place, unseen, so the selects do not move. */
+.filterRow > button { margin-bottom: var(--space-4); }
+.filterRow > button[data-idle] { visibility: hidden; }
 .received {
   display: grid;
   grid-auto-flow: column;
@@ -24,7 +27,8 @@
 .list { display: grid; gap: var(--space-3); }
 .sale {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.9fr);
+  /* Each row is its own grid: a fixed minimum keeps "Deposit · €56.49 due" on one line and the columns aligned between rows. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(var(--size-staff-sale-amount), 0.9fr);
   grid-template-areas: "identity items location amount";
   align-items: center;
   gap: var(--space-4);
@@ -56,13 +60,24 @@
 .swatch { width: var(--size-swatch); height: var(--size-swatch); border: var(--border-thin) solid var(--ornament-swatch-border); border-radius: var(--radius-circle); }
 .total, .code { font-variant-numeric: tabular-nums; }
 .meta, .payment { font-size: var(--type-staff-meta-size); color: var(--staff-muted); }
+/* An amount that is not in the totals above (cancelled, or a checkout Stripe has not confirmed) is not bold. */
+.sale[data-uncounted] .total { color: var(--staff-muted); font-weight: inherit; }
+.sale[data-cancelled] .total { text-decoration: line-through; }
+.payment[data-due] { color: var(--staff-warn); }
 .payment[data-warning] { color: var(--staff-warn); font-weight: var(--type-staff-h2-weight); }
 .pagination { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .pagination span { white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 767px) {
   .filterRow { grid-template-columns: minmax(0, 1fr); }
+  .filterRow > button[data-idle] { display: none; }
+  /* Four amounts do not fit in one row of a phone: two by two, with the lines drawn by the gaps. */
+  .received { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--border-thin); overflow: hidden; background: var(--staff-line); }
+  .received > div { background: var(--staff-surface); }
+  .received > div + div { border-left: 0; }
+  .received > div:last-child:nth-child(odd) { grid-column: span 2; }
   .sale {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* The amount takes the width of its text first; the name wraps in what is left. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
     grid-template-areas: "identity amount" "items items" "location location";
     gap: var(--space-3);
     align-items: start;

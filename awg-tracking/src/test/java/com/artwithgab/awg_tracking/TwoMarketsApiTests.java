@@ -368,12 +368,18 @@ class TwoMarketsApiTests extends ApiTestSupport {
         // Page size 1: the totals still cover all matching sales, not only the visible page.
         mvc.perform(get("/api/orders").param("market", one.marketId()).param("size", "1").header("Authorization", bearer(staff)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(5))
+                // The cancelled sale is not listed and not counted (owner, 2026-12-11).
+                .andExpect(jsonPath("$.totalElements").value(4))
                 .andExpect(jsonPath("$.orders.length()").value(1))
+                .andExpect(jsonPath("$.received.count").value(4))
                 .andExpect(jsonPath("$.received.card").value(35.0))
                 .andExpect(jsonPath("$.received.cash").value(90.0))
                 .andExpect(jsonPath("$.received.other").value(0))
                 .andExpect(jsonPath("$.received.due").value(depositDue.doubleValue()));
+        mvc.perform(get("/api/orders").param("market", one.marketId()).param("state", "cancelled").header("Authorization", bearer(staff)))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.orders[0].id").value(cancelled))
+                .andExpect(jsonPath("$.received.card").value(0)).andExpect(jsonPath("$.received.count").value(0));
         mvc.perform(get("/api/orders").param("market", two.marketId()).header("Authorization", bearer(staff)))
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.orders[0].soldAtMarketName").value("Totals stall two"))

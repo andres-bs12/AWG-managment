@@ -64,7 +64,11 @@ export function OrderLookupPage({ attention = false }: { attention?: boolean }) 
     {!busy && !error && !rows.length && (attention || query.trim().length >= 2) && <p role="status">{attention ? 'No orders need attention.' : 'No matching orders.'}</p>}
     <ul className={styles.list} aria-busy={busy}>{!busy && !error && rows.map(row => {
       const reasons = attention ? attentionReasons(row) : []
-      const statusText = reasons.length > 0
+      // A cancelled order owes nothing and has no handoff (owner, 2026-12-11).
+      const cancelled = row.status === 'CANCELLED'
+      const statusText = cancelled
+        ? 'Cancelled'
+        : reasons.length > 0
         ? reasons.join(' · ')
         : row.needsReview
           ? 'New web order — mark reviewed'
@@ -85,7 +89,7 @@ export function OrderLookupPage({ attention = false }: { attention?: boolean }) 
       return <li key={row.id}><Link className={styles.result} to={openDetailsDirectly ? `/staff/orders/${row.id}/details` : `/staff/orders/${row.id}`} state={{ from: attention ? '/staff/attention' : `/staff/search?${params}` }}>
         <strong><StaffText>{`${row.code} · ${row.customerName || 'Customer pending'}`}</StaffText></strong>
         <span><StaffText>{`${row.phone || 'Phone pending'} · ${row.items} ${row.items === 1 ? 'ornament' : 'ornaments'} · ${formatEur(row.total, 'en')}`}</StaffText></span>
-        <span><StaffText>{`${statusText} · ${row.nextHandoffDate ? `Handoff ${formatDateLabel(row.nextHandoffDate)}` : 'Handoff not scheduled'}`}</StaffText></span>
+        <span><StaffText>{cancelled ? statusText : `${statusText} · ${row.nextHandoffDate ? `Handoff ${formatDateLabel(row.nextHandoffDate)}` : 'Handoff not scheduled'}`}</StaffText></span>
       </Link></li>
     })}</ul>
   </section>
