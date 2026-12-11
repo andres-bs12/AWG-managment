@@ -22,6 +22,7 @@ const NewSalePage = lazy(() => import('./pages/staff/NewSalePage').then(module =
 const SalesPage = lazy(() => import('./pages/staff/SalesPage').then(module => ({ default: module.SalesPage })))
 const StatsPage = lazy(() => import('./pages/staff/StatsPage').then(module => ({ default: module.StatsPage })))
 const OrderDetailPage = lazy(() => import('./pages/staff/OrderDetailPage').then(module => ({ default: module.OrderDetailPage })))
+const StaffCustomerDetailsPage = lazy(() => import('./pages/staff/StaffCustomerDetailsPage').then(module => ({ default: module.StaffCustomerDetailsPage })))
 const PaintPage = lazy(() => import('./pages/staff/PaintPage').then(module => ({ default: module.PaintPage })))
 
 const OrderLookupPage = lazy(() => import('./pages/staff/OrderLookupPage').then(module => ({ default: module.OrderLookupPage })))
@@ -81,6 +82,7 @@ export default function App() {
                 <Route path="/staff/sales" element={<SalesPage />} />
                 <Route path="/staff/stats" element={<StatsPage />} />
                 <Route path="/staff/orders/:id" element={<OrderDetailPage />} />
+                <Route path="/staff/orders/:id/details" element={<StaffCustomerDetailsPage />} />
                 <Route path="/staff/orders/:id/paint/:itemId" element={<PaintPage />} />
               </Route>
             </Route>
