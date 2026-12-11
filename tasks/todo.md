@@ -3,6 +3,7 @@
 ## Viernes 11 dic (lo primero)
 
 - [ ] **Dueño:** probar los huecos por cantidad en el iPad real (arrastrar con el dedo) y dar la orden de mezclar/desplegar la rama `feat/slots-by-count-2026-12-11`.
+- [ ] **Dueño:** dar la orden de mezclar/desplegar el PR #37 (rediseño de los correos al cliente, CI en verde, revisado por Gemini) y revisar el PR #39 (Track: acciones que no se parten, ícono de copiar; pie público en dos líneas).
 - [ ] **Decisión del dueño:** ¿la tienda web debe tomar el hueco más temprano («lo ponemos en el más temprano y lo calculamos desde ahí»)? Hoy `ShopService.plan` pinta lo más cerca posible de la entrega. Encargo aparte: cambia fechas que ve el cliente antes de pagar.
 
 ## Miércoles 9 dic (lo primero)
@@ -98,5 +99,5 @@ Contexto y porqué en [AGENTS.md → Estado y siguientes tareas](../AGENTS.md#es
 - [ ] **Dueño · Correos:** confirmar si habrá recogida el viernes 27 de noviembre, cuando hay mercado.
 - [ ] **Dueño y asesor · AGB:** confirmar el plazo publicado de siete días para avisar de un adorno dañado.
 - [ ] **Asesor · Datenschutz:** revisar si corresponde mencionar el Data Privacy Framework (DPF) de Cloudflare.
-- [ ] **Stripe (siguiente tarea, dueño 2026-11-22):** pasar a claves live y webhook live; la compra con 4242 en modo de pruebas ya se verificó (`AWG5CFZGE`).
+- [x] **Stripe (dueño 2026-11-22):** claves live desde el 23 nov; configuración live de «Send link» terminada el 11 dic y un pago real verificado (`AWGSSEVCZ`). La compra con 4242 en modo de pruebas se verificó antes (`AWG5CFZGE`).
 - [ ] **Mercados:** decidir si hace falta un campo opcional de dirección para el enlace de Google Maps. Actualmente se busca el nombre del mercado en Viena.
