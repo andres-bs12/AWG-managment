@@ -477,7 +477,7 @@ Paths below are relative to `frontend/src/`. **Existing** is the current impleme
 |---|---|
 | Anatomy/sizes | Header: home link/brand + labelled language SegmentedControl, min-height 64px, responsive gutter. Task PageHeader: one h1 + optional lead, 8px gap, 24px to progress/content. Opaque surface/contrast backplate over scene. |
 | States | Header/container static; links and locale controls CMP0. Current language exposed as checked state, not just `data-on`. Route transition focuses meaningful heading; preserve entered data when changing language. |
-| Do/don't | Home may use display typography and illustrated street; task pages use calm backdrop. Footer legal/help links wrap with 12px gap and standalone 44px targets. Never truncate essential copy, insert arbitrary stars next to actions, or create a second nested main landmark. |
+| Do/don't | Home may use display typography and illustrated street; task pages use calm backdrop. Footer (owner, 2026-12-11): two centred lines at every width, the note on its own line and 4px under it one line with the legal links and Instagram; links 12px apart with standalone 44px targets, and a line that does not fit a narrow phone wraps by whole links. Home's height reserves count this 100px footer. Never truncate essential copy, insert arbitrary stars next to actions, or create a second nested main landmark. |
 
 ### 7.18 Loading and skeleton
 

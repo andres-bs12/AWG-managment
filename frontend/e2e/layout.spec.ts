@@ -99,6 +99,28 @@ test('Home fits the small document viewport with both actions above its safe bot
   }
 })
 
+test('the public footer is two lines at every width: the note, then the links centred on one line', async ({ page }) => {
+  // Owner, 2026-12-11: on desktop the note, the legal links and Instagram shared one row.
+  // German, the default language: its links fit one line from 320px (the long English labels wrap by whole links on a phone).
+  await page.addInitScript(() => localStorage.setItem('awg-locale', 'de'))
+  await page.goto('/impressum')
+  await expect(page.locator('main h1').first()).toBeVisible()
+  expect(await page.locator('footer').evaluate(footer => {
+    const note = footer.querySelector('p')!.getBoundingClientRect()
+    const links = [...footer.querySelectorAll('a')].map(link => link.getBoundingClientRect())
+    const middle = document.documentElement.clientWidth / 2
+    const centred = (left: number, right: number) => Math.abs((left + right) / 2 - middle) <= 1
+    return {
+      links: links.length,
+      linkLines: new Set(links.map(link => Math.round(link.top))).size,
+      gapUnderNote: Math.round(Math.min(...links.map(link => link.top)) - note.bottom),
+      noteCentred: centred(note.left, note.right),
+      linksCentred: centred(Math.min(...links.map(link => link.left)), Math.max(...links.map(link => link.right))),
+      touchTargets: links.every(link => link.width >= 44 && link.height >= 44),
+    }
+  })).toEqual({ links: 4, linkLines: 1, gapUnderNote: 4, noteCentred: true, linksCentred: true, touchTargets: true })
+})
+
 for (const route of ['/buy', '/form/frm-wait']) {
   test(`Tab and Shift+Tab keep every focused field inside the viewport (${route})`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 })

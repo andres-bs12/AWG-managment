@@ -106,6 +106,16 @@
   }
 }
 
+/**
+ * Wide phones, foldables and narrow tablets: the title is at its full size and the CTAs still stack, and the footer
+ * is two lines here as well since 2026-12-11 (it was one line from about 660px), so the stall gives up that line.
+ */
+@media (min-width: 560px) and (max-width: 719px) and (min-height: 641px) {
+  .hero {
+    --stall-w: min(520px, 88vw, calc((100svh - var(--layout-home-reserve) - var(--space-6)) * 1.08));
+  }
+}
+
 @media (min-width: 720px) {
   .ctas {
     flex-direction: row;
@@ -123,8 +133,8 @@
 /** Desktop keeps room for the footer as well as both CTAs, so the stall gives up the height. */
 @media (min-width: 1024px) {
   .hero {
-    /** 440px covers header, copy, countdown, gaps, both CTAs and the two-line footer. */
-    --stall-w: min(600px, 42vw, calc((100svh - 440px) * 1.08));
+    /** 476px covers header, copy, countdown, gaps, both CTAs and the two-line footer (note, then links: 100px). */
+    --stall-w: min(600px, 42vw, calc((100svh - 476px) * 1.08));
   }
 }
 
@@ -166,8 +176,9 @@
     font-size: clamp(1.9rem, 5.4vw, 3rem);
   }
 
+  /** 172px covers the header, the hero's bottom padding and the two-line footer (note, then links: 100px). */
   .hero {
-    --stall-w: min(46vw, calc((100svh - 140px) * 1.265));
+    --stall-w: min(46vw, calc((100svh - 172px) * 1.265));
   }
 
   /** Side by side there is no room for a full-width street, so the stall stands on its own snow. */

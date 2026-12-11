@@ -264,6 +264,10 @@ cruzada; la revisión la hace otro modelo y, si dice «not safe to ship», hay s
 
 Añadir aquí, con fecha, cada corrección nueva del dueño hasta integrarla en la sección de arriba.
 
+- 2026-12-11 (dueño, pie público): **el pie son dos líneas centradas en cualquier ancho**: la nota arriba y debajo una
+  sola línea con Impressum, AGB, Datenschutz e Instagram. Antes, en escritorio, todo iba en una fila. **Un cambio de
+  altura en el pie se paga en Home**: las reservas de `HomePage.module.css` cuentan el pie, así que se vuelve a medir
+  Home en una rejilla de tamaños (también apaisado bajo y 560–719 px) comparando el scroll de antes y de después.
 - 2026-12-11 (dueño, acciones al final de Track en escritorio, «horrible»: tres acciones en una columna de 384 px y
   cada etiqueta partida en dos líneas): **ninguna etiqueta de acción se parte en mitad de su frase.** Una fila de
   acciones lleva `white-space: nowrap` en cada acción y `flex-wrap`, así salta por acciones enteras; al añadir una
