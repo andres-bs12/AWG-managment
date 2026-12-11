@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../../api/client'
 import type { LeftToPaintRow, PaymentState } from '../../domain/types'
 import type { FreeSlotsDay } from '../../lib/freeSlots'
-import { firstFreeHourForDay, safeFreeSlotDays } from '../../lib/sendLink'
+import { freeHoursForDay, safeFreeSlotDays } from '../../lib/sendLink'
 import { formatStaffShortDate } from '../../lib/postShipping'
 import { colorLabel } from '../../lib/stats'
 import { formatHour, minutesToHours } from '../../lib/time'
@@ -20,9 +20,6 @@ export type DraftPlanItem = {
   paintStart?: number
   paintEnd?: number
   deliveryMode: 'market' | 'post'
-  pickupDate?: string
-  pickupHour?: number | null
-  marketDayId?: string
 }
 
 type Props = {
@@ -31,9 +28,8 @@ type Props = {
   nowHour: number
   currentItem: DraftPlanItem
   allDraftItems: readonly DraftPlanItem[]
-  postCollectionDate?: string | null
+  lastMarketDate?: string | null
   lastPostPaintDate?: string | null
-  sameDayBlocked?: boolean
   loading?: boolean
   error?: string
   onPickSlot: (itemId: string, slot: { date: string; startHour: number; endHour: number }) => void
@@ -59,15 +55,14 @@ export function NewSaleFreeSlots({
   nowHour,
   currentItem,
   allDraftItems,
-  postCollectionDate,
+  lastMarketDate,
   lastPostPaintDate,
-  sameDayBlocked = false,
   loading = false,
   error = '',
   onPickSlot,
   onRefresh,
 }: Props) {
-  const [busyDate, setBusyDate] = useState<string | null>(null)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
   const [pickError, setPickError] = useState('')
 
   const keepDates = new Set(
@@ -79,19 +74,16 @@ export function NewSaleFreeSlots({
   const visibleDays = safeFreeSlotDays(days, {
     today,
     deliveryKind: currentItem.deliveryMode,
-    pickupDate: currentItem.pickupDate,
-    postCollectionDate,
+    lastMarketDate,
     lastPostPaintDate,
-    sameDayBlocked,
     keepDates,
   })
 
-  async function pickDay(day: FreeSlotsDay) {
-    if (busyDate) return
-    const isPickupDay = currentItem.deliveryMode === 'market' && day.date === currentItem.pickupDate
-    if (isPickupDay && currentItem.pickupHour == null) return
+  async function pickSlot(day: FreeSlotsDay, slotStart: number) {
+    if (busyKey) return
+    const key = `${day.date}:${slotStart}`
     setPickError('')
-    setBusyDate(day.date)
+    setBusyKey(key)
     try {
       const otherDraftBusy = allDraftItems
         .filter(item => item.id !== currentItem.id && item.paintDate === day.date && item.paintStart != null && item.paintEnd != null)
@@ -99,9 +91,8 @@ export function NewSaleFreeSlots({
       const result = await api.agenda.checkCapacity({
         date: day.date,
         durationHours: minutesToHours(currentItem.durationMinutes),
-        beforeHour: isPickupDay && currentItem.pickupHour != null ? currentItem.pickupHour : undefined,
+        afterHour: slotStart,
         extraBusy: otherDraftBusy,
-        handoffMarketDayId: currentItem.deliveryMode === 'market' ? currentItem.marketDayId : undefined,
       })
       if (!result.ok || !result.slot) {
         setPickError(result.message || `No free hour fits on ${formatStaffShortDate(day.date)}.`)
@@ -112,7 +103,7 @@ export function NewSaleFreeSlots({
     } catch (err) {
       setPickError(err instanceof Error && err.message ? err.message : 'Could not check painting capacity.')
     } finally {
-      setBusyDate(null)
+      setBusyKey(null)
     }
   }
 
@@ -123,7 +114,7 @@ export function NewSaleFreeSlots({
     return <p className={styles.err} role="alert">{error}</p>
   }
   if (visibleDays.length === 0) {
-    return <p className={styles.hint}>No safe painting days available.</p>
+    return <p className={styles.hint}>No painting days available.</p>
   }
 
   const durationHours = minutesToHours(currentItem.durationMinutes)
@@ -133,31 +124,24 @@ export function NewSaleFreeSlots({
       {pickError ? <p className={styles.err} role="alert">{pickError}</p> : null}
       <ul className={styles.days} aria-label="Free slots">
         {visibleDays.map(day => {
-          const isPickupDay = currentItem.deliveryMode === 'market' && day.date === currentItem.pickupDate
-          const waitingForHour = isPickupDay && currentItem.pickupHour == null
-          const limit = isPickupDay && currentItem.pickupHour != null ? currentItem.pickupHour : null
-
           const oursOnDay = allDraftItems
             .filter(item => item.paintDate === day.date && item.paintStart != null && item.paintEnd != null)
             .sort((a, b) => (a.paintStart ?? 0) - (b.paintStart ?? 0))
 
-          const otherOursBusy = oursOnDay
-            .filter(item => item.id !== currentItem.id)
+          const allOursBusy = oursOnDay
             .map(item => ({ startHour: item.paintStart!, endHour: item.paintEnd! }))
 
           const existingBusy = day.sessions
             .filter(row => row.startHour != null && row.endHour != null)
             .map(row => ({ startHour: row.startHour!, endHour: row.endHour! }))
 
-          const fits = firstFreeHourForDay(
+          const freeCount = Math.max(0, day.free - oursOnDay.length)
+          const freeStarts = freeHoursForDay(
             day,
             durationHours,
-            [...existingBusy, ...otherOursBusy],
-            { nowHour: day.today ? nowHour : undefined, beforeHour: limit },
+            [...existingBusy, ...allOursBusy],
+            { nowHour: day.today ? nowHour : undefined, maxSlots: freeCount },
           )
-
-          const freeCount = Math.max(0, day.free - oursOnDay.length)
-          const tapAllowed = !waitingForHour && fits !== null && busyDate === null
 
           const merged = [
             ...day.sessions.map(row => ({ kind: 'booked' as const, start: row.startHour ?? 0, row })),
@@ -212,19 +196,23 @@ export function NewSaleFreeSlots({
                 {Array.from({ length: day.held }, (_, idx) => (
                   <span key={`held-${idx}`} className={styles.held}>Web checkout</span>
                 ))}
-                {Array.from({ length: freeCount }, (_, idx) => (
-                  <button
-                    key={`free-${idx}`}
-                    type="button"
-                    className={styles.free}
-                    disabled={!tapAllowed}
-                    aria-label={`Free slot on ${formatStaffShortDate(day.date)}`}
-                    onClick={() => void pickDay(day)}
-                  >
-                    {busyDate === day.date && idx === 0 ? 'Checking…' : 'Free'}
-                  </button>
-                ))}
-                {merged.length === 0 && day.held === 0 && freeCount === 0 ? (
+                {freeStarts.map(startHour => {
+                  const key = `${day.date}:${startHour}`
+                  const label = formatHour(startHour)
+                  return (
+                    <button
+                      key={`free-${startHour}`}
+                      type="button"
+                      className={styles.free}
+                      disabled={busyKey !== null}
+                      aria-label={`Free slot on ${formatStaffShortDate(day.date)} · ${label}`}
+                      onClick={() => void pickSlot(day, startHour)}
+                    >
+                      {busyKey === key ? 'Checking…' : `Free · ${label}`}
+                    </button>
+                  )
+                })}
+                {merged.length === 0 && day.held === 0 && freeStarts.length === 0 ? (
                   <span className={styles.none}>No slots</span>
                 ) : null}
               </div>

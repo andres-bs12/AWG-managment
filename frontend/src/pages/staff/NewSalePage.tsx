@@ -13,7 +13,6 @@ import { useStaffClock } from '../../lib/staffClock'
 import { useStaffMarket } from '../../lib/staffMarket'
 import { useStaffRefresh } from '../../lib/useStaffRefresh'
 import { DEMO_NOW_HOUR } from 'demo-source'
-import { QrCode } from '../../components/staff/QrCode'
 import { Button } from '../../components/ui/Button'
 import { ButtonLink } from '../../components/ui/ButtonLink'
 import { ChoiceList } from '../../components/ui/ChoiceList'
@@ -23,8 +22,9 @@ import { ProgressSteps } from '../../components/ui/ProgressSteps'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
 import { marketOrnamentLabel, marketOrnamentParts, type MarketOrnament } from '../../domain/marketStock'
 import type { AgendaDay, CapacityResult, Customer, HourSpan, Market, MarketDay, OnlinePaymentMode, Order, OrderItem, OrnamentColor, OrnamentSize, PaymentMethod, PaymentState, InventoryItem, PaintingDay, ShippingQuote } from '../../domain/types'
-import { isMarketPickupWeekday, paintDatesToTry } from '../../lib/calendar'
+import { isMarketPickupWeekday } from '../../lib/calendar'
 import {
+  derivePickupFromReady,
   earliestPickupHourAfterPaint,
   isMarketDayValidForItems,
   isPickupInPast,
@@ -33,11 +33,14 @@ import {
   paintFitsHandoff,
   paintingAwayToday,
   paintingMarketOn,
+  possiblePickupDaysForReady,
+  possiblePickupHoursForReady,
+  readyMomentForItems,
   reconcileDraftWithClockAndAgenda,
   syncSharedDelivery,
   validMarketPickupHours,
 } from '../../lib/newSaleRules'
-import { formatStaffFeeTag, formatStaffPostWindow } from '../../lib/postShipping'
+import { formatStaffPostWindow, formatStaffShortDate } from '../../lib/postShipping'
 import { addUtcDays, datesInRange, formatDateLabel, formatHour, hoursOverlap, minutesToHours } from '../../lib/time'
 import { customBasePrice, formatEur, itemCost, type Pricing } from '../../lib/money'
 import { ORNAMENT_SIZES, sizeLabel } from '../../lib/ornamentSize'
@@ -236,6 +239,8 @@ export function NewSalePage() {
   const [onlineMode, setOnlineMode] = useState<OnlinePaymentMode>('deposit')
   const [onlineDeposit, setOnlineDeposit] = useState('')
   const [onlineError, setOnlineError] = useState('')
+  const [onlineUnavailable, setOnlineUnavailable] = useState(false)
+  const [pickupMovedNotices, setPickupMovedNotices] = useState<Record<string, string>>({})
   const [sentInfo, setSentInfo] = useState<{ via: string; mode: OnlinePaymentMode; amount: number; time: string } | null>(null)
   const [liveBundle, setLiveBundle] = useState<{ order: Order; customer: Customer; items: OrderItem[] } | null>(null)
   const [bundlePollError, setBundlePollError] = useState('')
@@ -288,7 +293,7 @@ export function NewSalePage() {
         else setLeaveOpen(true)
       }).catch(() => { if (mounted.current) setLeaveOpen(true) })
     } else if (command) {
-      setPayMethod(null); setPayState('paid'); setDepositAmount(''); setOnlineMode('deposit'); setOnlineDeposit(''); setOnlineError(''); setSentInfo(null); setLiveBundle(null); setPaidNote(''); setPaidAmount(null); setMixedHandedNote(''); setCopied(false); setError(''); setStaleNotice(''); setSuggestions({}); setMakeRoomError(''); setMakeRoomResult(null); makeRoomKey.current = null; setFinishedHandoff(false); setDiscardOpen(false); setLeaveOpen(false); setChangeDate(null)
+      setPayMethod(null); setPayState('paid'); setDepositAmount(''); setOnlineMode('deposit'); setOnlineDeposit(''); setOnlineError(''); setOnlineUnavailable(false); setPickupMovedNotices({}); setSentInfo(null); setLiveBundle(null); setPaidNote(''); setPaidAmount(null); setMixedHandedNote(''); setCopied(false); setError(''); setStaleNotice(''); setSuggestions({}); setMakeRoomError(''); setMakeRoomResult(null); makeRoomKey.current = null; setFinishedHandoff(false); setDiscardOpen(false); setLeaveOpen(false); setChangeDate(null)
       const cleaned = new URLSearchParams(params)
       for (const command of ['fresh', 'date', 'start', 'end', 'kind', 'placeItem']) cleaned.delete(command)
       consumedParams.current = cleaned.toString()
@@ -426,7 +431,7 @@ export function NewSalePage() {
   const discounted = listTotal != null && draft.chargedTotal != null && Number.isFinite(draft.chargedTotal) && draft.chargedTotal < listTotal && !discountStale
   const missingSize = draft.items.some(item => item.kind === 'custom' && !item.size)
   const saleTotal = discounted ? draft.chargedTotal! : listTotal
-  const formUrl = order ? customerLinkUrl(window.location.origin, order.formToken, 'form') : ''
+  const lastMarketDate = marketDays.reduce<string | null>((latest, day) => (!latest || day.date > latest ? day.date : latest), null)
 
   // Load Free slots data while on step 2 so the Free slots pill shows live capacity and bookings.
   useEffect(() => {
@@ -555,69 +560,34 @@ export function NewSalePage() {
         [...planned.entries()]
           .filter(([id, slot]) => id !== itemId && slot.date === date)
           .map(([, slot]) => ({ startHour: slot.startHour, endHour: slot.endHour }))
-      const handoffKey = (item: DraftItem) => `${item.delivery.pickupDate ?? currentDate}|${String(item.delivery.pickupHour ?? 99).padStart(5, '0')}`
       const toPlan = itemsRef.current
         .filter((item) => item.kind === 'custom' && !item.slotLocked && item.paintStart == null)
-        .sort((a, b) => handoffKey(a).localeCompare(handoffKey(b)))
-      const openPostDates = (() => {
+      const openDates = (maxDate: string) => {
         const known = paintingDays
-          .filter(day => day.date >= currentDate && day.date <= seasonEnd && day.open && day.booked < day.maxPaintings)
+          .filter(day => day.date >= currentDate && day.date <= maxDate && day.open && day.booked < day.maxPaintings)
           .map(day => day.date)
-        const fallback = datesInRange(currentDate, seasonEnd).slice(0, 21)
+        const fallback = datesInRange(currentDate, maxDate).slice(0, 21)
         return [...new Set([...known, ...fallback])].sort()
-      })()
+      }
       for (const item of toPlan) {
-        if (item.delivery.mode === 'post') {
-          let result: CapacityResult = {
-            ok: false,
-            slot: null,
-            remainingHours: 0,
-            message: 'No free paint slot available for Post shipping.',
-          }
-          for (const date of openPostDates) {
-            const candidate = await api.agenda.checkCapacity({
-              date,
-              durationHours: minutesToHours(item.durationMinutes),
-              extraBusy: busyOn(date, item.id),
-            })
-            if (cancelled) return
-            if (candidate.ok && candidate.slot) {
-              result = candidate
-              break
-            }
-          }
-          next[item.id] = result
-          if (result.ok && result.slot) planned.set(item.id, result.slot)
-          continue
-        }
-        const handoff = item.delivery.pickupDate || currentDate
-        if (!handoff) continue
-        if (item.delivery.mode === 'market' && item.delivery.pickupHour == null) continue
-        const handoffMarketDayId = item.delivery.mode === 'market' ? item.delivery.marketDayId : undefined
-        const dates = handoffMarketDayId
-          ? paintDatesForPickup(handoff, item.delivery.marketId, firstPaintDate, agendaDays, currentDate)
-          : paintDatesToTry(handoff, firstPaintDate).filter(date => date < handoff)
+        // Suggested finds the earliest safe slot without waiting for a pickup choice.
+        const dates = openDates(item.delivery.mode === 'market' && lastMarketDate ? lastMarketDate : seasonEnd)
         let result: CapacityResult = {
           ok: false,
           slot: null,
           remainingHours: 0,
-          message: 'No free paint slot before this handoff.',
+          message: item.delivery.mode === 'post' ? 'No free paint slot available for Post shipping.' : 'No free paint slot available.',
         }
-        const candidates = await Promise.all(dates.map(date => api.agenda.checkCapacity({
-          date,
-          durationHours: minutesToHours(item.durationMinutes),
-          beforeHour: date === handoff && item.delivery.mode === 'market' && item.delivery.pickupHour != null ? item.delivery.pickupHour : undefined,
-          extraBusy: busyOn(date, item.id),
-          handoffMarketDayId,
-        })))
-        if (cancelled) return
-        result = candidates.find(candidate => candidate.ok && candidate.slot) ?? candidates.at(-1) ?? result
-        if (!result.ok) {
-          result = {
-            ok: false,
-            slot: null,
-            remainingHours: result.remainingHours,
-            message: 'No free paint slot before this handoff.',
+        for (const date of dates) {
+          const candidate = await api.agenda.checkCapacity({
+            date,
+            durationHours: minutesToHours(item.durationMinutes),
+            extraBusy: busyOn(date, item.id),
+          })
+          if (cancelled) return
+          if (candidate.ok && candidate.slot) {
+            result = candidate
+            break
           }
         }
         next[item.id] = result
@@ -640,7 +610,66 @@ export function NewSalePage() {
     return () => {
       cancelled = true
     }
-  }, [phase, suggestKey, currentDate, firstPaintDate, hasCustom, planRetry, agendaDays, paintingDays, seasonEnd])
+  }, [phase, suggestKey, currentDate, firstPaintDate, hasCustom, planRetry, agendaDays, paintingDays, seasonEnd, lastMarketDate])
+
+  // Derive pickup day and hour from the assigned painting slots (painting comes first; pickup follows from ready).
+  useEffect(() => {
+    if (phase !== 'delivery' || draft.order || !hasCustom || !marketDays.length) return
+    const marketNameById = new Map(markets.map(m => [m.id, m.name]))
+    const preferredMarketId = activeMarket?.id ?? today?.marketId
+    const shared = !(draft.differentPickups || mixed)
+    const groups: { key: string; targetIds: Set<string>; paintItems: DraftItem[]; delivery: DraftItem['delivery'] }[] = shared
+      ? [{
+          key: 'shared',
+          targetIds: new Set(draft.items.map(row => row.id)),
+          paintItems: draft.items.filter(row => row.kind === 'custom'),
+          delivery: draft.items[0]?.delivery ?? { mode: 'market' },
+        }]
+      : draft.items
+          .filter(row => row.kind === 'custom')
+          .map(row => ({
+            key: row.id,
+            targetIds: new Set([row.id]),
+            paintItems: [row],
+            delivery: row.delivery,
+          }))
+
+    const updates = new Map<string, DraftItem['delivery']>()
+    const nextNotices: Record<string, string> = {}
+    for (const group of groups) {
+      if (group.delivery.mode !== 'market') continue
+      const ready = readyMomentForItems(group.paintItems)
+      if (!ready) continue
+      const derived = derivePickupFromReady(
+        group.delivery,
+        marketDays,
+        ready,
+        agendaDays,
+        currentDate,
+        nowHour,
+        preferredMarketId,
+        marketNameById,
+      )
+      if (derived.changed) {
+        for (const targetId of group.targetIds) updates.set(targetId, derived.delivery)
+      }
+      if (derived.movedNotice) nextNotices[group.key] = derived.movedNotice
+    }
+    if (Object.keys(nextNotices).length > 0) {
+      setPickupMovedNotices(prev => ({ ...prev, ...nextNotices }))
+    }
+    if (updates.size > 0) {
+      setDraft(current => ({
+        ...current,
+        items: current.items.map(row => {
+          const nextDelivery = updates.get(row.id)
+          return nextDelivery ? { ...row, delivery: nextDelivery } : row
+        }),
+      }))
+    }
+    // Re-derive whenever paint slots, clock, or calendar change on step 2.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, suggestKey, marketDays.length, markets.length, agendaDays, currentDate, nowHour, activeMarket?.id, today?.marketId, draft.differentPickups, mixed, draft.order, hasCustom])
 
   useEffect(() => {
     if (phase !== 'delivery' || !hasCustom) return
@@ -699,9 +728,15 @@ export function NewSalePage() {
   }
 
   function patchDelivery(id: string, delivery: DraftItem['delivery']) {
-    setSuggestions({})
     setStaleNotice('')
     setMakeRoomError('')
+    const noticeKey = !(draft.differentPickups || mixed) ? 'shared' : id
+    setPickupMovedNotices(prev => {
+      if (!(noticeKey in prev)) return prev
+      const next = { ...prev }
+      delete next[noticeKey]
+      return next
+    })
     setDraft((current) => {
       const different = current.differentPickups || mixed
       return {
@@ -709,27 +744,10 @@ export function NewSalePage() {
         differentPickups: different,
         items: current.items.map((item) => {
           const isTarget = item.id === id
-          if (!isTarget && different) {
-            if (item.kind !== 'custom') return item
-            if (!item.slotLocked || item.plannedMove) {
-              return { ...item, paintDate: undefined, paintStart: undefined, paintEnd: undefined, slotLocked: false, plannedMove: undefined }
-            }
-            return item
-          }
+          if (!isTarget && different) return item
           const next = { ...item.delivery, ...delivery }
-          const handoffChanged = next.pickupDate !== item.delivery.pickupDate || next.pickupHour !== item.delivery.pickupHour || next.mode !== item.delivery.mode || next.marketDayId !== item.delivery.marketDayId
-          const keepChosenSlot = item.slotLocked && !item.plannedMove && (
-            next.mode === 'post' ||
-            !next.pickupDate ||
-            (paintFitsHandoff(item, next) && !paintingAtOtherMarket(item, agendaDays, currentDate, next))
-          )
-          return {
-            ...item,
-            delivery: next,
-            ...(handoffChanged && !keepChosenSlot
-              ? { paintDate: undefined, paintStart: undefined, paintEnd: undefined, slotLocked: false, plannedMove: undefined }
-              : {}),
-          }
+          // Painting comes first: keep the assigned paint slot when switching mode or choosing a valid pickup day/hour.
+          return { ...item, delivery: next }
         }),
       }
     })
@@ -738,6 +756,13 @@ export function NewSalePage() {
   function setPaintMode(item: DraftItem, mode: 'auto' | 'free') {
     setError('')
     if (mode === 'auto') {
+      const noticeKey = !(draft.differentPickups || mixed) ? 'shared' : item.id
+      setPickupMovedNotices(prev => {
+        if (!(noticeKey in prev)) return prev
+        const next = { ...prev }
+        delete next[noticeKey]
+        return next
+      })
       patchItem(item.id, {
         paintMode: 'auto',
         plannedMove: undefined,
@@ -1013,6 +1038,8 @@ export function NewSalePage() {
     setOnlineMode('deposit')
     setOnlineDeposit('')
     setOnlineError('')
+    setOnlineUnavailable(false)
+    setPickupMovedNotices({})
     setSentInfo(null)
     setLiveBundle(null)
     lastOrderId.current = null
@@ -1093,7 +1120,7 @@ export function NewSalePage() {
         if (state === 'deposit' && (!Number.isFinite(amount) || amount <= 0 || amount >= created.total)) throw new Error('Enter a deposit greater than zero and less than the total.')
         if (!payMethod) throw new Error('Choose cash or card.')
         await api.payments.setPaymentState(created.id, state, payMethod, amount)
-        setPaidNote(`${formatEur(amount, 'en')} received · ${payMethod === 'cash' ? 'cash' : 'card'}`)
+        setPaidNote(`${formatEur(amount, 'en')} received · ${payMethod === 'cash' ? 'Cash' : 'Card'}`)
         setPaidAmount(amount)
       } else {
         setPaidNote('Not paid yet')
@@ -1140,7 +1167,7 @@ export function NewSalePage() {
       return
     }
     if (hasPost && postQuote?.available === false) {
-      setError('Arrives after 23 Dec — choose market pickup')
+      setError('No Post collection before Christmas')
       return
     }
     if (submitLock.current) return
@@ -1154,6 +1181,7 @@ export function NewSalePage() {
       setOnlineDeposit(half)
       setOnlineMode('deposit')
       setOnlineError('')
+      setOnlineUnavailable(false)
       setSentInfo(null)
       setDraft((current) => ({ ...current, order: created, phase: 'customer', payChoice: null }))
     } catch (err) {
@@ -1220,6 +1248,8 @@ export function NewSalePage() {
           phone: bundleCustomer.phone,
           linkUrl: customerUrl,
           purpose: currentNeedsForm ? 'form_and_pay' : 'pay',
+          mode,
+          hasPhotos: !currentMissing.includes('photos'),
         })
         window.open(waUrl, '_blank', 'noopener,noreferrer')
       } else {
@@ -1232,7 +1262,8 @@ export function NewSalePage() {
     } catch (err) {
       const problem = err as { code?: string; status?: number; message?: string } | null
       if (problem?.code === 'ONLINE_PAYMENT_UNAVAILABLE' || problem?.status === 503) {
-        setOnlineError(apiError(err, 'en', 'Online payment is not available right now.').text)
+        setOnlineUnavailable(true)
+        setOnlineError('')
       } else {
         setOnlineError(apiError(err, 'en', 'Could not request online payment.').text)
       }
@@ -1332,7 +1363,7 @@ export function NewSalePage() {
           setMixedHandedNote('Ready-made ornaments handed over now · custom ornaments wait.')
         }
       }
-      setPaidNote(state === 'unpaid' ? 'Not paid yet' : `${formatEur(amount, 'en')} received · ${payMethod === 'cash' ? 'cash' : 'card'}`)
+      setPaidNote(state === 'unpaid' ? 'Not paid yet' : `${formatEur(amount, 'en')} received · ${payMethod === 'cash' ? 'Cash' : 'Card'}`)
       setPaidAmount(state === 'unpaid' ? 0 : amount)
       setPhase('done')
     } catch (err) {
@@ -1343,17 +1374,9 @@ export function NewSalePage() {
     }
   }
 
-  const allPost = hasCustom && draft.items.every((item) => item.kind !== 'custom' || item.delivery.mode === 'post')
-  const title: Record<SalePhase, string> = {
-    items: 'What are we selling?',
-    delivery: onlyFinished ? 'Hand over and pay' : allPost ? 'Post shipping and paint' : 'Pickup and paint',
-    customer: 'Customer & pay',
-    done: 'Sale recorded',
-  }
-
   const stepLabels = onlyFinished
     ? ['Items', 'Hand over & pay']
-    : ['Items', allPost ? 'Post' : 'Pickup', 'Customer & pay']
+    : ['Items', 'Schedule', 'Customer & pay']
   const currentStep = phase === 'done' ? stepLabels.length : phase === 'items' ? 0 : phase === 'delivery' ? 1 : 2
 
   const agendaDateSet = new Set(agendaDays.map(day => day.marketDay.date))
@@ -1369,7 +1392,7 @@ export function NewSalePage() {
       <div className={styles.head}>
         <div className={styles.headingRow}>
           {phase !== 'done' && (order || draft.items.length > 0) ? (
-            <Button tone="staff" variant="secondary" disabled={busy} onClick={() => { if (order) setLeaveOpen(true); else setDiscardOpen(true) }}>
+            <Button tone="staff" variant="secondary" disabled={busy} onClick={() => { if (order) setLeaveOpen(true); else if (phase === 'delivery') setPhase('items'); else setDiscardOpen(true) }}>
               <span aria-hidden="true">‹</span> Back
             </Button>
           ) : null}
@@ -1418,7 +1441,7 @@ export function NewSalePage() {
           : <Button tone="staff" disabled={busy || changeDate.state === 'checking'} onClick={() => void cancelAndChangeDate()}>{busy ? 'Cancelling…' : changeDate.target === 'items' ? 'Cancel order & change the sale' : 'Cancel order & choose new date'}</Button>}
         {error && <p role="alert">{error}</p>}
       </StaffDialog>}
-      {finishedHandoff && <StaffDialog title="Balance due" busy={busy} onClose={() => setFinishedHandoff(false)}>
+      {finishedHandoff && <StaffDialog title={balanceLabel(hasPost)} busy={busy} onClose={() => setFinishedHandoff(false)}>
         <p>Collect the remaining balance before handing over the whole order. {prices ? formatEur((order?.total ?? saleTotal ?? 0) - (payState === 'deposit' ? depositValue(depositAmount, order?.total ?? saleTotal ?? 0) : 0), 'en') : ''} is still due.</p>
         <SegmentedControl legend="Collection method" name="finished-handover-method" value={payMethod} onChange={setPayMethod} options={[{ value: 'cash', label: 'Cash' }, { value: 'card', label: 'Card' }]} />
         <Button tone="staff" disabled={busy || !payMethod} onClick={() => void finishFinishedSale('paid')}>Mark paid &amp; hand over</Button>
@@ -1428,7 +1451,7 @@ export function NewSalePage() {
       </StaffDialog>}
       <div className={styles.workspace} data-empty={!draft.items.length || undefined}>
         <div className={styles.main}>
-          {phase === 'delivery' || (onlyFinished && phase === 'done') ? <h2 ref={stepHeading} tabIndex={-1} className={styles.focusHeading}>{title[phase]}</h2> : null}
+          {onlyFinished && (phase === 'delivery' || phase === 'done') ? <h2 ref={stepHeading} tabIndex={-1} className={styles.focusHeading}>{phase === 'done' ? 'Sale recorded' : 'Hand over and pay'}</h2> : null}
           {staleNotice ? <p className={styles.hint} role="status">{staleNotice}</p> : null}
           {configError ? <div role="alert"><p>Could not load prices, stock and calendar, so sales are paused. {configError}</p><Button tone="staff" variant="secondary" onClick={() => setConfigRetry(n => n + 1)}>Try again</Button></div> : null}
           {bundlePollError && (phase === 'customer' || phase === 'done') ? <p className={styles.err} role="alert">{bundlePollError}</p> : null}
@@ -1523,6 +1546,7 @@ export function NewSalePage() {
               {deliveryItems.map((item) => {
                 const shared = !(draft.differentPickups || mixed)
                 const paintItems = shared ? draft.items.filter((row) => row.kind === 'custom') : item.kind === 'custom' ? [item] : []
+                const noticeKey = shared ? 'shared' : item.id
                 return (
                   <DeliveryCard
                     key={item.id}
@@ -1539,7 +1563,6 @@ export function NewSalePage() {
                     paintingDays={paintingDays}
                     nowHour={nowHour}
                     currentDate={currentDate}
-                    firstPaintDate={firstPaintDate}
                     today={today}
                     gabyAway={gabyAway}
                     shippingFee={prices?.shippingFee ?? 5}
@@ -1554,7 +1577,9 @@ export function NewSalePage() {
                     freeSlotsNowHour={freeSlotsNowHour}
                     freeSlotsLoading={freeSlotsLoading}
                     freeSlotsError={freeSlotsError}
+                    lastMarketDate={lastMarketDate}
                     lastPostPaintDate={freeSlotsData?.list.postCutoff?.lastPaintDate ?? null}
+                    pickupMovedNotice={pickupMovedNotices[noticeKey] ?? ''}
                     makeRoomBusy={makeRoomBusy}
                     makeRoomError={makeRoomError}
                     slotTaken={Boolean(error && /hour is taken|overlap/i.test(error))}
@@ -1582,7 +1607,7 @@ export function NewSalePage() {
               {onlyFinished ? (
                 <div className={`${styles.card} ${styles.payCard}`}>
                   <InsetNote><p>No customer form is needed for ready-made ornaments.</p></InsetNote>
-                  <SalePaymentFields state={payState} onState={setPayState} method={payMethod} onMethod={setPayMethod} deposit={depositAmount} onDeposit={setDepositAmount} total={order?.total ?? saleTotal ?? 0} />
+                  <SalePaymentFields state={payState} onState={setPayState} method={payMethod} onMethod={setPayMethod} deposit={depositAmount} onDeposit={setDepositAmount} total={order?.total ?? saleTotal ?? 0} hasPost={hasPost} />
 
                 </div>
               ) : null}
@@ -1607,20 +1632,6 @@ export function NewSalePage() {
 
           {order && ['customer', 'done'].includes(phase) ? (
             <div className={styles.afterOrder}>
-              {hasCustom ? (
-                <CustomerDetailsCard
-                  orderId={order.id}
-                  formToken={order.formToken}
-                  customer={bundleCustomer}
-                  items={bundleItems}
-                  needsAddress={bundleNeedsAddress}
-                  address={bundleAddress}
-                  fromPath="/staff/sales/new"
-                  editable={!(bundleOrder?.handedOver || bundleOrder?.status === 'CANCELLED')}
-                  headingId="sale-customer-details"
-                />
-              ) : null}
-
               {hasCustom && phase === 'customer' ? (
                 <fieldset className={styles.choiceSet}>
                   <legend>How does the customer pay?</legend>
@@ -1651,18 +1662,6 @@ export function NewSalePage() {
                 </fieldset>
               ) : null}
 
-              {hasCustom && payChoice === 'here' && currentNeedsForm ? (
-                <section className={`${styles.card} ${styles.qrCard}`} aria-labelledby="sale-qr-heading">
-                  <div className={styles.qrBox}>
-                    <QrCode value={formUrl} />
-                  </div>
-                  <div className={styles.qrInfo}>
-                    <h2 id="sale-qr-heading">Customer fills the rest</h2>
-                    <p className={styles.muted}>Missing: {missingDetailsText(currentMissing, bundleItems)}.</p>
-                  </div>
-                </section>
-              ) : null}
-
               {hasCustom && phase === 'customer' && payChoice === 'here' ? (
                 <>
                   <div className={`${styles.card} ${styles.panel}`}>
@@ -1677,6 +1676,7 @@ export function NewSalePage() {
                       deposit={depositAmount}
                       onDeposit={setDepositAmount}
                       total={order.total}
+                      hasPost={bundleNeedsAddress}
                     />
                   </div>
                   <StaffActions className={styles.actions} total={order.total}>
@@ -1699,109 +1699,119 @@ export function NewSalePage() {
               ) : null}
 
               {hasCustom && phase === 'customer' && payChoice === 'link' ? (
-                <>
-                  <div className={`${styles.card} ${styles.panel}`}>
-                    <div className={styles.part}>
-                      <SegmentedControl
-                        legend="Online payment"
-                        name="sale-online-mode"
-                        value={onlineMode}
-                        onChange={next => {
-                          setOnlineMode(next)
-                          setOnlineError('')
-                          if (next === 'deposit' && !isValidDeposit(onlineDeposit, order.total)) setOnlineDeposit(defaultDeposit(order.total))
-                        }}
-                        options={[
-                          { value: 'full', label: `Full · ${formatEur(order.total, 'en')}` },
-                          { value: 'deposit', label: 'Deposit' },
-                        ]}
-                      />
-                      {onlineMode === 'deposit' ? (
-                        <Field
-                          label="Deposit (€)"
-                          htmlFor="sale-online-deposit"
-                          hint={`${balanceLabel(bundleNeedsAddress)} · ${onlineDueValid && onlineDue != null ? formatEur(Math.round((order.total - onlineDue) * 100) / 100, 'en') : '—'}`}
-                          error={onlineDueValid ? undefined : 'Enter an amount greater than zero and less than the total.'}
-                        >
-                          <input
-                            id="sale-online-deposit"
-                            inputMode="decimal"
-                            autoComplete="off"
-                            value={onlineDeposit}
-                            onChange={event => { setOnlineDeposit(event.target.value); setOnlineError('') }}
-                          />
-                        </Field>
-                      ) : null}
+                onlineUnavailable ? (
+                  <div className={`${styles.card} ${styles.panel}`} role="alert">
+                    <p>Online payment is unavailable right now. Take the payment here.</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className={`${styles.card} ${styles.panel}`}>
+                      <div className={styles.part}>
+                        <SegmentedControl
+                          legend="Online payment"
+                          name="sale-online-mode"
+                          value={onlineMode}
+                          onChange={next => {
+                            setOnlineMode(next)
+                            setOnlineError('')
+                            if (next === 'deposit' && !isValidDeposit(onlineDeposit, order.total)) setOnlineDeposit(defaultDeposit(order.total))
+                          }}
+                          options={[
+                            { value: 'full', label: `Full · ${formatEur(order.total, 'en')}` },
+                            { value: 'deposit', label: 'Deposit' },
+                          ]}
+                        />
+                        {onlineMode === 'deposit' ? (
+                          <Field
+                            label="Deposit (€)"
+                            htmlFor="sale-online-deposit"
+                            hint={`${balanceLabel(bundleNeedsAddress)} · ${onlineDueValid && onlineDue != null ? formatEur(Math.round((order.total - onlineDue) * 100) / 100, 'en') : '—'}`}
+                            error={onlineDueValid ? undefined : 'Enter an amount greater than zero and less than the total.'}
+                          >
+                            <input
+                              id="sale-online-deposit"
+                              inputMode="decimal"
+                              autoComplete="off"
+                              value={onlineDeposit}
+                              onChange={event => { setOnlineDeposit(event.target.value); setOnlineError('') }}
+                            />
+                          </Field>
+                        ) : null}
+                      </div>
+                      <div className={styles.part}>
+                        <h3>Link</h3>
+                        <div className={styles.linkInfo}>
+                          <p className={styles.statusLine}>{currentNeedsForm ? 'Form, then payment' : 'Payment only'}</p>
+                          {currentNeedsForm ? (
+                            <p className={styles.muted}>Missing: {missingDetailsText(currentMissing, bundleItems)}.</p>
+                          ) : null}
+                          {!bundleCustomer.email.trim() ? (
+                            <p className={styles.muted}>Stripe asks for the e-mail.</p>
+                          ) : null}
+                        </div>
+                      </div>
                     </div>
-                    <div className={styles.part}>
-                      <h3>Link</h3>
-                      <div className={styles.linkInfo}>
-                        <p className={styles.statusLine}>{currentNeedsForm ? 'Form, then payment' : 'Payment only'}</p>
-                        {currentNeedsForm ? (
-                          <p className={styles.muted}>Missing: {missingDetailsText(currentMissing, bundleItems)}.</p>
-                        ) : currentMissing.includes('email') ? (
-                          <p className={styles.muted}>Stripe asks for the e-mail.</p>
+                    {onlineError ? <p className={styles.err} role="alert">{onlineError}</p> : null}
+                    <StaffActions
+                      className={styles.actions}
+                      total={onlineDueValid && onlineDue != null ? onlineDue : null}
+                      totalLabel={onlineMode === 'deposit' ? 'Deposit online' : 'Pays online'}
+                    >
+                      <Button
+                        tone="staff"
+                        size="lg"
+                        disabled={busy || !onlineDueValid}
+                        onClick={() => void sendOnlinePayment('whatsapp')}
+                      >
+                        {busy ? 'Requesting…' : 'Send on WhatsApp'}
+                      </Button>
+                      <Button
+                        tone="staff"
+                        variant="secondary"
+                        disabled={busy || !onlineDueValid}
+                        onClick={() => void sendOnlinePayment('copy')}
+                      >
+                        {copied ? 'Link copied' : 'Copy link'}
+                      </Button>
+                    </StaffActions>
+                  </>
+                )
+              ) : null}
+
+              {phase === 'done' && (onlyFinished || payChoice !== 'link') ? (() => {
+                const unpaidDone = paidAmount === 0
+                return (
+                  <>
+                    <div className={styles.doneCard} role="status">
+                      <span aria-hidden="true" data-neutral={unpaidDone ? 'true' : undefined}>
+                        {unpaidDone ? <ClockBadgeIcon /> : <CheckBadgeIcon />}
+                      </span>
+                      <div className={styles.doneCardBody}>
+                        <strong>{unpaidDone ? `Saved as unpaid · ${order.code}` : `${order.code} · ${formatEur(order.total, 'en')}`}</strong>
+                        {unpaidDone ? (
+                          <p>{`${balanceLabel(bundleNeedsAddress)} · ${formatEur(order.total, 'en')}`}</p>
+                        ) : paidNote ? (
+                          <p>{paidNote}</p>
+                        ) : null}
+                        {mixedHandedNote ? <p>{mixedHandedNote}</p> : null}
+                        {!unpaidDone && paidAmount != null && paidAmount > 0 && balanceDue != null && balanceDue > 0 ? (
+                          <p className={styles.balance}>{`${balanceLabel(bundleNeedsAddress)} · ${formatEur(balanceDue, 'en')}`}</p>
                         ) : null}
                       </div>
                     </div>
-                  </div>
-                  {onlineError ? <p className={styles.err} role="alert">{onlineError}</p> : null}
-                  <StaffActions
-                    className={styles.actions}
-                    total={onlineDueValid && onlineDue != null ? onlineDue : null}
-                    totalLabel={onlineMode === 'deposit' ? 'Deposit online' : 'Pays online'}
-                  >
-                    <Button
-                      tone="staff"
-                      size="lg"
-                      disabled={busy || !onlineDueValid}
-                      onClick={() => void sendOnlinePayment('whatsapp')}
+                    <StaffActions
+                      className={styles.actions}
+                      total={balanceDue != null && paidAmount != null && balanceDue > 0 ? balanceDue : order.total}
+                      totalLabel={paidAmount == null || paidAmount === 0 ? balanceLabel(bundleNeedsAddress) : balanceDue === 0 ? 'Total · paid' : balanceLabel(bundleNeedsAddress)}
                     >
-                      {busy ? 'Requesting…' : 'Send on WhatsApp'}
-                    </Button>
-                    <Button
-                      tone="staff"
-                      variant="secondary"
-                      disabled={busy || !onlineDueValid}
-                      onClick={() => void sendOnlinePayment('copy')}
-                    >
-                      {copied ? 'Link copied' : 'Copy link'}
-                    </Button>
-                  </StaffActions>
-                </>
-              ) : null}
-
-              {hasCustom && phase === 'customer' ? (
-                <Button tone="staff" variant="ghost" disabled={busy} onClick={() => openChangeDate()}>
-                  Change date
-                </Button>
-              ) : null}
-
-              {phase === 'done' && (onlyFinished || payChoice !== 'link') ? (
-                <>
-                  <div className={styles.doneCard} role="status">
-                    <span aria-hidden="true"><CheckBadgeIcon /></span>
-                    <div>
-                      <strong>{order.code} · {formatEur(order.total, 'en')}</strong>
-                      {paidNote ? <p>{paidNote}</p> : null}
-                      {mixedHandedNote ? <p>{mixedHandedNote}</p> : null}
-                      {paidAmount != null && paidAmount > 0 && balanceDue != null && balanceDue > 0 ? (
-                        <p className={styles.balance}>Balance due · {formatEur(balanceDue, 'en')}</p>
-                      ) : null}
-                    </div>
-                  </div>
-                  <StaffActions
-                    className={styles.actions}
-                    total={balanceDue != null && paidAmount != null && balanceDue > 0 ? balanceDue : order.total}
-                    totalLabel={paidAmount == null || paidAmount === 0 ? 'Total' : balanceDue === 0 ? 'Total · paid' : 'Balance due'}
-                  >
-                    <Button tone="staff" size="lg" onClick={startOver}>New sale</Button>
-                    <ButtonLink to={`/staff/orders/${order.id}`} state={{ from: '/staff/sales/new' }} tone="staff" variant="secondary">
-                      Open order
-                    </ButtonLink>
-                  </StaffActions>
-                </>
-              ) : null}
+                      <Button tone="staff" size="lg" onClick={startOver}>New sale</Button>
+                      <ButtonLink to={`/staff/orders/${order.id}`} state={{ from: '/staff/sales/new' }} tone="staff" variant="secondary">
+                        Open order
+                      </ButtonLink>
+                    </StaffActions>
+                  </>
+                )
+              })() : null}
 
               {phase === 'done' && hasCustom && payChoice === 'link' ? (() => {
                 const livePaid = bundleOrder?.paymentState === 'paid'
@@ -1824,13 +1834,20 @@ export function NewSalePage() {
                       <span aria-hidden="true" data-waiting={liveWaiting ? 'true' : undefined}>
                         {livePaid || liveDeposit ? <CheckBadgeIcon /> : <ClockBadgeIcon />}
                       </span>
-                      <div>
+                      <div className={styles.doneCardBody}>
                         <strong>{heading}</strong>
                         {sentInfo ? (
                           <p><StaffText>{`${order.code} · ${mode === 'deposit' ? 'Deposit' : 'Full'} · ${sentInfo.via} at ${sentInfo.time}`}</StaffText></p>
                         ) : null}
                         {liveWaiting && mode === 'deposit' && rest > 0 ? (
                           <p className={styles.balance}>{balanceLabel(bundleNeedsAddress)} · {formatEur(rest, 'en')}</p>
+                        ) : null}
+                        {liveWaiting ? (
+                          <div className={styles.doneCardActions}>
+                            <Button tone="staff" variant="secondary" onClick={copyCustomerLink}>
+                              {copied ? 'Link copied' : 'Copy link'}
+                            </Button>
+                          </div>
                         ) : null}
                       </div>
                     </div>
@@ -1843,15 +1860,31 @@ export function NewSalePage() {
                       <ButtonLink to={`/staff/orders/${order.id}`} state={{ from: '/staff/sales/new' }} tone="staff" variant="secondary">
                         Open order
                       </ButtonLink>
-                      {liveWaiting ? (
-                        <Button tone="staff" variant="ghost" onClick={copyCustomerLink}>
-                          {copied ? 'Link copied' : 'Copy link'}
-                        </Button>
-                      ) : null}
                     </StaffActions>
                   </>
                 )
               })() : null}
+
+              {hasCustom ? (
+                <CustomerDetailsCard
+                  orderId={order.id}
+                  formToken={order.formToken}
+                  customer={bundleCustomer}
+                  items={bundleItems}
+                  needsAddress={bundleNeedsAddress}
+                  address={bundleAddress}
+                  fromPath="/staff/sales/new"
+                  showQrInline={payChoice === 'here'}
+                  editable={!(bundleOrder?.handedOver || bundleOrder?.status === 'CANCELLED')}
+                  headingId="sale-customer-details"
+                />
+              ) : null}
+
+              {hasCustom && phase === 'customer' ? (
+                <Button tone="staff" variant="ghost" disabled={busy} onClick={() => openChangeDate()}>
+                  Change date
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -2147,7 +2180,6 @@ function DeliveryCard({
   paintingDays,
   nowHour,
   currentDate,
-  firstPaintDate,
   today,
   gabyAway,
   shippingFee,
@@ -2162,7 +2194,9 @@ function DeliveryCard({
   freeSlotsNowHour,
   freeSlotsLoading,
   freeSlotsError,
+  lastMarketDate,
   lastPostPaintDate,
+  pickupMovedNotice,
   makeRoomBusy,
   makeRoomError,
   slotTaken,
@@ -2188,7 +2222,6 @@ function DeliveryCard({
   paintingDays: PaintingDay[]
   nowHour: number
   currentDate: string
-  firstPaintDate: string
   today?: MarketDay
   gabyAway?: Market
   shippingFee: number
@@ -2203,7 +2236,9 @@ function DeliveryCard({
   freeSlotsNowHour: number
   freeSlotsLoading: boolean
   freeSlotsError: string
+  lastMarketDate: string | null
   lastPostPaintDate: string | null
+  pickupMovedNotice: string
   makeRoomBusy: boolean
   makeRoomError: string
   slotTaken?: boolean
@@ -2219,78 +2254,17 @@ function DeliveryCard({
   const showPaint = paintItems.length > 0
   const [activePaintId, setActivePaintId] = useState<string>(() => paintItems[0]?.id ?? item.id)
   const currentPaintItem = paintItems.find(row => row.id === activePaintId) ?? paintItems[0] ?? item
-  const suggestion = suggestions[currentPaintItem.id]
   const [datePickerOpen, setDatePickerOpen] = useState(false)
   const todayIsMarket = Boolean(today && marketDays.some(day => day.id === today.id))
   const unlockedPaintCount = paintItems.filter(row => !row.slotLocked).length
   const todayFull = showPaint && todayIsMarket ? todayPaintingFull(paintingDays, today, Math.max(1, unlockedPaintCount)) : null
   const away = showPaint ? gabyAway : undefined
   const lockedDate = latestLockedPaintDate(paintItems)
-  const anyLockedNotToday = paintItems.some(row => row.slotLocked && row.paintDate && row.paintDate !== currentDate)
   const allPaintLocked = showPaint && paintItems.every(row => row.slotLocked)
-  const todayValidHours = today ? validMarketPickupHours(today, paintItems, currentDate, nowHour) : []
-  const todayCanPickup = Boolean(todayIsMarket && !away && !anyLockedNotToday && todayValidHours.length > 0)
   const todayBlockedFull = Boolean(todayFull && !allPaintLocked)
-  const needsOtherDay = Boolean((todayBlockedFull || away) && item.delivery.mode === 'market' && !item.delivery.pickupDate)
-  const unavailablePickup = showPaint && item.delivery.mode === 'market' && item.delivery.pickupDate
-    && !paintDatesForPickup(item.delivery.pickupDate, item.delivery.marketId, firstPaintDate, agendaDays, currentDate).length
-  useEffect(() => {
-    if (unavailablePickup) onDelivery(marketPickup(nextMarketPickup(marketDays, firstPaintDate, agendaDays, currentDate, nowHour, today?.marketId)))
-  }, [unavailablePickup, firstPaintDate, currentDate, nowHour, today?.marketId]) // eslint-disable-line react-hooks/exhaustive-deps
-  // When today cannot take another painting, go straight to the market-day choice instead of a dead end.
-  useEffect(() => { if (needsOtherDay) setDatePickerOpen(true) }, [needsOtherDay])
-  // Capacity can arrive after the draft picked today: release that unplannable choice once (a board placement stays).
-  const staleToday = Boolean(!away && todayBlockedFull && item.delivery.mode === 'market' && item.delivery.pickupDate === today?.date && !item.slotLocked)
-  useEffect(() => {
-    if (staleToday) onDelivery({ ...item.delivery, pickupDate: undefined, marketDayId: undefined, pickupHour: null, manualDay: false })
-  }, [staleToday]) // eslint-disable-line react-hooks/exhaustive-deps
-  // If Make room today succeeded and selected Today, close the other-day picker.
-  useEffect(() => {
-    if (today && item.delivery.mode === 'market' && item.delivery.pickupDate === today.date && allPaintLocked) {
-      setDatePickerOpen(false)
-    }
-  }, [today, item.delivery.mode, item.delivery.pickupDate, allPaintLocked])
-  const isThisToday = Boolean(
-    today && (item.delivery.marketDayId ? item.delivery.marketDayId === today.id : item.delivery.pickupDate === today.date),
-  )
-  const pickupWhen: 'today' | 'another_day' | 'post' | 'now' =
-    item.kind === 'finished' && item.delivery.mode === 'now'
-      ? 'now'
-      : item.delivery.mode === 'post'
-        ? 'post'
-        : !todayCanPickup
-          ? 'another_day'
-          : (item.delivery.marketDayId || item.delivery.pickupDate) && !isThisToday
-            ? 'another_day'
-            : !todayBlockedFull || isThisToday
-              ? 'today'
-              : 'another_day'
+  const todayCanMakeRoom = Boolean(showPaint && todayIsMarket && !away && (!todayFull || todayFull.open) && item.delivery.mode !== 'post')
 
-  const pickupDay =
-    (item.delivery.marketDayId ? marketDays.find((d) => d.id === item.delivery.marketDayId) : undefined) ??
-    (today && item.delivery.pickupDate === today.date && todayCanPickup ? today : undefined) ??
-    (item.delivery.pickupDate ? marketDays.find((d) => d.date === item.delivery.pickupDate) : undefined) ??
-    (pickupWhen === 'today' ? today : undefined)
-
-  const hours = pickupDay
-    ? validMarketPickupHours(pickupDay, paintItems, currentDate, nowHour)
-    : []
-  // Ornaments the planner will place for this pickup; board-chosen ones count as busy time.
-  const previewItems = paintItems.filter((row) => !row.slotLocked)
-  const previewBusy = allItems.flatMap((row) => row.kind === 'custom' && !previewItems.includes(row) && row.paintDate && row.paintStart != null && row.paintEnd != null
-    ? [{ date: row.paintDate, startHour: row.paintStart, endHour: row.paintEnd }]
-    : [])
-  // Agenda refreshes (another device booking or freeing time) re-run the preview.
-  const agendaKey = agendaDays.map((day) => `${day.marketDay.date}:${day.slots.map((slot) => `${slot.block.id}@${slot.block.startHour}`).join(',')}`).join(';')
-  // Only today needs Gaby at the pickup stall; a later day is painted where she is and carried over.
-  const canPaintOnPickup = !paintingAwayToday(agendaDays, pickupDay?.date, pickupDay?.marketId, currentDate)
-  const hourPreview = usePickupHourPreview(item.delivery.mode === 'market' && pickupDay && previewItems.length ? pickupDay : null,
-    hours, previewItems, previewBusy, firstPaintDate, agendaKey, canPaintOnPickup)
-  const [hintHour, setHintHour] = useState<number | null>(null)
-
-  const chosenMarketId = item.delivery.mode === 'market'
-    ? item.delivery.marketId ?? today?.marketId
-    : today?.marketId
+  const ready = showPaint ? readyMomentForItems(paintItems) : null
   const marketNameById = new Map(markets.map(m => [m.id, m.name]))
   const datesWithMultipleMarkets = new Set<string>()
   const seenMarketDates = new Set<string>()
@@ -2299,29 +2273,38 @@ function DeliveryCard({
     else seenMarketDates.add(d.date)
   }
   const activeMarketId = activeMarket?.id ?? today?.marketId
-  const includeOtherToday = !showPaint || (!todayCanPickup && paintItems.some(row => row.slotLocked && row.paintDate === currentDate))
-  const dayChoices = marketDays
-    .filter(d => d.date > currentDate || (includeOtherToday && d.date === currentDate && d.id !== today?.id))
-    .filter(d => isMarketDayValidForItems(d, paintItems, currentDate, nowHour, firstPaintDate, agendaDays))
-    .slice()
-    .sort((a, b) =>
-      a.date.localeCompare(b.date) ||
-      (a.marketId === activeMarketId ? -1 : b.marketId === activeMarketId ? 1 : (marketNameById.get(a.marketId) ?? '').localeCompare(marketNameById.get(b.marketId) ?? '')),
-    )
+  const dayChoices = possiblePickupDaysForReady(
+    marketDays,
+    ready,
+    agendaDays,
+    currentDate,
+    nowHour,
+    activeMarketId,
+    marketNameById,
+  )
   const mixedMarkets = new Set(dayChoices.map((d) => d.marketId)).size > 1
+
+  const pickupDay =
+    (item.delivery.marketDayId ? dayChoices.find((d) => d.id === item.delivery.marketDayId) : undefined) ??
+    (item.delivery.pickupDate ? dayChoices.find((d) => d.date === item.delivery.pickupDate && (!item.delivery.marketId || d.marketId === item.delivery.marketId)) : undefined) ??
+    (item.delivery.pickupDate ? dayChoices.find((d) => d.date === item.delivery.pickupDate) : undefined)
+
+  const hours = pickupDay
+    ? possiblePickupHoursForReady(pickupDay, ready, currentDate, nowHour)
+    : []
 
   function capacityLabel(date: string): string {
     const agenda = agendaDays.find((row) => row.marketDay.date === date)
     if (!agenda) return 'Checking availability…'
     const rule = paintingDays.find(row => row.date === date)
-    if (!rule) return `${agenda.slots.length} painting sessions scheduled`
+    if (!rule) return agenda.slots.length === 1 ? '1 painting session scheduled' : `${agenda.slots.length} painting sessions scheduled`
     return rule.open ? `${rule.booked}/${rule.maxPaintings} paintings booked` : 'Painting closed'
   }
 
-  function setMode(mode: DeliveryMode | 'today' | 'another_day') {
+  function setMode(mode: DeliveryMode) {
     onModeChange()
+    setDatePickerOpen(false)
     if (mode === 'now') {
-      setDatePickerOpen(false)
       onDelivery({
         mode: 'now',
         pickupDate: today?.date,
@@ -2333,7 +2316,6 @@ function DeliveryCard({
       return
     }
     if (mode === 'post') {
-      setDatePickerOpen(false)
       if (item.delivery.mode !== 'post') {
         onDelivery({
           ...item.delivery,
@@ -2347,49 +2329,35 @@ function DeliveryCard({
       }
       return
     }
-    if (mode === 'today' && todayCanPickup && !todayBlockedFull) {
-      setDatePickerOpen(false)
+    if (item.delivery.mode !== 'market') {
+      const firstDay = dayChoices[0]
+      const firstHour = firstDay ? (possiblePickupHoursForReady(firstDay, ready, currentDate, nowHour)[0] ?? null) : null
       onDelivery({
         mode: 'market',
-        pickupDate: today?.date,
-        marketDayId: today?.id,
-        marketId: today?.marketId ?? chosenMarketId,
-        pickupHour: null,
+        pickupDate: firstDay?.date,
+        marketDayId: firstDay?.id,
+        marketId: firstDay?.marketId ?? activeMarketId,
+        pickupHour: firstHour,
         manualDay: false,
       })
-      return
     }
-    setDatePickerOpen(true)
-    if (item.delivery.mode !== 'market') onDelivery({ ...item.delivery, mode: 'market', pickupDate: undefined, marketDayId: undefined, marketId: today?.marketId, pickupHour: null, manualDay: false })
   }
 
-  const slot = slotLabel(item)
   const showMarketOnSelected = Boolean(
     pickupDay && ((today?.marketId && pickupDay.marketId !== today.marketId) || datesWithMultipleMarkets.has(pickupDay.date)),
   )
   const pickupMarketName = pickupDay ? marketNameById.get(pickupDay.marketId) : undefined
   const postUnavailable = postQuote?.available === false
   const postWindowText = postQuote ? formatStaffPostWindow(postQuote) : null
-  const postChoiceLabel = `Post (${formatStaffFeeTag(shippingFee)})`
-  const pickupOptions = [
-    ...(todayCanPickup ? [{ value: 'today' as const, label: todayBlockedFull ? 'Today · full' : 'Today', disabled: todayBlockedFull }] : []),
-    { value: 'another_day' as const, label: 'Market day' },
-    { value: 'post' as const, label: postChoiceLabel, disabled: postUnavailable },
+  const customModeOptions = [
+    { value: 'market' as const, label: 'Market pickup' },
+    { value: 'post' as const, label: `Post · +${formatEur(shippingFee, 'en')}` },
   ]
   const finishedOptions = [
     { value: 'now' as const, label: 'Deliver now' },
     { value: 'market' as const, label: 'Market day' },
     ...(finishedWithCustom && hasCustom ? [{ value: 'post' as const, label: 'Post', disabled: !canFinishedUsePost }] : []),
   ]
-  const showSelectedMarketDay = Boolean(
-    item.delivery.mode === 'market' &&
-    pickupDay &&
-    (pickupWhen === 'another_day' || item.kind === 'finished'),
-  )
-  const canMakeRoomToday = Boolean(showPaint && todayIsMarket && !away && todayCanPickup && (!todayFull || todayFull.open) && item.delivery.mode !== 'post')
-  const noTodayHoursFit = Boolean(pickupWhen === 'today' && hourPreview && previewItems.length > 0 && hours.every(hour => hourPreview[hour]?.ok === false))
-  const noTodaySlotFound = Boolean(pickupWhen === 'today' && !slot && suggestion && !suggestion.ok)
-  const anyMultiTodaySlotMissing = Boolean(pickupWhen === 'today' && paintItems.length > 1 && paintItems.some(row => !slotLabel(row) && suggestions[row.id] && !suggestions[row.id].ok))
 
   const cardFinishedItems = shared
     ? allItems.filter((row): row is DraftItem & { marketOrnamentId: string } => row.kind === 'finished' && Boolean(row.marketOrnamentId))
@@ -2398,7 +2366,7 @@ function DeliveryCard({
       : []
 
   return (
-    <article className={styles.card}>
+    <article className={`${styles.card} ${styles.scheduleCard}`}>
       {cardFinishedItems.length === 1 ? (() => {
         const pieceId = cardFinishedItems[0].marketOrnamentId
         const piece = marketPieces?.find(row => row.id === pieceId)
@@ -2463,207 +2431,26 @@ function DeliveryCard({
         <SegmentedControl
           legend="Handover"
           name={`hand-${item.id}`}
-          value={datePickerOpen ? 'market' : item.delivery.mode}
-          onChange={(mode) => {
-            if (mode === 'now') setMode('now')
-            else if (mode === 'post') setMode('post')
-            else setMode(todayIsMarket ? 'today' : 'another_day')
-          }}
+          value={item.delivery.mode}
+          onChange={(mode) => setMode(mode)}
           options={finishedOptions}
         />
       ) : (
         <SegmentedControl
-          legend="Pickup or delivery"
+          legend="Pickup or Post"
           name={`when-${item.id}`}
-          value={datePickerOpen ? 'another_day' : pickupWhen === 'now' ? 'today' : pickupWhen}
+          value={item.delivery.mode === 'post' ? 'post' : 'market'}
           onChange={(value) => setMode(value)}
-          options={pickupOptions}
+          options={customModeOptions}
         />
       )}
 
-      {postUnavailable && item.kind === 'custom' ? (
-        <p className={styles.postUnavailable} role="status">Arrives after 23 Dec — choose market pickup</p>
-      ) : null}
-
-      {item.delivery.mode === 'post' && !postUnavailable ? (
-        item.kind === 'finished' ? (
-          <p className={styles.hint}>Ships in the same Post parcel.</p>
-        ) : (
-          <p className={styles.postWindow} role="status">
-            {postWindowText ? <StaffText>{postWindowText}</StaffText> : postQuoteLoading ? 'Checking Post dates…' : 'Post shipping'}
-          </p>
-        )
-      ) : null}
-
-      {away && !anyLockedNotToday && item.delivery.mode !== 'post' ? (
-        <p className={styles.hint} role="status">Gaby is painting at {away.name} today.</p>
-      ) : null}
-
-      {!away && todayBlockedFull && todayCanPickup && item.delivery.mode !== 'post' ? (
-        <div className={styles.makeRoomBlock}>
-          <p className={styles.hint} role="status">
-            {todayFull!.open ? `Today is full (${todayFull!.booked}/${todayFull!.maxPaintings} paintings booked).` : 'Painting is closed today.'} Automatic planning cannot add one: choose another market day, or place it on the board by hand.
-          </p>
-          {canMakeRoomToday ? (
-            <Button tone="staff" size="lg" disabled={makeRoomBusy} onClick={() => onMakeRoomToday(paintItems)}>
-              {makeRoomBusy ? 'Making room…' : 'Make room today'}
-            </Button>
-          ) : null}
-          {makeRoomError ? <p className={styles.err} role="alert">{makeRoomError}</p> : null}
-        </div>
-      ) : null}
-
-      {showSelectedMarketDay && pickupDay ? (
-        <button
-          type="button"
-          className={styles.selectedDate}
-          aria-expanded={datePickerOpen}
-          aria-controls={`market-day-calendar-${item.id}`}
-          onClick={() => setDatePickerOpen((open) => !open)}
-        >
-          <CalendarIcon />
-          <span>
-            <strong>{showMarketOnSelected && pickupMarketName ? `${pickupMarketName} · ${formatDateLabel(pickupDay.date)}` : formatDateLabel(pickupDay.date)}</strong>
-            <small>{capacityLabel(pickupDay.date)}</small>
-          </span>
-          <ChevronIcon open={datePickerOpen} />
-        </button>
-      ) : null}
-
-      {item.delivery.mode === 'market' && !pickupDay && !datePickerOpen ? (
-        dayChoices.length ? (
-          <Button tone="staff" variant="secondary" onClick={() => setDatePickerOpen(true)}>
-            Choose market day
-          </Button>
-        ) : (
-          <p className={styles.emptyDates} role="alert">
-            {noMarketDaysMessage(marketDays.length > 0, Boolean(lockedDate))}
-          </p>
-        )
-      ) : null}
-
-      {datePickerOpen ? (
-        <div
-          className={styles.datePicker}
-          id={`market-day-calendar-${item.id}`}
-          onClick={event => {
-            const input = (event.target as Element).closest('label')?.querySelector<HTMLInputElement>('input[type="radio"]')
-            if (input?.checked) setDatePickerOpen(false)
-          }}
-        >
-          <div className={styles.datePickerHead}>
-            <div>
-              <strong>Choose market day</strong>
-              <small>Painting bookings and daily limits are shown for each day.</small>
-            </div>
-            <button type="button" className={styles.closePicker} onClick={() => setDatePickerOpen(false)} aria-label="Close market day picker">
-              <CloseIcon />
-            </button>
-          </div>
-          {dayChoices.length ? (
-            <ChoiceList
-              legend="Market day"
-              name={`day-${item.id}`}
-              value={pickupDay?.id ?? item.delivery.marketDayId ?? null}
-              onChange={(marketDayId) => {
-                const md = marketDays.find((d) => d.id === marketDayId)
-                if (!md) return
-                onDelivery({
-                  ...item.delivery,
-                  mode: 'market',
-                  pickupDate: md.date,
-                  marketDayId: md.id,
-                  marketId: md.marketId,
-                  pickupHour: null,
-                  manualDay: true,
-                })
-                setDatePickerOpen(false)
-              }}
-              compact
-              choices={dayChoices.map((d) => {
-                const marketName = marketNameById.get(d.marketId)
-                const showMarketTitle = Boolean((today?.marketId && d.marketId !== today.marketId) || datesWithMultipleMarkets.has(d.date))
-                return {
-                  value: d.id,
-                  title: showMarketTitle && marketName ? `${marketName} · ${formatDateLabel(d.date)}` : formatDateLabel(d.date),
-                  body: [!showMarketTitle && mixedMarkets ? marketName : null, capacityLabel(d.date)].filter(Boolean).join(' · '),
-                }
-              })}
-            />
-          ) : (
-            <p className={styles.emptyDates}>
-              {noMarketDaysMessage(marketDays.length > 0, Boolean(lockedDate))}
-            </p>
-          )}
-        </div>
-      ) : null}
-
-      {item.kind === 'finished' && item.delivery.mode === 'now' ? (
-        <p className={styles.lead}>Deliver now at the stall.</p>
-      ) : null}
-
-      {!datePickerOpen && item.delivery.mode === 'market' && pickupDay && hours.length ? (
-        <div className={styles.pickupTime}>
-          <p className={styles.legend}>Pickup hour</p>
-          <div className={styles.hours} onMouseLeave={() => setHintHour(null)}>
-            {hours.map((hour) => {
-              const tooEarly = paintItems.some((row) => row.slotLocked && row.paintDate === pickupDay.date && row.paintEnd != null && hour < row.paintEnd - 0.001)
-              const plan = hourPreview?.[hour]
-              const checking = previewItems.length > 0 && !hourPreview
-              const noTime = plan?.ok === false
-              const selected = item.delivery.pickupHour === hour
-              // Disabled buttons get no mouse events, so the wrapper carries the hover hint.
-              return (
-                <span key={hour} className={styles.hourWrap} title={tooEarly ? 'Painting will not be finished yet' : noTime ? `No painting time before ${formatHour(hour)}` : plan?.ok ? `Paint ${paintSlotsLabel(plan.slots, pickupDay.date)}` : undefined} onMouseEnter={() => setHintHour(hour)}>
-                  <Button
-                    tone="staff"
-                    variant="secondary"
-                    // A chosen hour stays selectable so staff can see why it no longer works.
-                    disabled={tooEarly || (!selected && (checking || noTime))}
-                    aria-describedby={`pickup-hint-${item.id}`}
-                    selected={selected}
-                    onFocus={() => setHintHour(hour)}
-                    onBlur={() => setHintHour(null)}
-                    onClick={() => onDelivery({ ...item.delivery, pickupHour: hour })}
-                  >
-                    {formatHour(hour)}
-                  </Button>
-                </span>
-              )
-            })}
-          </div>
-          <p className={styles.hourHint} id={`pickup-hint-${item.id}`} aria-live="polite">
-            {pickupHint(hintHour ?? item.delivery.pickupHour ?? null, hourPreview, previewItems.length, pickupDay.date)}
-          </p>
-          {noTodayHoursFit ? (
-            <div className={styles.makeRoomBlock}>
-              <p className={styles.planPrompt}>
-                No painting time before any pickup hour on this day. Choose another day or{' '}
-                <button type="button" className={styles.textBtn} onClick={() => onPlace(previewItems[0])}>place it on the agenda</button>.
-              </p>
-              {canMakeRoomToday && !todayBlockedFull ? (
-                <Button tone="staff" size="lg" disabled={makeRoomBusy} onClick={() => onMakeRoomToday(paintItems)}>
-                  {makeRoomBusy ? 'Making room…' : 'Make room today'}
-                </Button>
-              ) : null}
-              {!todayBlockedFull && makeRoomError ? <p className={styles.err} role="alert">{makeRoomError}</p> : null}
-            </div>
-          ) : hourPreview && previewItems.length > 0 && hours.every(hour => hourPreview[hour]?.ok === false) ? (
-            <p className={styles.planPrompt}>
-              No painting time before any pickup hour on this day. Choose another day or{' '}
-              <button type="button" className={styles.textBtn} onClick={() => onPlace(previewItems[0])}>place it on the agenda</button>.
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-
-      {showPaint && !datePickerOpen ? (() => {
+      {showPaint ? (() => {
         const cur = currentPaintItem
         const curMode = cur.paintMode === 'free' ? 'free' : 'auto'
         const curSlot = slotLabel(cur)
         const curPaintedAt = paintedElsewhereLabel(cur.paintDate, agendaDays, marketDays, activeMarket, pickupDay?.marketId)
         const curFailed = !curSlot && suggestions[cur.id] && !suggestions[cur.id].ok
-        const waitingForHour = cur.delivery.mode === 'market' && cur.delivery.pickupHour == null
         const customItems = allItems.filter(row => row.kind === 'custom')
         const draftPlanItems = customItems.map((row, idx) => ({
           id: row.id,
@@ -2674,22 +2461,17 @@ function DeliveryCard({
           paintStart: row.paintStart,
           paintEnd: row.paintEnd,
           deliveryMode: (row.delivery.mode === 'post' ? 'post' : 'market') as 'market' | 'post',
-          pickupDate: row.delivery.pickupDate,
-          pickupHour: row.delivery.pickupHour ?? null,
-          marketDayId: row.delivery.marketDayId,
         }))
         const currentDraftPlanItem = draftPlanItems.find(row => row.id === cur.id) ?? draftPlanItems[0]
         const chosenLine = curSlot
           ? curSlot
-          : waitingForHour
-            ? 'Choose the pickup hour'
-            : curFailed
-              ? 'No free time before handoff'
-              : 'Checking paint times…'
+          : curFailed
+            ? 'No free paint slot available'
+            : 'Checking paint times…'
 
         return (
           <div className={styles.slotBox}>
-            <h4 className={styles.planTitle}>Painting plan</h4>
+            <h4 className={styles.sectionHeading}>Painting</h4>
             {paintItems.length > 1 ? (
               <fieldset className={styles.planChips}>
                 <legend className="visually-hidden">Ornament to place</legend>
@@ -2697,7 +2479,7 @@ function DeliveryCard({
                   {paintItems.map((row) => {
                     const customIdx = customItems.findIndex(entry => entry.id === row.id)
                     const chipSlot = row.paintDate && row.paintStart != null
-                      ? `${formatDateLabel(row.paintDate).slice(0, 3)} ${formatHour(row.paintStart)}`
+                      ? `${formatStaffShortDate(row.paintDate).slice(0, 3)} ${formatHour(row.paintStart)}`
                       : ''
                     return (
                       <label key={row.id} className={styles.planChip}>
@@ -2731,11 +2513,6 @@ function DeliveryCard({
               <div className={styles.planSelected} role="status">
                 <strong><StaffText>{chosenLine}</StaffText></strong>
                 {curSlot && curPaintedAt ? <small>{curPaintedAt}</small> : null}
-                {curMode === 'auto' && curSlot ? (
-                  <button type="button" className={styles.textBtn} onClick={() => (cur.slotLocked ? onChangeSlot(cur) : onPlace(cur))}>
-                    Change
-                  </button>
-                ) : null}
               </div>
             )}
 
@@ -2760,96 +2537,177 @@ function DeliveryCard({
                 nowHour={freeSlotsNowHour}
                 currentItem={currentDraftPlanItem}
                 allDraftItems={draftPlanItems}
-                postCollectionDate={postQuote?.collectionDate ?? null}
+                lastMarketDate={lastMarketDate}
                 lastPostPaintDate={lastPostPaintDate}
-                sameDayBlocked={Boolean(gabyAway)}
                 loading={freeSlotsLoading}
                 error={freeSlotsError}
                 onPickSlot={onPickFreeSlot}
                 onRefresh={onRefreshFreeSlots}
               />
-            ) : (
-              (noTodaySlotFound || anyMultiTodaySlotMissing) && canMakeRoomToday && !todayBlockedFull && !noTodayHoursFit ? (
-                <div className={styles.makeRoomBlock}>
-                  <Button tone="staff" size="lg" disabled={makeRoomBusy} onClick={() => onMakeRoomToday(paintItems)}>
-                    {makeRoomBusy ? 'Making room…' : 'Make room today'}
-                  </Button>
-                  {makeRoomError ? <p className={styles.err} role="alert">{makeRoomError}</p> : null}
-                </div>
-              ) : null
-            )}
+            ) : todayBlockedFull && todayCanMakeRoom ? (
+              <div className={styles.makeRoomBlock}>
+                <p className={styles.hint} role="status">
+                  {todayFull!.open ? `Today is full (${todayFull!.booked}/${todayFull!.maxPaintings} paintings booked).` : 'Painting is closed today.'}
+                </p>
+                <Button tone="staff" size="lg" disabled={makeRoomBusy} onClick={() => onMakeRoomToday(paintItems)}>
+                  {makeRoomBusy ? 'Making room…' : 'Make room today'}
+                </Button>
+                {makeRoomError ? <p className={styles.err} role="alert">{makeRoomError}</p> : null}
+              </div>
+            ) : null}
           </div>
         )
       })() : null}
 
+      {item.kind === 'finished' && item.delivery.mode === 'now' ? (
+        <p className={styles.lead}>Deliver now at the stall.</p>
+      ) : null}
+
+      {item.kind === 'finished' && item.delivery.mode === 'post' ? (
+        <p className={styles.hint}>Ships in the same Post parcel.</p>
+      ) : null}
+
+      {item.kind === 'custom' && item.delivery.mode === 'post' ? (
+        <div className={styles.slotBox}>
+          <h4 className={styles.sectionHeading}>Post shipping</h4>
+          {postUnavailable ? (
+            <p className={styles.postUnavailable} role="alert">No Post collection before Christmas</p>
+          ) : (
+            <p className={styles.postWindow} role="status">
+              {postWindowText ? <StaffText>{postWindowText}</StaffText> : postQuoteLoading ? 'Checking Post dates…' : 'Post shipping'}
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      {item.delivery.mode === 'market' ? (
+        <div className={styles.slotBox}>
+          <h4 className={styles.sectionHeading}>Pickup</h4>
+          {ready ? (
+            <p className={styles.readyLine}>
+              <StaffText>{`Ready ${formatStaffShortDate(ready.date)} · from ${formatHour(ready.hour)}`}</StaffText>
+            </p>
+          ) : null}
+          {pickupMovedNotice ? (
+            <p className={styles.pickupMoved} role="status"><StaffText>{pickupMovedNotice}</StaffText></p>
+          ) : null}
+          {away && item.kind === 'custom' && ready?.date === currentDate ? (
+            <p className={styles.hint} role="status">Gaby is painting at {away.name} today.</p>
+          ) : null}
+
+          <p className={styles.subLabel}>Pickup day</p>
+          {pickupDay ? (
+            <button
+              type="button"
+              className={styles.selectedDate}
+              aria-expanded={datePickerOpen}
+              aria-controls={`market-day-calendar-${item.id}`}
+              onClick={() => setDatePickerOpen((open) => !open)}
+            >
+              <CalendarIcon />
+              <span>
+                <strong>{showMarketOnSelected && pickupMarketName ? `${pickupMarketName} · ${formatDateLabel(pickupDay.date)}` : formatDateLabel(pickupDay.date)}</strong>
+                <small>{capacityLabel(pickupDay.date)}</small>
+              </span>
+              <ChevronIcon open={datePickerOpen} />
+            </button>
+          ) : !datePickerOpen ? (
+            dayChoices.length ? (
+              <Button tone="staff" variant="secondary" onClick={() => setDatePickerOpen(true)}>
+                Choose market day
+              </Button>
+            ) : (
+              <p className={styles.emptyDates} role="alert">
+                {noMarketDaysMessage(marketDays.length > 0, Boolean(lockedDate))}
+              </p>
+            )
+          ) : null}
+
+          {datePickerOpen ? (
+            <div
+              className={styles.datePicker}
+              id={`market-day-calendar-${item.id}`}
+              onClick={event => {
+                const input = (event.target as Element).closest('label')?.querySelector<HTMLInputElement>('input[type="radio"]')
+                if (input?.checked) setDatePickerOpen(false)
+              }}
+            >
+              <div className={styles.datePickerHead}>
+                <div>
+                  <strong>Choose market day</strong>
+                  <small>Only days after painting finishes are shown.</small>
+                </div>
+                <button type="button" className={styles.closePicker} onClick={() => setDatePickerOpen(false)} aria-label="Close market day picker">
+                  <CloseIcon />
+                </button>
+              </div>
+              {dayChoices.length ? (
+                <ChoiceList
+                  legend="Market day"
+                  name={`day-${item.id}`}
+                  value={pickupDay?.id ?? item.delivery.marketDayId ?? null}
+                  onChange={(marketDayId) => {
+                    const md = dayChoices.find((d) => d.id === marketDayId)
+                    if (!md) return
+                    const nextHours = possiblePickupHoursForReady(md, ready, currentDate, nowHour)
+                    const keepHour = item.delivery.pickupHour != null && nextHours.includes(item.delivery.pickupHour)
+                      ? item.delivery.pickupHour
+                      : (nextHours[0] ?? null)
+                    onDelivery({
+                      ...item.delivery,
+                      mode: 'market',
+                      pickupDate: md.date,
+                      marketDayId: md.id,
+                      marketId: md.marketId,
+                      pickupHour: keepHour,
+                      manualDay: true,
+                    })
+                    setDatePickerOpen(false)
+                  }}
+                  compact
+                  choices={dayChoices.map((d) => {
+                    const marketName = marketNameById.get(d.marketId)
+                    const showMarketTitle = Boolean((today?.marketId && d.marketId !== today.marketId) || datesWithMultipleMarkets.has(d.date))
+                    return {
+                      value: d.id,
+                      title: showMarketTitle && marketName ? `${marketName} · ${formatDateLabel(d.date)}` : formatDateLabel(d.date),
+                      body: [!showMarketTitle && mixedMarkets ? marketName : null, capacityLabel(d.date)].filter(Boolean).join(' · '),
+                    }
+                  })}
+                />
+              ) : (
+                <p className={styles.emptyDates}>
+                  {noMarketDaysMessage(marketDays.length > 0, Boolean(lockedDate))}
+                </p>
+              )}
+            </div>
+          ) : null}
+
+          {!datePickerOpen && pickupDay && hours.length ? (
+            <div className={styles.pickupTime}>
+              <p className={styles.subLabel}>Pickup hour</p>
+              <div className={styles.hours}>
+                {hours.map((hour) => {
+                  const selected = item.delivery.pickupHour === hour
+                  return (
+                    <Button
+                      key={hour}
+                      tone="staff"
+                      variant="secondary"
+                      selected={selected}
+                      onClick={() => onDelivery({ ...item.delivery, pickupHour: hour })}
+                    >
+                      {formatHour(hour)}
+                    </Button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </article>
   )
-}
-
-type PaintSlot = { date: string; startHour: number; endHour: number }
-type HourPreview = Record<number, { ok: boolean; slots: PaintSlot[] }>
-
-/** For each pickup hour, the paint times the automatic planner would choose (same order and rules). */
-async function previewPickupHours(pickup: MarketDay, hours: number[], items: DraftItem[], busy: PaintSlot[], currentDate: string, canPaintOnPickup: boolean): Promise<HourPreview> {
-  const { date, id: handoffMarketDayId } = pickup
-  const cache = new Map<string, Promise<CapacityResult>>()
-  const check = (input: Parameters<typeof api.agenda.checkCapacity>[0]) => {
-    const key = JSON.stringify(input)
-    let result = cache.get(key)
-    if (!result) { result = api.agenda.checkCapacity(input); cache.set(key, result) }
-    return result
-  }
-  const dates = paintDatesToTry(date, currentDate).filter(day => day < date || canPaintOnPickup)
-  const out: HourPreview = {}
-  await Promise.all(hours.map(async (hour) => {
-    const planned = [...busy]
-    const slots: PaintSlot[] = []
-    for (const item of items) {
-      const candidates = await Promise.all(dates.map((day) => check({
-        date: day,
-        durationHours: minutesToHours(item.durationMinutes),
-        beforeHour: day === date ? hour : undefined,
-        handoffMarketDayId,
-        extraBusy: planned.filter((slot) => slot.date === day).map(({ startHour, endHour }) => ({ startHour, endHour })),
-      })))
-      const hit = candidates.find((candidate) => candidate.ok && candidate.slot)?.slot
-      if (!hit) { out[hour] = { ok: false, slots }; return }
-      slots.push(hit)
-      planned.push(hit)
-    }
-    out[hour] = { ok: true, slots }
-  }))
-  return out
-}
-
-function usePickupHourPreview(pickup: MarketDay | null, hours: number[], items: DraftItem[], busy: PaintSlot[], currentDate: string, refreshKey: string, canPaintOnPickup: boolean): HourPreview | null {
-  const key = pickup
-    ? [refreshKey, pickup.id, pickup.date, canPaintOnPickup, currentDate, hours.join(','), items.map((row) => `${row.id}:${row.durationMinutes}`).join(','), busy.map((slot) => `${slot.date}@${slot.startHour}-${slot.endHour}`).join(',')].join('|')
-    : ''
-  const [state, setState] = useState<{ key: string; value: HourPreview } | null>(null)
-  useEffect(() => {
-    if (!pickup) return
-    let cancelled = false
-    // On a failed check nothing is disabled; the normal planner still reports the problem.
-    previewPickupHours(pickup, hours, items, busy, currentDate, canPaintOnPickup)
-      .then((value) => { if (!cancelled) setState({ key, value }) })
-      .catch(() => { if (!cancelled) setState({ key, value: {} }) })
-    return () => { cancelled = true }
-  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
-  return state && state.key === key ? state.value : null
-}
-
-function paintSlotsLabel(slots: PaintSlot[], pickupDate: string) {
-  return slots.map((slot) => `${slot.date === pickupDate ? '' : `${formatDateLabel(slot.date)} `}${formatHour(slot.startHour)}–${formatHour(slot.endHour)}`).join(', ')
-}
-
-function pickupHint(hour: number | null, preview: HourPreview | null, count: number, pickupDate: string) {
-  if (!count) return ''
-  if (!preview) return 'Checking paint times…'
-  const plan = hour == null ? undefined : preview[hour]
-  if (hour == null || !plan) return 'Grey hours leave no time to paint before pickup.'
-  if (!plan.ok) return `Pickup ${formatHour(hour)} · no painting time left before it.`
-  return `Pickup ${formatHour(hour)} · paint ${paintSlotsLabel(plan.slots, pickupDate)}`
 }
 
 /** Gaby can agree a lower price at the stall (e.g. 3 × 35 € for 90 €). The list price stays visible. */
@@ -2888,8 +2746,8 @@ function validDeposit(text: string, total: number) {
   if (!text.trim()) return total > 0
   return isValidDeposit(text, total)
 }
-function SalePaymentFields({ state, onState, method, onMethod, deposit, onDeposit, total }: {
-  state: PaymentState; onState: (state: PaymentState) => void; method: PaymentMethod | null; onMethod: (method: PaymentMethod) => void; deposit: string; onDeposit: (value: string) => void; total: number
+function SalePaymentFields({ state, onState, method, onMethod, deposit, onDeposit, total, hasPost = false }: {
+  state: PaymentState; onState: (state: PaymentState) => void; method: PaymentMethod | null; onMethod: (method: PaymentMethod) => void; deposit: string; onDeposit: (value: string) => void; total: number; hasPost?: boolean
 }) {
   const ok = validDeposit(deposit, total)
   const rest = ok ? Math.round((total - depositValue(deposit, total)) * 100) / 100 : null
@@ -2911,7 +2769,7 @@ function SalePaymentFields({ state, onState, method, onMethod, deposit, onDeposi
           <Field
             label="Deposit received (€)"
             htmlFor="sale-deposit"
-            hint={`Balance due · ${rest != null ? formatEur(rest, 'en') : '—'}`}
+            hint={`${balanceLabel(hasPost)} · ${rest != null ? formatEur(rest, 'en') : '—'}`}
             error={ok ? undefined : 'Enter an amount greater than zero and less than the total.'}
           >
             <input id="sale-deposit" inputMode="decimal" autoComplete="off" value={deposit} onChange={event => onDeposit(event.target.value)} />

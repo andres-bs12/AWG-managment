@@ -380,16 +380,52 @@
 }
 
 .slotBox {
-  margin: var(--space-3) 0;
-  /* Same surface as the card: no inline inset, so it lines up with the card content. */
-  padding: var(--space-3) 0;
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4) 0 0;
+  border-top: var(--border-thin) solid var(--staff-line);
   background: var(--staff-surface);
-  border-radius: var(--radius-control);
-  font-weight: 600;
 }
 
 .slotBox:last-child {
   padding-bottom: 0;
+}
+
+.sectionHeading {
+  margin: 0 0 var(--space-3);
+  color: var(--staff-ink);
+  font-size: var(--type-staff-h2-size);
+  line-height: var(--type-staff-h2-line);
+  font-weight: var(--type-staff-h2-weight);
+}
+
+.subLabel {
+  margin: var(--space-3) 0 var(--space-2);
+  color: var(--staff-muted);
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
+  font-weight: 600;
+}
+
+.readyLine {
+  margin: 0 0 var(--space-3);
+  color: var(--staff-ink);
+  font-weight: 600;
+}
+
+.pickupMoved {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-small);
+  background: var(--color-warning-surface);
+  color: var(--staff-warn);
+  font-size: var(--type-staff-meta-size);
+  font-weight: 600;
+}
+
+.scheduleCard > fieldset legend {
+  font-size: var(--type-staff-h2-size);
+  line-height: var(--type-staff-h2-line);
+  font-weight: var(--type-staff-h2-weight);
 }
 
 .moveSuggestion {
@@ -492,12 +528,13 @@
   width: var(--space-8);
   height: var(--space-8);
   border-radius: var(--radius-control);
+  background: var(--staff-bg);
+  color: var(--staff-ink);
 }
 .payChoices[data-chosen] .choiceIcon { width: var(--space-7); height: var(--space-7); }
 .choiceIcon svg { width: var(--space-6); height: var(--space-6); }
 .payChoices[data-chosen] .choiceIcon svg { width: var(--size-icon); height: var(--size-icon); }
-.choiceIcon[data-kind='here'] { background: var(--staff-bg); color: var(--staff-ink); }
-.choiceIcon[data-kind='link'] { background: var(--color-success-surface); color: var(--color-selected); }
+.payChoice:has(input:checked) .choiceIcon { background: var(--color-selected); color: var(--color-on-primary); }
 .panel { display: grid; gap: var(--space-4); margin-bottom: 0; }
 .part { display: grid; gap: var(--space-4); min-width: 0; }
 .part + .part { padding-top: var(--space-4); border-top: 1px solid var(--staff-line); }
@@ -510,6 +547,10 @@
 .qrInfo h2, .qrInfo p { margin: 0; }
 @media (max-width: 639px) { .qrCard { flex-direction: column; } }
 .doneCard > span[data-waiting] { background: var(--color-warning-surface); color: var(--color-warning); }
+.doneCard > span[data-neutral] { background: var(--staff-bg); color: var(--staff-ink); }
+.doneCardBody { display: grid; gap: var(--space-1); min-width: 0; flex: 1; }
+.doneCardBody p { margin: 0; }
+.doneCardActions { margin-top: var(--space-2); display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .moveSteps { list-style: none; padding: 0; margin: var(--space-2) 0; display: grid; gap: var(--space-3); }
 .moveSteps li { display: flex; gap: var(--space-3); padding: var(--space-3); border: var(--border-thin) solid var(--staff-line); border-radius: var(--space-2); background: var(--staff-surface); }
 .moveSteps li > span { flex: 0 0 auto; color: var(--staff-ink); }
@@ -764,22 +805,22 @@
 .formStatus[data-received] { background: var(--color-success-surface); color: var(--color-success); font-weight: var(--type-label-weight); }
 
 .postWindow {
-  margin: var(--space-3) 0 0;
+  margin: 0;
   padding: var(--space-3);
-  border: var(--border-thin) solid var(--color-selected);
+  border: var(--border-thin) solid var(--staff-line);
   border-radius: var(--radius-control);
-  background: var(--color-selected-surface);
+  background: var(--staff-bg);
   color: var(--staff-ink);
   font-weight: 600;
 }
 
 .postUnavailable {
-  margin: var(--space-3) 0 0;
+  margin: 0;
   padding: var(--space-3);
-  border-inline-start: var(--border-inset) solid var(--staff-warn);
+  border-inline-start: var(--border-inset) solid var(--staff-danger);
   border-radius: var(--radius-small);
-  background: var(--color-warning-surface);
-  color: var(--staff-warn);
+  background: var(--color-error-surface);
+  color: var(--staff-danger);
   font-weight: 600;
 }
 

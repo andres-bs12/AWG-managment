@@ -97,4 +97,24 @@
 .qr {
   display: flex;
   justify-content: flex-start;
+  flex-shrink: 0;
+}
+
+.qrInline {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+}
+
+.qrInfo {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+@media (max-width: 639px) {
+  .qrInline {
+    flex-direction: column;
+    gap: var(--space-3);
+  }
 }

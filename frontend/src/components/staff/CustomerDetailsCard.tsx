@@ -26,6 +26,8 @@ type Props = {
   fromPath: string
   /** Show the form link actions (WhatsApp / Copy link / Show QR) when details are missing and no online payment is open. */
   showFormLink?: boolean
+  /** Show the QR block inline inside this card (New sale step 3 when "Here" is chosen and details are missing). */
+  showQrInline?: boolean
   /** Show direct contact links (phone / e-mail) when present (Order detail). */
   showContact?: boolean
   /** Hide the edit button when the order is handed over or cancelled. */
@@ -42,6 +44,7 @@ export function CustomerDetailsCard({
   address,
   fromPath,
   showFormLink = false,
+  showQrInline = false,
   showContact = false,
   editable = true,
   headingId = 'customer-details-heading',
@@ -65,7 +68,12 @@ export function CustomerDetailsCard({
   }
 
   function openWhatsApp() {
-    const url = buildWhatsAppUrl({ phone: customer.phone, linkUrl: formUrl, purpose: 'form' })
+    const url = buildWhatsAppUrl({
+      phone: customer.phone,
+      linkUrl: formUrl,
+      purpose: 'form',
+      hasPhotos: !missing.includes('photos'),
+    })
     window.open(url, '_blank', 'noopener,noreferrer')
   }
 
@@ -84,7 +92,7 @@ export function CustomerDetailsCard({
       <div className={styles.headRow}>
         <div className={styles.headText}>
           <h2 id={headingId}>Customer details</h2>
-          <p className={styles.summary}><StaffText>{summary}</StaffText></p>
+          {summary ? <p className={styles.summary}><StaffText>{summary}</StaffText></p> : null}
         </div>
         {editable ? (
           <Button tone="staff" variant="secondary" onClick={openDetails}>
@@ -108,6 +116,18 @@ export function CustomerDetailsCard({
             </div>
           ) : null}
         </dl>
+      ) : null}
+
+      {showQrInline && needsForm ? (
+        <div className={`${styles.part} ${styles.qrInline}`}>
+          <div className={styles.qr}>
+            <QrCode value={formUrl} />
+          </div>
+          <div className={styles.qrInfo}>
+            <h3>Customer fills the rest</h3>
+            <p className={styles.muted}>Missing: {missingDetailsText(missing, items)}.</p>
+          </div>
+        </div>
       ) : null}
 
       {showFormLink && needsForm ? (

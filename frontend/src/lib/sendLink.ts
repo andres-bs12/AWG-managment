@@ -109,7 +109,7 @@ export function presentDetailsSummary(input: CustomerDetailsLike): string {
     if (item.withName && item.backName.trim()) parts.push(item.backName.trim().toUpperCase())
   }
   if (needsAddress && hasValidAddress(address)) parts.push('address')
-  if (parts.length === 0) return 'Nothing yet'
+  if (parts.length === 0) return ''
   const line = parts.join('\u00a0· ')
   return line.charAt(0).toUpperCase() + line.slice(1)
 }
@@ -148,16 +148,51 @@ export function balanceLabel(hasPost: boolean): string {
 export type WhatsAppPurpose = 'form' | 'form_and_pay' | 'pay'
 
 /**
- * Build a WhatsApp share URL with short German text and the customer link.
- * Never puts any other personal data (name, address, e-mail) in the URL.
+ * Build a WhatsApp share URL with short German (default) or English text and the customer link.
+ * Never puts any personal data (name, address, e-mail) in the URL: greeting is always "Hallo!" / "Hi!".
  */
-export function buildWhatsAppUrl(input: { phone?: string | null; linkUrl: string; purpose: WhatsAppPurpose }): string {
-  const greeting = 'Hallo, danke für deine Bestellung!'
-  const text = input.purpose === 'form'
-    ? `${greeting} Hier ergänzt du die fehlenden Angaben: ${input.linkUrl}`
-    : input.purpose === 'form_and_pay'
-      ? `${greeting} Hier ergänzt du die fehlenden Angaben und bezahlst: ${input.linkUrl}`
-      : `${greeting} Hier kannst du bezahlen: ${input.linkUrl}`
+export function buildWhatsAppUrl(input: {
+  phone?: string | null
+  linkUrl: string
+  purpose: WhatsAppPurpose
+  mode?: 'full' | 'deposit'
+  hasPhotos?: boolean
+  locale?: 'de' | 'en'
+}): string {
+  const lang = input.locale === 'en' ? 'en' : 'de'
+  const isDeposit = input.mode === 'deposit'
+  let text: string
+  if (lang === 'en') {
+    const greeting = 'Hi! Thank you for your order!'
+    if (input.purpose === 'form') {
+      text = input.hasPhotos
+        ? `${greeting} Use this link to send the missing details: ${input.linkUrl}`
+        : `${greeting} Use this link to send your photos and details: ${input.linkUrl}`
+    } else if (input.purpose === 'form_and_pay') {
+      text = isDeposit
+        ? `${greeting} Use this link to send your details and pay the deposit: ${input.linkUrl}`
+        : `${greeting} Use this link to send your details and pay: ${input.linkUrl}`
+    } else {
+      text = isDeposit
+        ? `${greeting} Use this link to pay the deposit: ${input.linkUrl}`
+        : `${greeting} Use this link to pay: ${input.linkUrl}`
+    }
+  } else {
+    const greeting = 'Hallo! Danke für deine Bestellung!'
+    if (input.purpose === 'form') {
+      text = input.hasPhotos
+        ? `${greeting} Über diesen Link kannst du noch die fehlenden Angaben schicken: ${input.linkUrl}`
+        : `${greeting} Über diesen Link kannst du noch deine Fotos und Angaben schicken: ${input.linkUrl}`
+    } else if (input.purpose === 'form_and_pay') {
+      text = isDeposit
+        ? `${greeting} Über diesen Link kannst du deine Angaben schicken und die Anzahlung machen: ${input.linkUrl}`
+        : `${greeting} Über diesen Link kannst du deine Angaben schicken und bezahlen: ${input.linkUrl}`
+    } else {
+      text = isDeposit
+        ? `${greeting} Über diesen Link kannst du die Anzahlung machen: ${input.linkUrl}`
+        : `${greeting} Über diesen Link kannst du bezahlen: ${input.linkUrl}`
+    }
+  }
   const digits = (input.phone ?? '').replace(/\D/g, '').replace(/^00/, '')
   const base = digits ? `https://wa.me/${digits}` : 'https://wa.me/'
   return `${base}?text=${encodeURIComponent(text)}`
@@ -181,9 +216,9 @@ function quarterUp(hour: number): number {
 }
 
 /**
- * Filter Free slots days to the safe painting range for New sale:
- * - Market pickup: from `today` through `pickupDate` (excluding `today` when `sameDayBlocked` and picking up today).
- * - Post shipping: from `today` strictly before `postCollectionDate` (or through `lastPostPaintDate` when set).
+ * Filter Free slots days for New sale:
+ * Painting is chosen first, so market pickup days are NOT limited by a pickup day (only by `today` and `lastMarketDate` if any).
+ * Post shipping shows open days up to `lastPostPaintDate` (when known).
  * Closed days are skipped unless `keepDates` includes them.
  */
 export function safeFreeSlotDays(
@@ -191,21 +226,17 @@ export function safeFreeSlotDays(
   opts: {
     today: string
     deliveryKind: 'market' | 'post'
-    pickupDate?: string | null
-    postCollectionDate?: string | null
+    lastMarketDate?: string | null
     lastPostPaintDate?: string | null
-    sameDayBlocked?: boolean
     keepDates?: ReadonlySet<string>
   },
 ): FreeSlotsDay[] {
   return days.filter(day => {
     if (day.date < opts.today) return false
     if (opts.deliveryKind === 'market') {
-      if (opts.pickupDate && day.date > opts.pickupDate) return false
-      if (opts.sameDayBlocked && day.date === opts.today && opts.pickupDate === opts.today) return false
+      if (opts.lastMarketDate && day.date > opts.lastMarketDate && !opts.keepDates?.has(day.date)) return false
     } else {
-      if (opts.postCollectionDate && day.date >= opts.postCollectionDate) return false
-      if (opts.lastPostPaintDate && day.date > opts.lastPostPaintDate) return false
+      if (opts.lastPostPaintDate && day.date > opts.lastPostPaintDate && !opts.keepDates?.has(day.date)) return false
     }
     if (day.closed && !opts.keepDates?.has(day.date)) return false
     return true
@@ -213,6 +244,49 @@ export function safeFreeSlotDays(
 }
 
 export type BusyInterval = { startHour: number; endHour: number }
+
+/**
+ * Non-overlapping free start hours on a painting day where `durationHours` fits inside `[openHour, closeHour]`
+ * without overlapping `busyIntervals`, respecting `nowHour` (when `day.today`) and an optional `beforeHour`.
+ * Each returned hour corresponds to one free slot tile so tapping a tile assigns that slot's own start time.
+ */
+export function freeHoursForDay(
+  day: { today: boolean; openHour: number; closeHour: number },
+  durationHours: number,
+  busyIntervals: readonly BusyInterval[],
+  opts?: { nowHour?: number; beforeHour?: number | null; maxSlots?: number },
+): number[] {
+  if (durationHours <= 0) return []
+  const maxSlots = opts?.maxSlots ?? Infinity
+  if (maxSlots <= 0) return []
+  const minStart = day.today && opts?.nowHour != null ? Math.max(day.openHour, quarterUp(opts.nowHour)) : day.openHour
+  const limit = Math.min(day.closeHour, opts?.beforeHour ?? Infinity)
+  if (minStart + durationHours > limit + EPS) return []
+
+  const sorted = [...busyIntervals]
+    .filter(interval => interval.endHour > interval.startHour + EPS)
+    .sort((a, b) => a.startHour - b.startHour)
+
+  const out: number[] = []
+  let cursor = minStart
+
+  const fillGap = (gapEnd: number) => {
+    const capped = Math.min(gapEnd, limit)
+    while (out.length < maxSlots && cursor + durationHours <= capped + EPS) {
+      out.push(Math.round(cursor * 100) / 100)
+      cursor = Math.round((cursor + durationHours) * 100) / 100
+    }
+  }
+
+  for (const interval of sorted) {
+    if (interval.endHour <= cursor + EPS) continue
+    if (interval.startHour > cursor + EPS) fillGap(interval.startHour)
+    cursor = Math.max(cursor, interval.endHour)
+    if (out.length >= maxSlots || cursor + durationHours > limit + EPS) break
+  }
+  if (out.length < maxSlots) fillGap(limit)
+  return out
+}
 
 /**
  * Earliest start hour on a painting day where `durationHours` fits inside `[openHour, closeHour]`
@@ -225,23 +299,5 @@ export function firstFreeHourForDay(
   busyIntervals: readonly BusyInterval[],
   opts?: { nowHour?: number; beforeHour?: number | null },
 ): number | null {
-  if (durationHours <= 0) return null
-  const minStart = day.today && opts?.nowHour != null ? Math.max(day.openHour, quarterUp(opts.nowHour)) : day.openHour
-  const limit = Math.min(day.closeHour, opts?.beforeHour ?? Infinity)
-  if (minStart + durationHours > limit + EPS) return null
-
-  const sorted = [...busyIntervals]
-    .filter(interval => interval.endHour > interval.startHour + EPS)
-    .sort((a, b) => a.startHour - b.startHour)
-
-  const candidates = [minStart, ...sorted.map(interval => interval.endHour).filter(end => end >= minStart - EPS)]
-    .sort((a, b) => a - b)
-
-  for (const start of candidates) {
-    const end = start + durationHours
-    if (end > limit + EPS) continue
-    const clashes = sorted.some(interval => start < interval.endHour - EPS && end > interval.startHour + EPS)
-    if (!clashes) return Math.round(start * 100) / 100
-  }
-  return null
+  return freeHoursForDay(day, durationHours, busyIntervals, { ...opts, maxSlots: 1 })[0] ?? null
 }
