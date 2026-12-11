@@ -100,8 +100,8 @@ for (const locale of ['de', 'en'] as const) {
     await expect(page.locator('#form-heading')).toHaveText(locale === 'de' ? 'Deine Bestellung' : 'Your order')
     await expect(page).toHaveTitle(locale === 'de' ? 'Deine Bestellung · ArtWithGab' : 'Your order · ArtWithGab')
     await expect(page.locator('main header h1 + *')).toHaveText(locale === 'de'
-      ? 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'
-      : 'Thank you for your order! To paint your pet, I just need a few details from you.')
+      ? 'Danke für deine Bestellung! Damit ich dein Motiv malen kann, brauche ich nur noch ein paar Angaben von dir.'
+      : 'Thank you for your order! To paint your ornament, I just need a few details from you.')
     // Each empty field shows an example; the label stays the label.
     await expect(page.locator('input[id^="back-"]')).toHaveAttribute('placeholder', locale === 'de' ? 'z. B. LUNA' : 'e.g. LUNA')
     await expect(page.locator('#form-name')).toHaveAttribute('placeholder', locale === 'de' ? 'z. B. Anna Huber' : 'e.g. Anna Huber')
@@ -117,7 +117,7 @@ for (const locale of ['de', 'en'] as const) {
     const note = page.getByLabel(locale === 'de' ? 'Notiz für Gaby (optional)' : 'Note for Gaby (optional)', { exact: true })
     await expect(note).toBeVisible()
     await expect(page.locator('form details')).toHaveCount(0)
-    await expect(note).toHaveAttribute('placeholder', locale === 'de' ? 'z. B. Bitte mit dem roten Halsband malen.' : 'e.g. Please show her red collar.')
+    await expect(note).toHaveAttribute('placeholder', locale === 'de' ? 'z. B. Bitte die Farben wie auf dem Foto.' : 'e.g. Please keep the colours from the photo.')
     expect(await note.evaluate(node => {
       const fields = [...document.querySelectorAll('form input:not([type="file"]), form textarea')]
       return fields.indexOf(node) === fields.length - 1
@@ -340,8 +340,8 @@ for (const locale of ['de', 'en'] as const) test(`the lead thanks for the order 
   await openForm(page, locale)
   const lead = page.locator('main header h1 + *')
   await expect(lead).toHaveText(locale === 'de'
-    ? 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'
-    : 'Thank you for your order! To paint your pet, I just need a few details from you.')
+    ? 'Danke für deine Bestellung! Damit ich dein Motiv malen kann, brauche ich nur noch ein paar Angaben von dir.'
+    : 'Thank you for your order! To paint your ornament, I just need a few details from you.')
   await fillForm(page)
   await send(page).click()
   await savedOnTrack(page, locale)
@@ -363,8 +363,8 @@ test('title and lead are the same short, friendly text for one or several orname
   await openForm(page)
   const lead = page.locator('main header h1 + *')
   const cases: [string, string][] = [
-    ['view.item = { ...view.item, withName: false }; view.items = [view.item]; view.alreadySubmitted = false; return view', 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'],
-    ["view.items = [view.item, { ...view.item, id: 'orn-second', withName: false }]; view.alreadySubmitted = false; return view", 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'],
+    ['view.item = { ...view.item, withName: false }; view.items = [view.item]; view.alreadySubmitted = false; return view', 'Danke für deine Bestellung! Damit ich dein Motiv malen kann, brauche ich nur noch ein paar Angaben von dir.'],
+    ["view.items = [view.item, { ...view.item, id: 'orn-second', withName: false }]; view.alreadySubmitted = false; return view", 'Danke für deine Bestellung! Damit ich dein Motiv malen kann, brauche ich nur noch ein paar Angaben von dir.'],
     ['view.alreadySubmitted = true; return view', 'Danke, ich habe alles! Du kannst es noch ändern, bis ich mit dem Malen beginne.'],
   ]
   for (const [patch, text] of cases) {

@@ -189,8 +189,8 @@ public final class CustomerMailTemplates {
                 : "Ein Klick, dann sagen wir dir Bescheid, sobald Bestellungen wieder möglich sind.";
         Mail m = new Mail(en);
         m.title(en ? "Almost there" : "Fast geschafft");
-        m.text(en ? "You asked to hear when you can order a hand-painted ornament of your pet again. Please confirm your address."
-                : "Du möchtest erfahren, sobald du wieder eine handbemalte Kugel mit deinem Haustier bestellen kannst. Bitte bestätige dafür deine Adresse.");
+        m.text(en ? "You asked to hear when you can order a hand-painted ornament from your photo again. Please confirm your address."
+                : "Du möchtest erfahren, sobald du wieder eine handbemalte Kugel nach deinem Foto bestellen kannst. Bitte bestätige dafür deine Adresse.");
         m.button(en ? "Confirm e-mail" : "E-Mail bestätigen", confirmUrl);
         m.mutedLink(en ? "Not you? Ignore this e-mail. We delete unconfirmed addresses after seven days."
                         : "Warst du das nicht? Dann ignoriere diese E-Mail. Unbestätigte Adressen löschen wir nach sieben Tagen.",
