@@ -8,11 +8,9 @@ import { petNameFromBack } from '../../lib/petName'
 import { phoneValid } from '../../lib/phone'
 import { readPhotos } from '../../lib/photoPrepare'
 import { fitSend, photoErrorKey } from '../../lib/photoValidation'
-import { AUSTRIAN_POSTAL_REGEX, formatStaffArrivalRange, formatStaffShortDate } from '../../lib/postShipping'
+import { AUSTRIAN_POSTAL_REGEX } from '../../lib/postShipping'
 import { colorLabel } from '../../lib/stats'
 import { sizeLabel } from '../../lib/ornamentSize'
-import { formatDateLabel, formatHour } from '../../lib/time'
-import { OrnamentPreview } from '../../components/public/OrnamentPreview'
 import { MAX_PHOTOS, PhotoTiles } from '../../components/public/PhotoTiles'
 import { Button } from '../../components/ui/Button'
 import { StaffText } from '../../components/staff/StaffText'
@@ -77,12 +75,20 @@ function buildDraft(customer: Customer, items: OrderItem[]): DetailsDraft {
   }
 }
 
-function validateOptional(draft: DetailsDraft, sourceItems: OrderItem[], needsAddress: boolean, backNameMax: number): Record<string, string> {
+function validateOptional(
+  draft: DetailsDraft,
+  sourceItems: OrderItem[],
+  needsAddress: boolean,
+  backNameMax: number,
+  itemsLocked: boolean,
+): Record<string, string> {
   const errs: Record<string, string> = {}
-  for (const item of draft.items) {
-    const source = sourceItems.find(row => row.id === item.orderItemId)
-    if (source?.withName && item.backName.trim() && !paintedNameValid(item.backName, backNameMax, source.backName)) {
-      errs[`back-${item.orderItemId}`] = `Use up to ${backNameMax} letters.`
+  if (!itemsLocked) {
+    for (const item of draft.items) {
+      const source = sourceItems.find(row => row.id === item.orderItemId)
+      if (source?.withName && item.backName.trim() && !paintedNameValid(item.backName, backNameMax, source.backName)) {
+        errs[`back-${item.orderItemId}`] = `Use up to ${backNameMax} letters.`
+      }
     }
   }
   if (!draft.noEmail && draft.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim())) {
@@ -97,7 +103,12 @@ function validateOptional(draft: DetailsDraft, sourceItems: OrderItem[], needsAd
   return errs
 }
 
-function buildPayload(draft: DetailsDraft, sourceItems: OrderItem[], needsAddress: boolean): StaffCustomerDetailsPayload {
+function buildPayload(
+  draft: DetailsDraft,
+  sourceItems: OrderItem[],
+  needsAddress: boolean,
+  itemsLocked: boolean,
+): StaffCustomerDetailsPayload {
   const email = draft.email.trim()
   const phone = draft.phone.trim()
   const hasAddress = needsAddress && Boolean(draft.address.line1.trim() && AUSTRIAN_POSTAL_REGEX.test(draft.address.postalCode.trim()) && draft.address.city.trim())
@@ -115,7 +126,7 @@ function buildPayload(draft: DetailsDraft, sourceItems: OrderItem[], needsAddres
         city: draft.address.city.trim(),
       },
     } : {}),
-    items: draft.items.map(item => {
+    items: itemsLocked ? [] : draft.items.map(item => {
       const source = sourceItems.find(row => row.id === item.orderItemId)
       const back = source?.withName ? item.backName.trim() : ''
       return {
@@ -130,10 +141,6 @@ function buildPayload(draft: DetailsDraft, sourceItems: OrderItem[], needsAddres
   return payload
 }
 
-function keepParts(line: string): string {
-  return line.split(' · ').map(part => part.replace(/ /g, '\u00a0')).join(' · ')
-}
-
 export function StaffCustomerDetailsPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
@@ -146,7 +153,7 @@ export function StaffCustomerDetailsPage() {
   const [backNameMax, setBackNameMax] = useState(DEFAULT_BACK_NAME_MAX)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [lockedMessage, setLockedMessage] = useState('')
+  const [forcedFullLock, setForcedFullLock] = useState('')
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [saveError, setSaveError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -169,6 +176,7 @@ export function StaffCustomerDetailsPage() {
     let active = true
     setLoading(true)
     setLoadError('')
+    setForcedFullLock('')
     void Promise.all([
       api.orders.getOrderBundle(id),
       api.prices.get().catch(() => null),
@@ -178,12 +186,6 @@ export function StaffCustomerDetailsPage() {
       setSourceItems(bundle.items)
       setDraft(buildDraft(bundle.customer, bundle.items))
       if (prices?.backNameMax) setBackNameMax(prices.backNameMax)
-      const isLocked = bundle.order.handedOver
-        || bundle.order.status === 'CANCELLED'
-        || bundle.items.some(item => item.kind === 'custom' && item.productionStatus !== 'not_started')
-      if (isLocked) {
-        setLockedMessage('Painting has started or the order was handed over. Changes are no longer possible.')
-      }
     }).catch(err => {
       if (active) setLoadError(apiError(err, 'en', 'Could not load customer details.').text)
     }).finally(() => {
@@ -193,20 +195,33 @@ export function StaffCustomerDetailsPage() {
   }, [id])
 
   const needsAddress = sourceItems.some(item => item.delivery.kind === 'post' || item.delivery.kind === 'vienna')
-  const locked = Boolean(lockedMessage)
+  const fullyLocked = Boolean(forcedFullLock) || Boolean(order && (order.handedOver || order.status === 'CANCELLED'))
+  const itemsLocked = !fullyLocked && sourceItems.some(item => item.kind === 'custom' && item.productionStatus !== 'not_started')
+  const lockedMessage = forcedFullLock
+    || (order?.status === 'CANCELLED'
+      ? 'This order is cancelled. Changes are no longer possible.'
+      : order?.handedOver
+        ? 'This order was handed over. Changes are no longer possible.'
+        : itemsLocked
+          ? 'Painting has started: photos and the name on the back are fixed.'
+          : '')
 
   const persistNow = useCallback(async (snapshot: DetailsDraft): Promise<boolean> => {
-    if (!id || lockedMessage) return true
+    if (!id || fullyLocked) return true
     const items = itemsRef.current
     const addressNeeded = items.some(item => item.delivery.kind === 'post' || item.delivery.kind === 'vienna')
-    const errs = validateOptional(snapshot, items, addressNeeded, backNameMax)
+    const errs = validateOptional(snapshot, items, addressNeeded, backNameMax, itemsLocked)
     setFieldErrors(errs)
-    if (Object.keys(errs).length > 0) return false
+    if (Object.keys(errs).length > 0) {
+      setSaveState('idle')
+      setSaveError('')
+      return false
+    }
 
     const seq = ++saveSeq.current
     setSaveState('saving')
     setSaveError('')
-    const run = api.orders.saveCustomerDetails(id, buildPayload(snapshot, items, addressNeeded))
+    const run = api.orders.saveCustomerDetails(id, buildPayload(snapshot, items, addressNeeded, itemsLocked))
       .then(() => {
         if (mounted.current && seq === saveSeq.current) {
           setSaveState('saved')
@@ -214,13 +229,27 @@ export function StaffCustomerDetailsPage() {
         }
         return true
       })
-      .catch(err => {
+      .catch(async err => {
         if (!mounted.current) return false
         const code = (err as { code?: string; status?: number } | null)?.code
         const status = (err as { status?: number } | null)?.status
         if (code === 'FORM_LOCKED' || status === 409) {
-          setLockedMessage(apiError(err, 'en', 'Painting has started or the order was handed over. Changes are no longer possible.').text)
           setSaveState('idle')
+          try {
+            const latest = await api.orders.getOrderBundle(id)
+            if (mounted.current) {
+              setOrder(latest.order)
+              setSourceItems(latest.items)
+              if (!latest.order.handedOver && latest.order.status !== 'CANCELLED'
+                && !latest.items.some(item => item.kind === 'custom' && item.productionStatus !== 'not_started')) {
+                setForcedFullLock(apiError(err, 'en', 'Changes are no longer possible.').text)
+              }
+            }
+          } catch {
+            if (mounted.current) {
+              setForcedFullLock(apiError(err, 'en', 'Changes are no longer possible.').text)
+            }
+          }
           return false
         }
         if (seq === saveSeq.current) {
@@ -233,7 +262,7 @@ export function StaffCustomerDetailsPage() {
     const ok = await run
     if (inFlight.current === run) inFlight.current = null
     return ok
-  }, [id, lockedMessage, backNameMax])
+  }, [id, fullyLocked, itemsLocked, backNameMax])
 
   const scheduleSave = useCallback((next: DetailsDraft, immediate = false) => {
     if (saveTimer.current != null) {
@@ -255,7 +284,9 @@ export function StaffCustomerDetailsPage() {
   }, [])
 
   function updateDraft(updater: (current: DetailsDraft) => DetailsDraft, immediate = false) {
-    if (locked) return
+    if (fullyLocked) return
+    setSaveState('idle')
+    setSaveError('')
     setDraft(current => {
       if (!current) return current
       const next = updater(current)
@@ -266,7 +297,7 @@ export function StaffCustomerDetailsPage() {
   }
 
   async function addFiles(itemId: string, files: File[]) {
-    if (locked || uploads.current.has(itemId) || !draftRef.current) return
+    if (fullyLocked || itemsLocked || uploads.current.has(itemId) || !draftRef.current) return
     const currentItem = draftRef.current.items.find(row => row.orderItemId === itemId)
     if (!currentItem) return
     uploads.current.add(itemId)
@@ -299,16 +330,20 @@ export function StaffCustomerDetailsPage() {
     if (saveTimer.current != null) {
       window.clearTimeout(saveTimer.current)
       saveTimer.current = null
-      if (draftRef.current && !locked) {
+      if (draftRef.current && !fullyLocked) {
         const ok = await persistNow(draftRef.current)
         if (!ok) return
       }
     } else if (inFlight.current) {
-      await inFlight.current
-    } else if (draftRef.current && !locked) {
-      const errs = validateOptional(draftRef.current, sourceItems, needsAddress, backNameMax)
+      const ok = await inFlight.current
+      if (!ok) return
+    } else if (draftRef.current && !fullyLocked) {
+      const errs = validateOptional(draftRef.current, sourceItems, needsAddress, backNameMax, itemsLocked)
       setFieldErrors(errs)
-      if (Object.keys(errs).length > 0) return
+      if (Object.keys(errs).length > 0) {
+        setSaveState('idle')
+        return
+      }
     }
     navigate(from)
   }
@@ -332,29 +367,11 @@ export function StaffCustomerDetailsPage() {
   }
 
   const customItems = customTargets(sourceItems)
-  const postItem = sourceItems.find(item => item.delivery.kind === 'post')
-  const marketItem = sourceItems.find(item => item.delivery.kind === 'market')
-  const handoffLabel = postItem ? 'Shipping' : 'Pickup'
-  const handoffText = postItem
-    ? [
-        'Post',
-        postItem.delivery.deliveryDate ? formatStaffShortDate(postItem.delivery.deliveryDate) : null,
-        postItem.delivery.arrivalFrom && postItem.delivery.arrivalTo
-          ? `arrives ${formatStaffArrivalRange(postItem.delivery.arrivalFrom, postItem.delivery.arrivalTo)}`
-          : null,
-      ].filter(Boolean).join(' · ')
-    : marketItem
-      ? [
-          marketItem.delivery.marketName ?? null,
-          marketItem.delivery.deliveryDate ? formatDateLabel(marketItem.delivery.deliveryDate) : null,
-          marketItem.delivery.pickupHour != null ? `from ${formatHour(marketItem.delivery.pickupHour)}` : null,
-        ].filter(Boolean).join(' · ')
-      : ''
 
   return (
     <section className={styles.page}>
       <div className={styles.headRow}>
-        <Button tone="staff" variant="secondary" onClick={() => navigate(from)}>
+        <Button tone="staff" variant="secondary" disabled={reading > 0} onClick={() => void handleDone()}>
           <span aria-hidden="true">‹</span> Back
         </Button>
         <h1><StaffText>{`Customer details · ${order.code}`}</StaffText></h1>
@@ -376,21 +393,13 @@ export function StaffCustomerDetailsPage() {
                 item.size ? sizeLabel(item.size) : null,
                 item.color ? colorLabel(item.color) : null,
                 item.finish === 'matte' ? 'Matte' : item.finish === 'shiny' ? 'Shiny' : null,
-                item.withName ? 'With name' : null,
+                item.withName ? 'Name on the back' : null,
               ].filter(Boolean).join('\u00a0· ')
               const backErr = fieldErrors[`back-${item.id}`]
               return (
                 <section key={item.id} className={styles.item}>
                   {customItems.length > 1 ? <h2>Ornament {index + 1}{'\u00a0'}of{'\u00a0'}{customItems.length}</h2> : null}
-                  <div className={styles.chosen}>
-                    <div className={styles.chosenArt}>
-                      <OrnamentPreview item={{ color: item.color ?? 'red', finish: item.finish ?? 'shiny', withName: item.withName, backName: itemDraft.backName }} static />
-                    </div>
-                    <div className={styles.chosenText}>
-                      <p className={styles.muted}>Already chosen</p>
-                      <p className={styles.facts}><StaffText>{facts}</StaffText></p>
-                    </div>
-                  </div>
+                  {facts ? <p className={styles.facts}><StaffText>{facts}</StaffText></p> : null}
 
                   <PhotoTiles
                     uid={`staff-${item.id}`}
@@ -399,7 +408,7 @@ export function StaffCustomerDetailsPage() {
                     fileError={photoErrors[item.id]}
                     labelledAdd
                     hideHint
-                    disabled={locked}
+                    disabled={fullyLocked || itemsLocked}
                     label="Photos"
                     addLabel="Add photo"
                     countText={`${itemDraft.photos.length} of ${MAX_PHOTOS} photos`}
@@ -424,7 +433,7 @@ export function StaffCustomerDetailsPage() {
                         autoComplete="off"
                         placeholder="e.g. LUNA"
                         maxLength={Math.max(12, backNameMax)}
-                        disabled={locked}
+                        disabled={fullyLocked || itemsLocked}
                         value={itemDraft.backName}
                         aria-invalid={backErr ? 'true' : undefined}
                         aria-describedby={`staff-back-${item.id}-h${backErr ? ` staff-back-${item.id}-e` : ''}`}
@@ -447,13 +456,14 @@ export function StaffCustomerDetailsPage() {
           </div>
 
           <div className={styles.section}>
+            <h2>Contact</h2>
             <div className={styles.field}>
               <label htmlFor="staff-name">Name</label>
               <input
                 id="staff-name"
                 autoComplete="off"
                 placeholder="e.g. Anna Huber"
-                disabled={locked}
+                disabled={fullyLocked}
                 value={draft.name}
                 onChange={event => updateDraft(current => ({ ...current, name: event.target.value }))}
               />
@@ -466,7 +476,7 @@ export function StaffCustomerDetailsPage() {
                 type="email"
                 autoComplete="off"
                 placeholder={draft.noEmail ? '' : 'name@example.com'}
-                disabled={locked || draft.noEmail}
+                disabled={fullyLocked || draft.noEmail}
                 value={draft.email}
                 aria-invalid={fieldErrors.email ? 'true' : undefined}
                 aria-describedby={fieldErrors.email ? 'staff-email-e' : undefined}
@@ -482,7 +492,7 @@ export function StaffCustomerDetailsPage() {
               <label className={styles.check}>
                 <input
                   type="checkbox"
-                  disabled={locked}
+                  disabled={fullyLocked}
                   checked={draft.noEmail}
                   onChange={event => {
                     const checked = event.target.checked
@@ -507,7 +517,7 @@ export function StaffCustomerDetailsPage() {
                 type="tel"
                 autoComplete="off"
                 placeholder={draft.noPhone ? '' : '+43 660 1234567'}
-                disabled={locked || draft.noPhone}
+                disabled={fullyLocked || draft.noPhone}
                 value={draft.phone}
                 aria-invalid={fieldErrors.phone ? 'true' : undefined}
                 aria-describedby={fieldErrors.phone ? 'staff-phone-e' : undefined}
@@ -523,7 +533,7 @@ export function StaffCustomerDetailsPage() {
               <label className={styles.check}>
                 <input
                   type="checkbox"
-                  disabled={locked}
+                  disabled={fullyLocked}
                   checked={draft.noPhone}
                   onChange={event => {
                     const checked = event.target.checked
@@ -550,7 +560,7 @@ export function StaffCustomerDetailsPage() {
                     id="staff-line1"
                     autoComplete="address-line1"
                     placeholder="e.g. Hauptstraße 12"
-                    disabled={locked}
+                    disabled={fullyLocked}
                     value={draft.address.line1}
                     onChange={event => updateDraft(current => ({ ...current, address: { ...current.address, line1: event.target.value } }))}
                   />
@@ -561,7 +571,7 @@ export function StaffCustomerDetailsPage() {
                     id="staff-line2"
                     autoComplete="address-line2"
                     placeholder="e.g. Stiege 2, Tür 5"
-                    disabled={locked}
+                    disabled={fullyLocked}
                     value={draft.address.line2 ?? ''}
                     onChange={event => updateDraft(current => ({ ...current, address: { ...current.address, line2: event.target.value } }))}
                   />
@@ -575,7 +585,7 @@ export function StaffCustomerDetailsPage() {
                       maxLength={4}
                       autoComplete="postal-code"
                       placeholder="1070"
-                      disabled={locked}
+                      disabled={fullyLocked}
                       value={draft.address.postalCode}
                       aria-invalid={fieldErrors.postalCode ? 'true' : undefined}
                       aria-describedby={fieldErrors.postalCode ? 'staff-postal-e' : undefined}
@@ -589,7 +599,7 @@ export function StaffCustomerDetailsPage() {
                       id="staff-city"
                       autoComplete="address-level2"
                       placeholder="Wien"
-                      disabled={locked}
+                      disabled={fullyLocked}
                       value={draft.address.city}
                       onChange={event => updateDraft(current => ({ ...current, address: { ...current.address, city: event.target.value } }))}
                     />
@@ -612,7 +622,7 @@ export function StaffCustomerDetailsPage() {
                     id={`staff-note-${item.id}`}
                     rows={3}
                     placeholder="e.g. Please keep the colours from the photo."
-                    disabled={locked}
+                    disabled={fullyLocked || itemsLocked}
                     value={itemDraft.note}
                     onChange={event => {
                       const value = event.target.value
@@ -626,15 +636,6 @@ export function StaffCustomerDetailsPage() {
               )
             })}
           </div>
-
-          {handoffText ? (
-            <dl className={styles.summary}>
-              <div className={styles.summaryStack}>
-                <dt>{handoffLabel}</dt>
-                <dd>{keepParts(handoffText)}</dd>
-              </div>
-            </dl>
-          ) : null}
         </div>
 
         <div className={styles.actions}>
