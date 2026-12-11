@@ -126,7 +126,11 @@
   .mail:hover { background: var(--color-selection-hover); }
 }
 @media (prefers-reduced-motion: reduce) { .contactBtn { transition: none; } .contactBtn:active { transform: none; } }
+/* No action label ever breaks inside its phrase (owner, 2026-12-11): the row wraps by whole actions instead. */
 .actions { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-5); }
+.actions > a, .another { white-space: nowrap; }
+/* Phones and tablets: the quiet actions are rows of the same column as the button. */
+.quietActions { display: contents; }
 
 .another {
   width: 100%;
@@ -141,7 +145,7 @@
 }
 .another:hover { color: var(--color-text); }
 /* The same quiet row as a link (back to the form): centred like the button beside it. */
-a.another { display: grid; place-items: center; text-align: center; text-wrap: balance; }
+a.another { display: grid; place-items: center; text-align: center; }
 a.another:focus-visible { outline: none; box-shadow: var(--focus); }
 /* The form is still missing: one note and the one action that fixes it, 24px from the steps above. */
 .formMissing { display: grid; gap: var(--space-3); margin-top: var(--space-5); text-align: left; }
@@ -178,8 +182,12 @@ a.another:focus-visible { outline: none; box-shadow: var(--focus); }
   .title { margin-top: var(--space-2); }
   .sub { margin-inline: 0; }
   .payLoader { justify-content: flex-start; }
-  .actions { flex-direction: row; align-items: center; gap: var(--space-4); }
-  .another { width: auto; padding: 0 var(--space-1); }
+  /* One line while it fits (button + one quiet action). With the form link the two quiet actions do not fit beside
+     the button, so the group moves under it as a whole: the button on the first line, both links on the second.
+     The links carry no inline padding, so their text starts on the column's left edge like everything above. */
+  .actions { flex-flow: row wrap; align-items: center; gap: var(--space-1) var(--space-4); }
+  .quietActions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); min-width: 0; }
+  .another { width: auto; padding: 0; }
   .emptyCard { display: block; max-width: var(--layout-status-max); }
 }
 

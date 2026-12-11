@@ -441,10 +441,13 @@ export function TrackPage() {
               <ButtonLink to="/" variant="secondary">
                 {t('backHome')}
               </ButtonLink>
-              {form?.sent ? <Link className={styles.another} to={`/form/${encodeURIComponent(form.token)}`}>{t('trackFormChange')}</Link> : null}
-              <button type="button" className={styles.another} onClick={event => { dialogOpener.current = event.currentTarget; setDialogOpen(true) }}>
-                {t('trackAnother')}
-              </button>
+              {/* The quiet actions wrap as one group: with the form link they take the row under the button. */}
+              <div className={styles.quietActions}>
+                {form?.sent ? <Link className={styles.another} to={`/form/${encodeURIComponent(form.token)}`}>{t('trackFormChange')}</Link> : null}
+                <button type="button" className={styles.another} onClick={event => { dialogOpener.current = event.currentTarget; setDialogOpen(true) }}>
+                  {t('trackAnother')}
+                </button>
+              </div>
             </div>
           </div>
         </section>

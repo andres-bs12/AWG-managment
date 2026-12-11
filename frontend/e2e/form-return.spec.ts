@@ -155,6 +155,19 @@ for (const locale of ['de', 'en'] as const) {
     expect((await change.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     await page.locator('section[aria-live]').evaluate(card => Promise.all(card.getAnimations().map(animation => animation.finished)))
     await axe(page); await noOverflow(page)
+    // Three actions now share the row: each label stays on one line and inside the column, on desktop too
+    // (owner, 2026-12-11: side by side in the 384px column every label broke in two).
+    const actions = await change.evaluate(node => {
+      let row = node.parentElement!
+      while (!row.querySelector('a[href="/"]')) row = row.parentElement!
+      const column = row.parentElement!.getBoundingClientRect()
+      return [...row.querySelectorAll('a, button')].map(action => {
+        const text = document.createRange(); text.selectNodeContents(action)
+        const own = action.getBoundingClientRect()
+        return { lines: new Set([...text.getClientRects()].map(rect => Math.round(rect.top))).size, inside: own.left >= column.left && own.right <= column.right, tall: own.height >= 44 }
+      })
+    })
+    expect(actions).toEqual(Array(3).fill({ lines: 1, inside: true, tall: true }))
     await change.click()
     await expect(page).toHaveURL(new RegExp(`/form/${token}$`)); await formLoaded(page)
     await expect(page.locator('#form-name')).toHaveValue('Test Customer')
