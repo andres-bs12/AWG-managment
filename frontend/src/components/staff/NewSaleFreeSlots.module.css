@@ -491,3 +491,13 @@ button.tile {
     flex: 1 1 100%;
   }
 }
+
+/* An empty spoken line: it stays in the page, out of the layout, so its next text is announced. */
+.srOnly {
+  position: absolute;
+  width: var(--border-thin);
+  height: var(--border-thin);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

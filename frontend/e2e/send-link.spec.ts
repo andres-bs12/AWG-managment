@@ -29,6 +29,13 @@ async function expectNoOverflow(page: Page) {
     for (const el of document.querySelectorAll<HTMLElement>('main button, main a')) {
       const rect = el.getBoundingClientRect()
       if (rect.width === 0 || rect.height === 0) continue
+      // A row that scrolls sideways on purpose (the Agenda's day strip centres the chosen day) keeps chips off screen.
+      let scrolls = false
+      for (let node = el.parentElement; node && node.tagName !== 'MAIN'; node = node.parentElement) {
+        const overflowX = getComputedStyle(node).overflowX
+        if ((overflowX === 'auto' || overflowX === 'scroll') && node.scrollWidth > node.clientWidth + 1) { scrolls = true; break }
+      }
+      if (scrolls) continue
       if (rect.right > vw + 2 || rect.left < -2) {
         clipped = `${el.textContent?.trim() || el.tagName} (${Math.round(rect.left)}..${Math.round(rect.right)} > ${vw})`
         break

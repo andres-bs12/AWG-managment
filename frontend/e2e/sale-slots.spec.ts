@@ -186,6 +186,15 @@ test('a slot can be added on a day and taken back while it is free', async ({ pa
   await monday.getByRole('button', { name: 'Remove the added slot on Mon 30 Nov' }).click()
   await expect(freeIn(monday)).toHaveCount(before)
   await expect(monday.getByRole('button', { name: /^Remove the added slot/ })).toHaveCount(0)
+  // Two added slots go back one at a time, never both with one tap.
+  await monday.getByRole('button', { name: 'Add a slot on Mon 30 Nov' }).click()
+  await expect(freeIn(monday)).toHaveCount(before + 1)
+  await monday.getByRole('button', { name: 'Add a slot on Mon 30 Nov' }).click()
+  await expect(freeIn(monday)).toHaveCount(before + 2)
+  await monday.getByRole('button', { name: 'Remove the added slot on Mon 30 Nov' }).click()
+  await expect(freeIn(monday)).toHaveCount(before + 1)
+  await monday.getByRole('button', { name: 'Remove the added slot on Mon 30 Nov' }).click()
+  await expect(freeIn(monday)).toHaveCount(before)
 })
 
 test('resting the pointer on an ornament shows its handoff; passing over does not', async ({ page, hasTouch }) => {
@@ -270,6 +279,57 @@ test('a finger that swipes over an ornament scrolls: only a hold drags it', asyn
   await fire('pointerup', b)
   await expect(dialog(page)).toHaveCount(0)
   await expect(page.getByText('Move this ornament')).toHaveCount(0)
+})
+
+test('a finger that leaves the tile before the hold starts no drag, and nothing stays stuck', async ({ page }) => {
+  await toFreeSlots(page)
+  const from = booked(page, 'AWG0103')
+  const a = await centre(from)
+  const touch = { pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, bubbles: true }
+  await from.dispatchEvent('pointerdown', { ...touch, clientX: a.x, clientY: a.y })
+  // It slides a few pixels, off the tile, and lifts there: the tile itself never hears of it.
+  await page.locator('body').dispatchEvent('pointerup', { ...touch, clientX: a.x + 5, clientY: a.y + 5 })
+  await page.waitForTimeout(450)
+  await expect(page.locator('[data-dragging="true"]')).toHaveCount(0)
+  // The next tap still opens the ornament.
+  await from.click()
+  await expect(dialog(page).getByRole('button', { name: 'Move to another slot' })).toBeVisible()
+})
+
+test('nothing above the list goes away when a drag starts: the slots stay under the finger', async ({ page }) => {
+  await toFreeSlots(page)
+  await booked(page, 'AWG0103').click()
+  await dialog(page).getByRole('button', { name: 'Move to another slot' }).click()
+  await dayRow(page, 'Sun 29 Nov').getByRole('button', { name: /^Move here/ }).first().click()
+  await dialog(page).getByRole('button', { name: 'Move', exact: true }).click()
+  await expect(page.getByText('Moved to Sun 29 Nov.')).toBeVisible()
+  const from = booked(page, 'AWG0103')
+  await expect(dayRow(page, 'Sun 29 Nov').getByRole('button', { name: /, AWG0103/ })).toBeVisible()
+  // In the clear part of the screen and at rest (the staff page scrolls inside itself, smoothly by default).
+  await from.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  const a = await centre(from)
+  const touch = { pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, bubbles: true }
+  await from.dispatchEvent('pointerdown', { ...touch, clientX: a.x, clientY: a.y })
+  await page.waitForTimeout(450)
+  await expect(page.locator('[data-dragging="true"]')).toHaveCount(1)
+  // The "Moved" line is still there and the tile has not moved a pixel.
+  await expect(page.getByText('Moved to Sun 29 Nov.')).toBeVisible()
+  expect(await centre(from)).toEqual(a)
+  await page.locator('body').dispatchEvent('pointercancel', { ...touch, clientX: a.x, clientY: a.y })
+  await expect(page.locator('[data-dragging="true"]')).toHaveCount(0)
+})
+
+test('while an ornament chosen by a tap waits for its slot, nothing can be dragged', async ({ page }) => {
+  await toFreeSlots(page)
+  await booked(page, 'AWG0103').click()
+  await dialog(page).getByRole('button', { name: 'Move to another slot' }).click()
+  await expect(page.getByText('Move this ornament')).toBeVisible()
+  const from = booked(page, 'AWG0103')
+  const a = await centre(from)
+  await from.dispatchEvent('pointerdown', { pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, bubbles: true, clientX: a.x, clientY: a.y })
+  await page.waitForTimeout(450)
+  await expect(page.locator('[data-dragging="true"]')).toHaveCount(0)
+  await expect(page.getByText('Move this ornament')).toBeVisible()
 })
 
 test('the ornament of this sale is dragged to another free slot', async ({ page, isMobile }) => {

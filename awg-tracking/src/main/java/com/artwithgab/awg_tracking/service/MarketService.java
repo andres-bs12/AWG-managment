@@ -231,7 +231,8 @@ public class MarketService {
         var rule = paintingDayRepository.findById(date).orElse(null);
         double[] hours = AgendaService.effectivePaintingHours(date, rule, postChangeStalls,
                 Optional.empty(), props.shop().primaryPickupMarketId());
-        // By count a session may already sit after the painting hours: only one this change pushes out is a conflict.
+        // By count a session may already sit after the painting hours. Hours that stay or grow leave it alone;
+        // hours that shrink on a side may leave no session outside them on that side.
         double[] was = AgendaService.effectivePaintingHours(date, rule, index.marketDaysOn(date),
                 Optional.empty(), props.shop().primaryPickupMarketId());
         double open = hours[0];
@@ -242,9 +243,11 @@ public class MarketService {
             if (paintsOn(i, date)) {
                 double s = Hours.of(i.getPaintStart().toLocalTime());
                 double e = Hours.of(i.getPaintEnd().toLocalTime());
-                boolean pushedBefore = s < open - Hours.EPS && s >= was[0] - Hours.EPS;
-                boolean pushedAfter = e > close + Hours.EPS && e <= was[1] + Hours.EPS;
-                if (pushedBefore || pushedAfter) return label + ": a paint session sits outside " + span;
+                boolean opensLater = open > was[0] + Hours.EPS;
+                boolean closesEarlier = close < was[1] - Hours.EPS;
+                if ((opensLater && s < open - Hours.EPS) || (closesEarlier && e > close + Hours.EPS)) {
+                    return label + ": a paint session sits outside " + span;
+                }
             }
         }
         return null;

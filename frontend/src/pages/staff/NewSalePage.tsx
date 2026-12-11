@@ -2565,7 +2565,7 @@ function DeliveryCard({
                 hideLegend
                 name={`plan-mode-${cur.id}`}
                 value={curMode}
-                onChange={next => onPaintMode(cur, next)}
+                onChange={next => { setHourAsk(false); onPaintMode(cur, next) }}
                 options={[
                   { value: 'auto', label: 'Suggested' },
                   { value: 'free', label: 'Free slots' },
@@ -2707,6 +2707,7 @@ function DeliveryCard({
                       manualDay: true,
                     })
                     setDatePickerOpen(false)
+                    setHourAsk(false)
                   }}
                   compact
                   choices={dayChoices.map((d) => {

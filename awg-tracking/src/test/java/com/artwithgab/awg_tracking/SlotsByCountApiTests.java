@@ -105,14 +105,26 @@ class SlotsByCountApiTests extends ApiTestSupport {
         mvc.perform(post("/api/markets").header("Authorization", bearer(token))
                         .contentType(MediaType.APPLICATION_JSON).content(json(same)))
                 .andExpect(status().isOk());
+        // Longer hours are fine too; an earlier close is refused: the late session would sit even further outside.
+        var longer = new java.util.HashMap<>(MarketApiTests.marketBody("Zeta Stall renamed", SAT, 10, 19));
+        longer.put("id", zeta);
+        mvc.perform(post("/api/markets").header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(longer)))
+                .andExpect(status().isOk());
+        var earlier = new java.util.HashMap<>(MarketApiTests.marketBody("Zeta Stall renamed", SAT, 10, 17));
+        earlier.put("id", zeta);
+        mvc.perform(post("/api/markets").header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(earlier)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("a paint session sits outside 10:00–17:00")));
         // Hours that would push a session inside them out are still refused.
         saleOk(token, customItem(false, SAT, 10.0, 11.0, "market", dayId(token, SUN), 15.0));
-        var narrow = new java.util.HashMap<>(MarketApiTests.marketBody("Zeta Stall renamed", SAT, 11, 18));
+        var narrow = new java.util.HashMap<>(MarketApiTests.marketBody("Zeta Stall renamed", SAT, 11, 19));
         narrow.put("id", zeta);
         mvc.perform(post("/api/markets").header("Authorization", bearer(token))
                         .contentType(MediaType.APPLICATION_JSON).content(json(narrow)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("a paint session sits outside 11:00–18:00")));
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("a paint session sits outside 11:00–19:00")));
     }
 
     @Test
@@ -142,5 +154,31 @@ class SlotsByCountApiTests extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("date", TUE, "startHour", 12.5))))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void aSessionDoesNotMoveAfterTheHoursOfAFullOrClosedDay() throws Exception {
+        String token = login();
+        String sat = dayId(token, SAT);
+        saleOk(token, customItem(false, WED, 10.0, 11.0, "market", sat, 14.0));
+        saleOk(token, customItem(false, WED, 11.0, 12.0, "market", sat, 14.0));
+        String orderId = saleOk(token, customItem(false, TUE, 10.0, 11.0, "market", sat, 14.0));
+        String block = read(mvc.perform(get("/api/agenda/days/" + TUE).header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.slots[0].order.id").value(orderId)).andReturn(), "$.slots[0].block.id");
+        // Wednesday has two of two: the time after its hours is not one more slot.
+        mvc.perform(patch("/api/agenda/blocks/" + block).header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("date", WED, "startHour", 12.0))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Daily painting limit reached."));
+        // Thursday is switched off.
+        mvc.perform(patch("/api/painting-days/2026-11-26").header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("open", false))))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/api/agenda/blocks/" + block).header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("date", "2026-11-26", "startHour", 13.0))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Painting is closed on this day."));
     }
 }

@@ -61,6 +61,8 @@ type Ask = { check: MoveCheck; row: LeftToPaintRow; date: string; fromDrag: bool
 type Subject = { kind: 'booked'; row: LeftToPaintRow } | { kind: 'ours'; item: DraftPlanItem }
 type Pending = { pointerId: number; x: number; y: number; subject: Subject; element: HTMLElement; timer?: number }
 type Undo = { row: LeftToPaintRow; from: Span; pickupHour: number | null }
+/** The hours a day had before a slot was added to it here. */
+type HoursBefore = { openHour: number; closeHour: number; closed: boolean }
 
 /** What scrolls the list: the staff page scrolls inside itself, not the window. */
 function scrollParent(element: HTMLElement | null): HTMLElement {
@@ -112,7 +114,6 @@ export function NewSaleFreeSlots({
 }: Props) {
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [pickError, setPickError] = useState('')
-  const [pickNotice, setPickNotice] = useState('')
   // Where each ornament of this sale was tapped: its tile keeps that place.
   const [placed, setPlaced] = useState<ReadonlyMap<string, { date: string; index: number }>>(new Map())
   const [shown, setShown] = useState(DAYS_STEP)
@@ -125,13 +126,17 @@ export function NewSaleFreeSlots({
   const [saving, setSaving] = useState(false)
   const [askError, setAskError] = useState('')
   const [moved, setMoved] = useState<{ text: string; undo: Undo | null } | null>(null)
-  // Slots added here can be taken back while they are still free: the hours the day had before.
-  const [added, setAdded] = useState<ReadonlyMap<string, { openHour: number; closeHour: number; closed: boolean }>>(new Map())
+  // Slots added here can be taken back one by one while they are free: the hours the day had before each one.
+  const [added, setAdded] = useState<ReadonlyMap<string, readonly HoursBefore[]>>(new Map())
   const [drag, setDrag] = useState<{ subject: Subject; x: number; y: number; over: string | null } | null>(null)
   const pending = useRef<Pending | null>(null)
   const dragging = useRef<{ pointerId: number; subject: Subject; x: number; y: number; frame: number } | null>(null)
   // The click that ends a drag must not open the ornament's card.
   const dragClick = useRef(false)
+  // One request at a time, also for two taps that land before the screen has locked.
+  const inFlight = useRef(false)
+  // The pointer is followed on the window: a finger that leaves the tile, or a tile that is redrawn, still ends its drag.
+  const pointer = useRef({ moved: (_event: PointerEvent) => {}, ended: (_event: PointerEvent, _drop: boolean) => {}, abort: () => {} })
   const wrapRef = useRef<HTMLDivElement>(null)
   const hoverTimer = useRef<number | undefined>(undefined)
   const canHover = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(hover: hover)').matches, [])
@@ -141,21 +146,25 @@ export function NewSaleFreeSlots({
   useEffect(() => {
     const state = live.current
     state.mounted = true
+    const moved = (event: PointerEvent) => pointer.current.moved(event)
+    const up = (event: PointerEvent) => pointer.current.ended(event, true)
+    const cancel = (event: PointerEvent) => pointer.current.ended(event, false)
+    const abort = () => pointer.current.abort()
+    window.addEventListener('pointermove', moved)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('blur', abort)
     return () => {
       state.mounted = false
+      window.removeEventListener('pointermove', moved)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('blur', abort)
       window.clearTimeout(hoverTimer.current)
       window.clearTimeout(pending.current?.timer)
       if (dragging.current) window.cancelAnimationFrame(dragging.current.frame)
     }
   }, [])
-  useEffect(() => {
-    const wrap = wrapRef.current
-    if (!wrap) return
-    // A quick swipe still scrolls. Only a recognised hold owns the movement.
-    const blockScroll = (event: TouchEvent) => { if (dragging.current && event.cancelable) event.preventDefault() }
-    wrap.addEventListener('touchmove', blockScroll, { passive: false })
-    return () => wrap.removeEventListener('touchmove', blockScroll)
-  })
   useEffect(() => { live.current.itemId = currentItem.id }, [currentItem.id])
 
   const rows = days.flatMap(day => day.sessions)
@@ -164,12 +173,30 @@ export function NewSaleFreeSlots({
   // Painted, handed over or cancelled meanwhile: nothing is left open about an ornament that is gone from the list.
   if (cardId && !loading && days.length && !cardRow) setCardId(null)
   if (movingId && !loading && days.length && !moving) setMovingId(null)
+  // A question is about the ornament as it was when asked: moved, re-timed or started meanwhile, it is asked again.
+  const askRow = ask ? rows.find(row => row.itemId === ask.row.itemId) ?? null : null
+  if (ask && !saving && !loading && days.length && (!askRow || askRow.paintDate !== ask.row.paintDate
+    || askRow.startHour !== ask.row.startHour || askRow.endHour !== ask.row.endHour || askRow.pickupHour !== ask.row.pickupHour
+    || askRow.handoffDate !== ask.row.handoffDate || askRow.productionStatus !== ask.row.productionStatus)) {
+    if (ask.fromDrag) setMovingId(null)
+    setAsk(null)
+    setPickError('This ornament changed. Try again.')
+  }
 
   const keepDates = new Set(allDraftItems.map(item => item.paintDate).filter((date): date is string => Boolean(date)))
   if (moving?.paintDate) keepDates.add(moving.paintDate)
   const safeDays = safeFreeSlotDays(days, { today, deliveryKind: currentItem.deliveryMode, lastMarketDate, lastPostPaintDate, keepDates })
   const { days: visibleDays, more } = shownDays(safeDays, shown, keepDates, DAYS_STEP)
   const locked = busyKey !== null || saving
+  const hasList = safeDays.length > 0
+  useEffect(() => {
+    const wrap = wrapRef.current
+    if (!wrap) return
+    // A quick swipe still scrolls. Only a recognised hold owns the movement.
+    const blockScroll = (event: TouchEvent) => { if (dragging.current && event.cancelable) event.preventDefault() }
+    wrap.addEventListener('touchmove', blockScroll, { passive: false })
+    return () => wrap.removeEventListener('touchmove', blockScroll)
+  }, [hasList])
 
   function draftBusy(date: string, exceptId?: string) {
     return allDraftItems
@@ -179,12 +206,12 @@ export function NewSaleFreeSlots({
 
   /** Gives the slot to the ornament being placed, or to the one of this sale that was dragged there. */
   async function pickSlot(day: FreeSlotsDay, index: number, dragged?: DraftPlanItem) {
-    if (locked) return
+    if (locked || inFlight.current) return
+    inFlight.current = true
     const key = `${day.date}:${index}`
     const item = dragged ?? currentItem
     const askedFor = item.id
     setPickError('')
-    setPickNotice('')
     setMoved(null)
     setBusyKey(key)
     try {
@@ -205,30 +232,35 @@ export function NewSaleFreeSlots({
     } catch (err) {
       if (live.current.mounted) setPickError(message(err, 'Could not check painting capacity.'))
     } finally {
+      inFlight.current = false
       if (live.current.mounted) setBusyKey(null)
     }
   }
 
   async function addSlot(day: FreeSlotsDay) {
     const hours = moreSlotsHours(day, nowHour)
-    if (!hours || locked) return
+    if (!hours || locked || inFlight.current) return
+    inFlight.current = true
     setPickError('')
     setBusyKey(`add:${day.date}`)
     try {
       await api.paintingDays.update(day.date, true, { openHour: hours.openHour, closeHour: hours.closeHour })
       if (!live.current.mounted) return
-      setAdded(prev => prev.has(day.date) ? prev : new Map(prev).set(day.date, { openHour: day.openHour, closeHour: day.closeHour, closed: day.closed }))
+      setAdded(prev => new Map(prev).set(day.date, [...(prev.get(day.date) ?? []), { openHour: day.openHour, closeHour: day.closeHour, closed: day.closed }]))
       onRefresh?.()
     } catch (err) {
       if (live.current.mounted) setPickError(message(err, 'Could not add a slot.'))
     } finally {
+      inFlight.current = false
       if (live.current.mounted) setBusyKey(null)
     }
   }
 
   async function removeAdded(day: FreeSlotsDay) {
-    const before = added.get(day.date)
-    if (!before || locked) return
+    // The last slot added goes first: one tap takes back one slot.
+    const before = added.get(day.date)?.at(-1)
+    if (!before || locked || inFlight.current) return
+    inFlight.current = true
     setPickError('')
     setBusyKey(`add:${day.date}`)
     try {
@@ -236,32 +268,45 @@ export function NewSaleFreeSlots({
         ? api.paintingDays.update(day.date, false)
         : api.paintingDays.update(day.date, true, { openHour: before.openHour, closeHour: before.closeHour }))
       if (!live.current.mounted) return
-      setAdded(prev => { const next = new Map(prev); next.delete(day.date); return next })
+      setAdded(prev => {
+        const next = new Map(prev)
+        const rest = (next.get(day.date) ?? []).slice(0, -1)
+        if (rest.length) next.set(day.date, rest)
+        else next.delete(day.date)
+        return next
+      })
       onRefresh?.()
     } catch (err) {
       if (live.current.mounted) setPickError(message(err, 'Could not remove the slot.'))
     } finally {
+      inFlight.current = false
       if (live.current.mounted) setBusyKey(null)
     }
   }
 
   /** Asks the server where the ornament being moved would go on that day, and says what the move means. */
   async function askMove(row: LeftToPaintRow, day: FreeSlotsDay, fromDrag = false) {
-    if (locked) return
+    if (locked || inFlight.current) { if (fromDrag) setMovingId(null); return }
     setAskError('')
     setMoved(null)
     if (!keepsHandoff(row, day.date)) {
       setAsk({ row, date: day.date, fromDrag, check: moveCheck(row, day.date, today, { fit: null }) })
       return
     }
+    inFlight.current = true
     setBusyKey(`move:${day.date}`)
     try {
-      const durationHours = (row.endHour ?? 0) - (row.startHour ?? 0)
-      const extraBusy = draftBusy(day.date)
       const sameDay = sameDayPickup(row, day.date)
-      const fit = await api.agenda.checkCapacity({ date: day.date, durationHours, extraBusy, ...(sameDay ? { beforeHour: row.pickupHour! } : {}) })
+      // With the pickup's stall the answer also says when Gaby does not paint there that day, as the move would.
+      const request = {
+        date: day.date,
+        durationHours: (row.endHour ?? 0) - (row.startHour ?? 0),
+        extraBusy: draftBusy(day.date),
+        ...(row.handoffMarketDayId ? { handoffMarketDayId: row.handoffMarketDayId } : {}),
+      }
+      const fit = await api.agenda.checkCapacity({ ...request, ...(sameDay ? { beforeHour: row.pickupHour! } : {}) })
       // Picked up that same day and not ready by its hour: where would it go without the hour?
-      const late = !fit.ok && sameDay ? await api.agenda.checkCapacity({ date: day.date, durationHours, extraBusy }) : null
+      const late = !fit.ok && sameDay ? await api.agenda.checkCapacity(request) : null
       if (!live.current.mounted) return
       const stall = row.handoffMarketDayId ? marketDays?.find(md => md.id === row.handoffMarketDayId) ?? null : null
       setAsk({ row, date: day.date, fromDrag, check: moveCheck(row, day.date, today, {
@@ -272,12 +317,14 @@ export function NewSaleFreeSlots({
     } catch (err) {
       if (live.current.mounted) { setPickError(message(err, 'Could not check the day.')); if (fromDrag) setMovingId(null) }
     } finally {
+      inFlight.current = false
       if (live.current.mounted) setBusyKey(null)
     }
   }
 
   async function confirmMove() {
-    if (!ask || ask.check.kind === 'not_possible' || saving) return
+    if (!ask || ask.check.kind === 'not_possible' || saving || inFlight.current) return
+    inFlight.current = true
     const { row, check } = ask
     const from: Span | null = row.paintDate && row.startHour != null && row.endHour != null
       ? { date: row.paintDate, startHour: row.startHour, endHour: row.endHour } : null
@@ -292,6 +339,8 @@ export function NewSaleFreeSlots({
       if (!live.current.mounted) return
       if (outcome.kind === 'refused') {
         setAskError(outcome.reason)
+        // The slot may be gone or the ornament changed: the list is read again, and a changed ornament closes this.
+        onRefresh?.()
         return
       }
       setAsk(null)
@@ -307,25 +356,37 @@ export function NewSaleFreeSlots({
       }
       onRefresh?.()
     } finally {
+      inFlight.current = false
       if (live.current.mounted) setSaving(false)
     }
   }
 
   async function undoMove() {
     const undo = moved?.undo
-    if (!undo || locked) return
+    if (!undo || locked || inFlight.current) return
+    inFlight.current = true
     setSaving(true)
     setPickError('')
+    const back = `Back on ${formatStaffShortDate(undo.from.date)}`
+    let sessionBack = false
     try {
       await api.agenda.moveBlock(undo.row.itemId, undo.from.date, undo.from.startHour, undo.from.endHour)
+      sessionBack = true
       if (undo.pickupHour != null && undo.row.handoffMarketDayId) {
         await api.orders.changeItemHandoff(undo.row.orderId, undo.row.itemId, { marketDayId: undo.row.handoffMarketDayId, pickupHour: undo.pickupHour })
       }
       if (!live.current.mounted) return
-      setMoved({ text: `Back on ${formatStaffShortDate(undo.from.date)}.`, undo: null })
+      setMoved({ text: `${back}.`, undo: null })
     } catch (err) {
-      if (live.current.mounted) { setMoved(null); setPickError(`Could not put it back: ${message(err, 'try again.')}`) }
+      if (live.current.mounted) {
+        setMoved(null)
+        // Which half happened must be said: the session, the pickup hour, or neither.
+        setPickError(sessionBack
+          ? `${back}, but the pickup hour did not go back: ${message(err, 'set it in the order.')}`
+          : `Could not put it back: ${message(err, 'try again.')}`)
+      }
     } finally {
+      inFlight.current = false
       if (live.current.mounted) setSaving(false)
       onRefresh?.()
     }
@@ -348,8 +409,7 @@ export function NewSaleFreeSlots({
     hideHover()
     dragClick.current = true
     setCardId(null)
-    setMoved(null)
-    setPickError('')
+    // Nothing above the list changes while the finger is down: a banner that went away would shift every slot.
     if (from.subject.kind === 'booked') { setMovingId(from.subject.row.itemId); setMovingByDrag(true) }
     const state = { pointerId: from.pointerId, subject: from.subject, x: from.x, y: from.y, frame: 0 }
     const scroller = scrollParent(wrapRef.current)
@@ -380,44 +440,50 @@ export function NewSaleFreeSlots({
     const [date, index] = (drop ? dropKeyAt(state.x, state.y) ?? '' : '').split(':')
     const day = date ? days.find(row => row.date === date) : undefined
     if (state.subject.kind === 'booked') {
-      if (day) void askMove(state.subject.row, day, true)
+      if (day && !locked) void askMove(state.subject.row, day, true)
       else setMovingId(null)
     } else if (day) {
       void pickSlot(day, Number(index), state.subject.item)
     }
   }
 
-  /** The pointer handlers of a tile that can be dragged to a free slot. */
+  function clearHold() {
+    window.clearTimeout(pending.current?.timer)
+    pending.current = null
+  }
+
+  function pointerMoved(event: PointerEvent) {
+    const state = dragging.current
+    if (state?.pointerId === event.pointerId) {
+      state.x = event.clientX
+      state.y = event.clientY
+      setDrag({ subject: state.subject, x: state.x, y: state.y, over: dropKeyAt(state.x, state.y) })
+      return
+    }
+    const hold = pending.current
+    if (hold?.pointerId !== event.pointerId || Math.hypot(event.clientX - hold.x, event.clientY - hold.y) <= HOLD_SLOP_PX) return
+    // The mouse drags at once; a finger that moves before the hold is scrolling.
+    if (event.pointerType === 'mouse') beginDrag({ ...hold, x: event.clientX, y: event.clientY })
+    else clearHold()
+  }
+
+  function pointerEnded(event: PointerEvent, drop: boolean) {
+    if (dragging.current?.pointerId === event.pointerId) endDrag(drop)
+    else if (pending.current?.pointerId === event.pointerId) clearHold()
+  }
+
+  /**
+   * What starts a drag on a tile. The rest of the gesture is followed on the window. Not while an ornament chosen
+   * by a tap waits for its slot: its bar would have to go away, and the list would jump under the finger.
+   */
   function dragHandlers(subject: Subject) {
     return {
       onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
-        if (locked || event.button !== 0 || dragging.current) return
-        window.clearTimeout(pending.current?.timer)
+        if (locked || movingId || event.button !== 0 || dragging.current) return
+        clearHold()
         const next: Pending = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, subject, element: event.currentTarget }
         if (event.pointerType !== 'mouse') next.timer = window.setTimeout(() => { if (pending.current === next) beginDrag(next) }, HOLD_MS)
         pending.current = next
-      },
-      onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
-        const state = dragging.current
-        if (state?.pointerId === event.pointerId) {
-          state.x = event.clientX
-          state.y = event.clientY
-          setDrag({ subject: state.subject, x: state.x, y: state.y, over: dropKeyAt(state.x, state.y) })
-          return
-        }
-        const hold = pending.current
-        if (hold?.pointerId !== event.pointerId || Math.hypot(event.clientX - hold.x, event.clientY - hold.y) <= HOLD_SLOP_PX) return
-        // The mouse drags at once; a finger that moves before the hold is scrolling.
-        if (event.pointerType === 'mouse') beginDrag({ ...hold, x: event.clientX, y: event.clientY })
-        else { window.clearTimeout(hold.timer); pending.current = null }
-      },
-      onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
-        if (dragging.current?.pointerId === event.pointerId) endDrag(true)
-        else if (pending.current?.pointerId === event.pointerId) { window.clearTimeout(pending.current.timer); pending.current = null }
-      },
-      onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => {
-        if (dragging.current?.pointerId === event.pointerId) endDrag(false)
-        else if (pending.current?.pointerId === event.pointerId) { window.clearTimeout(pending.current.timer); pending.current = null }
       },
       // A long press is a drag here, not the browser's menu.
       onContextMenu: (event: { preventDefault: () => void }) => event.preventDefault(),
@@ -440,6 +506,16 @@ export function NewSaleFreeSlots({
     setHover(null)
   }
 
+  useEffect(() => {
+    pointer.current = { moved: pointerMoved, ended: pointerEnded, abort: () => { clearHold(); endDrag(false) } }
+    // The ornament under the finger was painted, handed over or cancelled meanwhile: the drag ends with it.
+    const state = dragging.current
+    if (state && state.subject.kind === 'booked' && !loading && days.length) {
+      const id = state.subject.row.itemId
+      if (!rows.some(row => row.itemId === id)) endDrag(false)
+    }
+  })
+
   if (loading && safeDays.length === 0) {
     return <p className={styles.hint} role="status">Loading free slots…</p>
   }
@@ -458,24 +534,26 @@ export function NewSaleFreeSlots({
 
   return (
     <div className={styles.wrap} ref={wrapRef} data-dragging={drag ? 'true' : undefined}>
-      {moving && !movingByDrag ? (
-        <div className={styles.moveHead} role="status">
-          <Photo key={moving.photoUrl ?? 'none'} row={moving} large />
-          <p>
-            <strong>Move this ornament</strong>
-            <span><StaffText>{`${handoffLine(moving, today)} · tap its new slot`}</StaffText></span>
-          </p>
-          <Button tone="staff" variant="secondary" disabled={locked} onClick={() => { setMovingId(null); setAsk(null) }}>Cancel move</Button>
-        </div>
-      ) : null}
-      {pickError ? <p className={styles.err} role="alert"><StaffText>{pickError}</StaffText></p> : null}
-      {pickNotice ? <p className={styles.hint} role="status"><StaffText>{pickNotice}</StaffText></p> : null}
-      {moved ? (
-        <p className={styles.moved} role="status">
-          <StaffText>{moved.text}</StaffText>
-          {moved.undo ? <button type="button" className={styles.textBtn} disabled={locked} onClick={() => void undoMove()}>Undo</button> : null}
+      {/* Both lines are spoken when they change, so their text sits in a region that is always there; the buttons stay outside it. */}
+      <div className={moving && !movingByDrag ? styles.moveHead : styles.srOnly}>
+        {moving && !movingByDrag ? <Photo key={moving.photoUrl ?? 'none'} row={moving} large /> : null}
+        <p role="status">
+          {moving && !movingByDrag ? (
+            <>
+              <strong>Move this ornament</strong>
+              <span><StaffText>{`${handoffLine(moving, today)} · tap its new slot`}</StaffText></span>
+            </>
+          ) : null}
         </p>
-      ) : null}
+        {moving && !movingByDrag ? (
+          <Button tone="staff" variant="secondary" disabled={locked} onClick={() => { setMovingId(null); setAsk(null) }}>Cancel move</Button>
+        ) : null}
+      </div>
+      {pickError ? <p className={styles.err} role="alert"><StaffText>{pickError}</StaffText></p> : null}
+      <p className={moved ? styles.moved : styles.srOnly}>
+        <span role="status">{moved ? <StaffText>{moved.text}</StaffText> : null}</span>
+        {moved?.undo ? <button type="button" className={styles.textBtn} disabled={locked} onClick={() => void undoMove()}>Undo</button> : null}
+      </p>
       <ul className={styles.days} aria-label="Free slots">
         {visibleDays.map(day => {
           const placedHere = new Map([...placed].filter(([, place]) => place.date === day.date).map(([id, place]) => [id, place.index]))
@@ -483,7 +561,7 @@ export function NewSaleFreeSlots({
           const label = formatStaffShortDate(day.date)
           // While an ornament moves these stay in place, switched off: nothing may jump under the finger.
           const canAdd = moreSlotsHours(day, nowHour) !== null
-          const canRemove = added.has(day.date) && board.free > 0
+          const canRemove = Boolean(added.get(day.date)?.length) && board.free > 0
           return (
             <li key={day.date} className={styles.day} data-today={day.today ? 'true' : undefined} data-full={board.full ? 'true' : undefined}>
               <div className={styles.label}>

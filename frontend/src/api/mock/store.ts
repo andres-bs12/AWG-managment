@@ -1587,7 +1587,8 @@ function createSaleOrder(input: CreateSaleInput, orderId: string, code: string):
       const hours = paintingDay(md.date)
       // By count: while the day is open and has a slot left, the session may end after the painting hours.
       const sameDayNew = createdBlocks.filter(block => marketDayDate(block.marketDayId) === md.date).length
-      const slotLeft = hours.open && hours.booked + sameDayNew < hours.maxPaintings
+      const movingHere = moving && marketDayDate(moving.marketDayId) === md.date ? 1 : 0
+      const slotLeft = hours.open && hours.booked - movingHere + sameDayNew < hours.maxPaintings
       if (row.paintEnd <= row.paintStart || row.paintStart < hours.openHour || row.paintEnd > (slotLeft ? latestPaintEnd(md.date) : hours.closeHour) + 0.001 ||
         md.date < today || (md.isToday && row.paintStart < DEMO_NOW_HOUR) ||
         (row.deliveryKind === 'vienna' && row.paintDate === handoff?.date) ||
