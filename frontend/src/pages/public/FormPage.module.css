@@ -26,6 +26,15 @@
 .chosenText { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
 .chosenFacts { margin: 0; font-weight: var(--type-label-weight); text-wrap: pretty; }
 .agreed { display: grid; gap: var(--space-1); min-width: 0; }
+.orderSummary { display: grid; margin: 0; padding: 0 var(--space-4); border: var(--border-thin) solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-raised); text-align: left; }
+.orderSummary > div { padding: var(--space-3) 0; }
+.orderSummary > div + div { border-top: var(--border-thin) solid var(--color-border); }
+.orderSummary dt { color: var(--color-text-muted); }
+.orderSummary dd { margin: 0; font-weight: var(--type-label-weight); font-variant-numeric: tabular-nums; }
+.summaryStack { display: grid; gap: var(--space-1); }
+.summaryStack dd { text-align: left; overflow-wrap: normal; }
+.summaryMoney { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-4); }
+.summaryMoney dd { flex: none; white-space: nowrap; text-align: right; }
 .notes { display: grid; gap: var(--space-5); min-width: 0; }
 .notes > * { margin: 0; }
 /* Examples inside empty fields use the muted text colour at full opacity, so they never pass for typed text. */

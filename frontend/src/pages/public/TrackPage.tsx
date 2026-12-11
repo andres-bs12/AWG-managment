@@ -25,25 +25,35 @@ import styles from './TrackPage.module.css'
 /** Wipe only runs after a code resolves — keep it readable even when the API is instant. */
 const MIN_WIPE_MS = 1500
 const WIPE_OUT_MS = 380
+/** Bounded polling after Stripe returns ?payment=done: up to 8 checks, 1.5s apart (~12s). */
+const PAYMENT_POLL_MAX = 8
+const PAYMENT_POLL_MS = 1500
 
 type Phase = 'idle' | 'checking' | 'loading' | 'leaving' | 'done'
+type PaymentReturnPhase = 'none' | 'polling' | 'late' | 'confirmed' | 'cancelled'
 
 export function TrackPage() {
   const { t, locale } = useLocale()
   const { code: codeParam } = useParams()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const paymentParam = searchParams.get('payment')
   // Arriving from the QR form: confirm the save once, here where the order state is shown.
   const formSaved = !!(useLocation().state as { formSaved?: boolean } | null)?.formSaved
   const timers = useRef<number[]>([])
   const savedNotice = useRef<HTMLParagraphElement>(null)
 
   const savedFocused = useRef(false)
-  const staffDevice = useSearchParams()[0].get('staff') === '1'
+  const staffDevice = searchParams.get('staff') === '1'
   // One anonymous page view per visit; the stall iPad (?staff=1) is not a visitor.
   useEffect(() => { if (!staffDevice) void api.metrics.track({ event: 'track_view' }).catch(() => {}) }, [staffDevice])
   const dialogOpener = useRef<HTMLButtonElement | null>(null)
 
   const [fetchPhase, setPhase] = useState<Phase>(codeParam ? 'checking' : 'idle')
+  const [payPhase, setPayPhase] = useState<PaymentReturnPhase>(() => (
+    paymentParam === 'done' ? 'polling' : paymentParam === 'cancelled' ? 'cancelled' : 'none'
+  ))
+  const [payPollKey, setPayPollKey] = useState(0)
   const [reloadKey, setReloadKey] = useState(0)
   const [loaded, setLoaded] = useState<TrackView | null>(null)
   const [fetchError, setError] = useState('')
@@ -52,8 +62,71 @@ export function TrackPage() {
   /** The form of this order, for the phone that holds its link: still to be sent, or sent and still open to changes. */
   const [formLink, setFormLink] = useState<{ code: string; token: string; sent: boolean } | null>(null)
 
+  // Stripe cancel: take the customer right back to the saved link on this phone with everything they typed intact.
   useEffect(() => {
-    if (!codeParam) return
+    if (!codeParam || paymentParam !== 'cancelled') return
+    const key = `awg-pay-return:${codeParam.toUpperCase()}`
+    let target: string | null = null
+    try {
+      const stored = sessionStorage.getItem(key)
+      if (stored && (stored.startsWith('/form/') || stored.startsWith('/pay/'))) target = stored
+    } catch { /* ignore */ }
+    if (!target && !staffDevice) {
+      const token = readFormToken(codeParam)
+      if (token) target = `/form/${encodeURIComponent(token)}`
+    }
+    if (target) {
+      void navigate(target, { replace: true, state: { paymentCancelled: true } })
+    } else {
+      setPayPhase('cancelled')
+    }
+  }, [codeParam, paymentParam, staffDevice, navigate])
+
+  // Stripe done: bounded polling until the server confirms the payment (returning from Stripe is never proof of payment).
+  useEffect(() => {
+    if (!codeParam || paymentParam !== 'done') return
+    let cancelled = false
+    let pollTimer = 0
+    let attempt = 0
+    setPayPhase('polling')
+    setDialogOpen(false)
+    setError('')
+
+    const check = async () => {
+      try {
+        const data = await api.tracking.getByCode(codeParam)
+        if (cancelled) return
+        setLoaded(data)
+        const token = !staffDevice ? readFormToken(data.code) : null
+        const payView = token ? await api.pay.view(token).catch(() => null) : null
+        if (cancelled) return
+        const confirmed = data.paymentState === 'paid'
+          || (data.paymentState === 'deposit' && (!payView || payView.state === 'none' || payView.state === 'settled'))
+        if (confirmed) {
+          setPayPhase('confirmed')
+          setPhase('done')
+          return
+        }
+      } catch {
+        // Keep polling within the bound on transient errors.
+      }
+      attempt += 1
+      if (attempt < PAYMENT_POLL_MAX) {
+        pollTimer = window.setTimeout(() => { void check() }, PAYMENT_POLL_MS)
+      } else if (!cancelled) {
+        setPayPhase('late')
+        setPhase('done')
+      }
+    }
+    void check()
+    return () => {
+      cancelled = true
+      window.clearTimeout(pollTimer)
+    }
+  }, [codeParam, paymentParam, payPollKey, staffDevice])
+
+  useEffect(() => {
+    if (!codeParam || paymentParam === 'done') return
 
     let cancelled = false
     setPhase('checking')
@@ -67,7 +140,7 @@ export function TrackPage() {
         if (cancelled) return
         setLoaded(data)
         setError('')
-        if (formSaved) { setPhase('done'); return }
+        if (formSaved || paymentParam === 'cancelled') { setPhase('done'); return }
         setPhase('loading')
         timers.current.push(
           window.setTimeout(() => {
@@ -96,7 +169,7 @@ export function TrackPage() {
       timers.current.forEach(window.clearTimeout)
       timers.current = []
     }
-  }, [codeParam, reloadKey, t, locale, formSaved])
+  }, [codeParam, paymentParam, reloadKey, t, locale, formSaved])
 
   const loadedCode = loaded?.code
   const orderCancelled = loaded?.status === 'cancelled'
@@ -132,10 +205,10 @@ export function TrackPage() {
   const error = codeParam ? fetchError : ''
   // The confirmation lives inside the card, so it is focused once the card is on screen.
   useEffect(() => {
-    if (!formSaved || phase !== 'done' || savedFocused.current) return
+    if ((!formSaved && payPhase !== 'confirmed') || phase !== 'done' || savedFocused.current) return
     savedFocused.current = true
     savedNotice.current?.focus()
-  }, [formSaved, phase])
+  }, [formSaved, payPhase, phase])
 
   const status = view?.status ?? 'preparing'
   const isPost = view?.when.kind === 'post' || view?.delivery?.kind === 'post'
@@ -190,8 +263,38 @@ export function TrackPage() {
   const shippingFee = view && isPost && listTotal != null && view.items.every(item => item.cost != null) && listTotal - itemsSum > 0.005
     ? Math.round((listTotal - itemsSum) * 100) / 100 : undefined
 
-  // The form was saved even if loading the order fails: both cards confirm it, at the card's content width.
-  const savedBanner = formSaved ? <p ref={savedNotice} tabIndex={-1} className={styles.savedBanner} role="status">{t('formSavedBanner')}</p> : null
+  // The form was saved or payment confirmed: show the confirmation banner once at the top of the card.
+  const savedBanner = payPhase === 'confirmed'
+    ? <p ref={savedNotice} tabIndex={-1} className={styles.savedBanner} role="status">{t('payPaidBanner')}</p>
+    : payPhase === 'cancelled'
+      ? <p className={styles.savedBanner} role="status">{t('payCancelledBanner')}</p>
+      : formSaved
+        ? <p ref={savedNotice} tabIndex={-1} className={styles.savedBanner} role="status">{t('formSavedBanner')}</p>
+        : null
+
+  if (codeParam && (payPhase === 'polling' || payPhase === 'late')) {
+    const late = payPhase === 'late'
+    return (
+      <div className={styles.page}>
+        <section className={styles.card} role="status" aria-live="polite">
+          <div className={styles.art}>
+            <PaintingOrnament label={t('artPainting')} />
+          </div>
+          <div className={styles.details}>
+            <h1 className={styles.title}>{late ? t('payLateTitle') : t('payChecking')}</h1>
+            <p className={styles.sub}>{late ? t('payLateBody') : t('payCheckingBody')}</p>
+            {late ? (
+              <Button size="lg" fullWidth className={styles.openBtn} onClick={() => setPayPollKey(n => n + 1)}>
+                {t('payRecheck')}
+              </Button>
+            ) : (
+              <div className={styles.payLoader} aria-hidden="true"><i /><i /><i /></div>
+            )}
+          </div>
+        </section>
+      </div>
+    )
+  }
 
   return (
     <div className={styles.page}>

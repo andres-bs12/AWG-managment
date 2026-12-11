@@ -1,0 +1,124 @@
+.page {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.page > * {
+  min-width: 0;
+}
+
+.body {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.muted {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--type-hint-size);
+  line-height: var(--type-hint-line);
+}
+
+.error {
+  margin: 0;
+  color: var(--color-error);
+  font-weight: var(--type-label-weight);
+}
+
+.orderSummary {
+  display: grid;
+  margin: 0;
+  padding: 0 var(--space-4);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  text-align: left;
+}
+
+.orderSummary > div {
+  padding: var(--space-3) 0;
+}
+
+.orderSummary > div + div {
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.orderSummary dt {
+  color: var(--color-text-muted);
+}
+
+.orderSummary dd {
+  margin: 0;
+  font-weight: var(--type-label-weight);
+}
+
+.summaryStack {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.summaryStack dd {
+  text-align: left;
+  overflow-wrap: normal;
+}
+
+.extra {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--type-hint-size);
+  font-weight: var(--type-label-weight);
+  overflow-wrap: anywhere;
+}
+
+.payBreakdown {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-top: var(--space-3);
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.payBreakdown > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.payBreakdown dt {
+  color: var(--color-text-muted);
+}
+
+.payBreakdown dd {
+  margin: 0;
+  font-weight: var(--type-label-weight);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.payNow dt,
+.payNow dd {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.quietLink {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-weight: var(--type-button-weight);
+  text-decoration: underline;
+  text-decoration-color: var(--color-control-border);
+  text-underline-offset: var(--space-1);
+}
+
+.quietLink:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+  border-radius: var(--radius-small);
+}

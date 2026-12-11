@@ -237,14 +237,14 @@ test('a sale whose order already exists is never dropped or re-planned by a URL 
   }
   const item = makeCustom({ size: 'big', paintDate: '2026-11-28', paintStart: 13, paintEnd: 14, slotLocked: true })
   const order = { id: 'ord-1', code: 'AWGFIRST1', formToken: 'frm-first', total: 50 }
-  const saved = { items: [item], differentPickups: false, phase: 'qr', order, idempotencyKey: 'key-1', idempotencySignature: 'sig-1' }
+  const saved = { items: [item], differentPickups: false, phase: 'customer', order, idempotencyKey: 'key-1', idempotencySignature: 'sig-1' }
   const commands = ['fresh=1', 'date=2026-11-29&start=15&end=16', `date=2026-11-29&start=15&end=16&placeItem=${item.id}`]
   for (const command of commands) {
     store.set(SALE_DRAFT_KEY, JSON.stringify(saved))
     const draft = buildDraftFromParams(new URLSearchParams(command))
     // Nav "New sale" and a calendar slot both leave the created order, its QR and its paint slot as they are.
     assert.deepEqual(draft.order, order, command)
-    assert.equal(draft.phase, 'qr', command)
+    assert.equal(draft.phase, 'customer', command)
     assert.deepEqual([draft.items.length, draft.items[0].paintDate, draft.items[0].paintStart, draft.items[0].paintEnd], [1, '2026-11-28', 13, 14], command)
     assert.equal(draft.idempotencyKey, 'key-1', command)
     assert.ok(store.has(SALE_DRAFT_KEY), command)

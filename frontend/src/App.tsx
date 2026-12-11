@@ -9,6 +9,7 @@ const WaitlistPage = lazy(() => import('./pages/public/WaitlistPage').then(modul
 const BuyPage = lazy(() => import('./pages/public/BuyPage').then(module => ({ default: module.BuyPage })))
 const BuyThanksPage = lazy(() => import('./pages/public/BuyThanksPage').then(module => ({ default: module.BuyThanksPage })))
 const FormPage = lazy(() => import('./pages/public/FormPage').then(module => ({ default: module.FormPage })))
+const PayPage = lazy(() => import('./pages/public/PayPage').then(module => ({ default: module.PayPage })))
 import { HomePage } from './pages/public/HomePage'
 const TrackPage = lazy(() => import('./pages/public/TrackPage').then(module => ({ default: module.TrackPage })))
 const InventoryPage = lazy(() => import('./pages/staff/InventoryPage').then(module => ({ default: module.InventoryPage })))
@@ -62,6 +63,7 @@ export default function App() {
               <Route path="/track" element={<TrackPage />} />
               <Route path="/track/:code" element={<TrackPage />} />
               <Route path="/form/:token" element={<FormPage />} />
+              <Route path="/pay/:token" element={<PayPage />} />
             </Route>
             <Route path="/staff/login" element={<LoginPage />} />
             <Route element={<StaffGuard />}>

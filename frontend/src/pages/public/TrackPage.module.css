@@ -161,6 +161,12 @@ a.another:focus-visible { outline: none; box-shadow: var(--focus); }
 .codeRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .copyStatus { flex-basis: 100%; color: var(--color-text-muted); font-size: var(--type-hint-size); }
 .copyStatus:empty { display: none; }
+.payLoader { display: flex; justify-content: center; gap: var(--space-2); margin-top: var(--space-5); }
+.payLoader i { width: var(--space-3); height: var(--space-3); border-radius: var(--radius-circle); background: var(--color-primary); animation: payPulse 1.2s ease-in-out infinite; }
+.payLoader i:nth-child(2) { animation-delay: 0.2s; }
+.payLoader i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes payPulse { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .payLoader i { animation: none; opacity: 1; } }
 
 @media (min-width: 1024px) {
   .card { width: min(var(--layout-form-max), 100%); padding-inline: var(--space-6); }
@@ -169,6 +175,7 @@ a.another:focus-visible { outline: none; box-shadow: var(--focus); }
   .chip { justify-self: start; }
   .title { margin-top: var(--space-2); }
   .sub { margin-inline: 0; }
+  .payLoader { justify-content: flex-start; }
   .actions { flex-direction: row; align-items: center; gap: var(--space-4); }
   .another { width: auto; padding: 0 var(--space-1); }
   .emptyCard { display: block; max-width: var(--layout-status-max); }
