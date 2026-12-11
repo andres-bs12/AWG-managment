@@ -22,7 +22,13 @@ worktree `send-link-ui`). Prototipo: https://claude.ai/artifact/RGabYCb9x1AUAx6n
   `5e8bf50`; 186 Node, build, 69 E2E dirigidos). Fallo suelto de `sale-discount` (iPad horizontal) existe también sin
   Neon (2 de 6): «Continue» con piezas listas muestra «Checking ready ornaments. Try again in a moment.» mientras se
   recarga el stock. No es de Send link; queda como pendiente para el dueño.
-  En curso: suite E2E completa (`e2e-full-ui.log`). Revisión de Claude del código de Neon a partir de las 7:00.
+  Suite completa tras el pulido: 1328 bien, 132 mal (22 pruebas antiguas del paso 2 en 5 tamaños). Neon las adaptó
+  (4 commits `03fb151`..`8c8b742`, incluido un arreglo real de Suggested: capacidad por día, hora de cierre y Gaby en
+  el otro puesto) hasta agotar la cuota de Gemini (vuelve ~06:00). Imágenes de `/buy` renovadas tras compararlas.
+  03:45: corriendo otra vez la suite completa (`e2e-full-ui2.log`). Claude en pausa hasta las 05:40 (límite de 5 h).
+- [ ] 4b. Al reanudar: leer `e2e-full-ui2.log` y arreglar lo que falle; revisión de Claude del diff de Neon
+  (`git diff 912901d..HEAD -- frontend/src`, pantalla por pantalla con el navegador a 390 y 1180 px); segunda pasada
+  de Gemini sobre `e977a94` cuando vuelva su cuota.
 - [ ] 5. Revisión UX y de textos con Gemini (pantalla por pantalla, con las reglas del dueño); acordar y aplicar.
 - [ ] 6. Revisión de lógica con Gemini del backend desde `66437cb` y de la paridad del mock; corregir.
 - [ ] 7. Segunda pasada de Gemini solo sobre los arreglos.
