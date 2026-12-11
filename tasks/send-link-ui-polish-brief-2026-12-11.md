@@ -55,8 +55,8 @@ only if the problem is really there. In your report, list each item as done, alr
     done cards, order detail). Verify there is no hard-coded "Balance at pickup" or "Balance due" left.
 14. After sending, the docked bar has two buttons: "New sale" and "Open order"; "Copy link" sits in the waiting card.
 15. The staff note "Stripe asks for the e-mail." shows whenever the order has no e-mail, also with No e-mail ticked.
-16. WhatsApp text (German by default, English when the customer language is English). With a known first name
-    "Hallo Anna,", otherwise "Hallo!":
+16. WhatsApp text (German by default, English when the customer language is English). Keep your privacy choice: no
+    name in the text, it always starts "Hallo!" / "Hi!" (the examples below show where the greeting goes):
     - form only: "Hallo Anna, danke für deine Bestellung! Über diesen Link kannst du noch deine Fotos und Angaben
       schicken: <url>" ("… noch die fehlenden Angaben schicken" when photos are already there);
     - form then payment: "… Über diesen Link kannst du deine Angaben schicken und bezahlen: <url>" (deposit: "… und
