@@ -484,6 +484,17 @@ export function makeOrderCode() {
   return code
 }
 
+/** The latest painting end the calendar takes (23:45). */
+const LAST_PAINT_END = 23.75
+
+/**
+ * The latest a session may end on a date. A day holds a number of ornaments, not hours: while it has a slot free,
+ * a session that no longer fits inside the painting hours goes after them. Today the hours still count.
+ */
+function latestPaintEnd(date: string): number {
+  return date > todayDay().date ? LAST_PAINT_END : paintingDay(date).closeHour
+}
+
 export function findFreeSlot(
   date: string,
   durationHours: number,
@@ -492,6 +503,8 @@ export function findFreeSlot(
   extraBusy: { startHour: number; endHour: number }[] = [],
   ignoreBlockId?: string,
   beforeHour?: number,
+  /** Staff capacity check only: with a slot left by count, the session may go after the painting hours. */
+  byCount = false,
 ): CapacityResult {
   const setting = paintingDay(date)
   const ignored = ignoreBlockId && blocksForDate(date).some(block => block.id === ignoreBlockId && block.status !== 'finished') ? 1 : 0
@@ -515,7 +528,8 @@ export function findFreeSlot(
       status: 'not_started' as const,
     })),
   ].sort((a, b) => a.startHour - b.startHour)
-  const ceiling = Math.min(setting.closeHour, beforeHour ?? setting.closeHour)
+  const inHours = Math.min(setting.closeHour, beforeHour ?? setting.closeHour)
+  const firstGap = (ceiling: number): CapacityResult => {
   let cursor = floor
   const tryPlace = (start: number): CapacityResult | null => {
     const end = start + durationHours
@@ -551,6 +565,12 @@ export function findFreeSlot(
     remainingHours: remaining,
     message: `No free ${formatMinutes(Math.round(durationHours * 60))} slot on this day.`,
   }
+  }
+  const found = firstGap(inHours)
+  if (found.ok || !byCount) return found
+  // The day still has a slot by count: the session goes after the painting hours rather than nowhere.
+  const late = Math.min(latestPaintEnd(date), beforeHour ?? LAST_PAINT_END)
+  return late > inHours + 0.001 ? firstGap(late) : found
 }
 
 const PASSWORDS_KEY = 'awg-mock-passwords'
@@ -1134,6 +1154,7 @@ export function leftToPaint(): LeftToPaint {
       pickupHour: item.delivery.kind === 'market' ? item.delivery.pickupHour ?? null : null,
       marketName: pickup ? state.markets.find(row => row.id === pickup.marketId && row.kind === 'market')?.name ?? null : null,
       paymentState: order.paymentState,
+      handoffMarketDayId: pickup?.id ?? null,
     })
   }
   rows.sort((a, b) => (a.paintDate ?? '').localeCompare(b.paintDate ?? '')
@@ -1187,7 +1208,7 @@ export function moveBlock(blockId: string, date: string, requestedStart: number,
   const booked = hours.booked + (marketDayDate(block.marketDayId) === date ? 0 : 1)
   if (!hours.open) throw new Error('Painting is closed on this day.')
   if (booked > hours.maxPaintings) throw new Error('Daily painting limit reached.')
-  if ((!keepsStart && startHour < hours.openHour) || end > hours.closeHour) {
+  if ((!keepsStart && startHour < hours.openHour) || end > latestPaintEnd(date) + 0.001) {
     throw new Error('Outside painting hours')
   }
   if (hasPaintOverlap(busyPaintRanges(date), startHour, end, blockId)) {
@@ -1564,7 +1585,10 @@ function createSaleOrder(input: CreateSaleInput, orderId: string, code: string):
       const clashExisting = hasPaintOverlap(busyPaintRanges(md.date), row.paintStart, row.paintEnd, moving?.id)
       const deliveryDay = isPost ? { date: postWindow!.collectionDate! } : handoff
       const hours = paintingDay(md.date)
-      if (row.paintEnd <= row.paintStart || row.paintStart < hours.openHour || row.paintEnd > hours.closeHour ||
+      // By count: while the day is open and has a slot left, the session may end after the painting hours.
+      const sameDayNew = createdBlocks.filter(block => marketDayDate(block.marketDayId) === md.date).length
+      const slotLeft = hours.open && hours.booked + sameDayNew < hours.maxPaintings
+      if (row.paintEnd <= row.paintStart || row.paintStart < hours.openHour || row.paintEnd > (slotLeft ? latestPaintEnd(md.date) : hours.closeHour) + 0.001 ||
         md.date < today || (md.isToday && row.paintStart < DEMO_NOW_HOUR) ||
         (row.deliveryKind === 'vienna' && row.paintDate === handoff?.date) ||
         !deliveryDay || (isPost ? row.paintDate >= deliveryDay.date : row.paintDate > deliveryDay.date) ||
@@ -2236,7 +2260,7 @@ export function checkCapacity(input: {
 }): CapacityResult {
   const message = paintingLocationMessage(input.date, state.marketDays.find(day => day.id === input.handoffMarketDayId))
   if (message) return { ok: false, slot: null, remainingHours: 0, message }
-  return findFreeSlot(input.date, input.durationHours, input.afterHour, undefined, input.extraBusy, undefined, input.beforeHour)
+  return findFreeSlot(input.date, input.durationHours, input.afterHour, undefined, input.extraBusy, undefined, input.beforeHour, true)
 }
 
 export function findMoveSuggestion(input: {

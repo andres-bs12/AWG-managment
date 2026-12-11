@@ -92,7 +92,7 @@ public class MarketService {
             MarketDay day = existingDays.get(row.date());
             List<MarketDay> stalls = index.marketDaysOn(row.date());
             List<MarketDay> postSaveStalls = postSaveStalls(stalls, existing, name, day, row);
-            String conflict = paintingConflict(row.date(), postSaveStalls, items);
+            String conflict = paintingConflict(index, row.date(), postSaveStalls, items);
             if (conflict == null) conflict = pickupConflict(index, day, row, items);
             if (conflict != null) throw new BadRequestException(conflict);
             if (stalls.isEmpty() && hasViennaDeliveries(row.date(), items)) {
@@ -184,7 +184,7 @@ public class MarketService {
         }
         if (!lastStall) {
             List<MarketDay> remaining = stalls.stream().filter(d -> !d.getId().equals(day.getId())).toList();
-            String conflict = paintingConflict(day.getDate(), remaining, items);
+            String conflict = paintingConflict(index, day.getDate(), remaining, items);
             if (conflict != null) throw new BadRequestException(conflict);
         }
     }
@@ -227,9 +227,12 @@ public class MarketService {
         return out;
     }
 
-    private String paintingConflict(LocalDate date, List<MarketDay> postChangeStalls, List<OrderItem> items) {
+    private String paintingConflict(CalendarIndex index, LocalDate date, List<MarketDay> postChangeStalls, List<OrderItem> items) {
         var rule = paintingDayRepository.findById(date).orElse(null);
         double[] hours = AgendaService.effectivePaintingHours(date, rule, postChangeStalls,
+                Optional.empty(), props.shop().primaryPickupMarketId());
+        // By count a session may already sit after the painting hours: only one this change pushes out is a conflict.
+        double[] was = AgendaService.effectivePaintingHours(date, rule, index.marketDaysOn(date),
                 Optional.empty(), props.shop().primaryPickupMarketId());
         double open = hours[0];
         double close = hours[1];
@@ -239,7 +242,9 @@ public class MarketService {
             if (paintsOn(i, date)) {
                 double s = Hours.of(i.getPaintStart().toLocalTime());
                 double e = Hours.of(i.getPaintEnd().toLocalTime());
-                if (s < open - Hours.EPS || e > close + Hours.EPS) return label + ": a paint session sits outside " + span;
+                boolean pushedBefore = s < open - Hours.EPS && s >= was[0] - Hours.EPS;
+                boolean pushedAfter = e > close + Hours.EPS && e <= was[1] + Hours.EPS;
+                if (pushedBefore || pushedAfter) return label + ": a paint session sits outside " + span;
             }
         }
         return null;

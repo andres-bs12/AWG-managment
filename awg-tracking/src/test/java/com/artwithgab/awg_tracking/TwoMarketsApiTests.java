@@ -147,8 +147,9 @@ class TwoMarketsApiTests extends ApiTestSupport {
         // Book a CUSTOM ornament on the overlap date (SAT 10:00-11:00, picked up at Rathausplatz on SUN).
         String rathausSunDay = dayId(staff, SUN);
         saleOk(staff, customItem(false, SAT, 10.0, 11.0, "market", rathausSunDay, 15.0));
-        // A slot outside the effective hours (18:00-19:00, inside Rathausplatz but outside Zeta Stall's 10:00-18:00) is rejected.
-        assertThat(sale(staff, customItem(false, SAT, 18.0, 19.0, "market", rathausSunDay, 18.5)).getResponse().getStatus())
+        // A slot before the effective hours is rejected (09:00-10:00, before Zeta Stall's 10:00-18:00). After them
+        // a day with a slot left takes the session by count: see SlotsByCountApiTests.
+        assertThat(sale(staff, customItem(false, SAT, 9.0, 10.0, "market", rathausSunDay, 18.5)).getResponse().getStatus())
                 .isEqualTo(400);
 
         // Editing Zeta Stall to 11:00-18:00 would strand the 10:00-11:00 painting.

@@ -70,6 +70,11 @@ Este archivo destila lo que salió mal y lo que el dueño corrigió una y otra v
 - **No solo se pintan mascotas** (2026-12-11): textos neutros («dein Motiv», «Fotos für die Kugel», «your ornament»);
   nunca «dein Tier», «your pet» ni «Haustier» en textos al cliente, al staff ni en títulos de la web. Los dibujos de
   gato y perro son solo ejemplos.
+- **No explicar lo que la pantalla ya muestra** (dueño, 2026-12-11, sobre los huecos de New sale: «utilizas muchísimo
+  texto para sobreexplicar, ya te dije que tienes que arreglar eso»): «Pickup today 17:00», no «Pickup today, Fri 18 Dec
+  from 17:00» (la fecha de hoy ya está delante); «Post Tue 22», no «It leaves by Post on…». Una etiqueta se escribe en
+  su forma más corta y se usa igual en la ficha, el diálogo y el aviso. Un diálogo de confirmación lleva el título con
+  la pregunta y, como mucho, una línea con lo único que cambia («Post Tue 22 stays.»); nada de «No e-mail is sent…».
 - **Ningún precio ni tarifa escrito a mano** (2026-12-11): precios de las bolas, recargo por nombre y Post se editan en
   Stock y cambian en todas partes; las pantallas los leen del servidor y un pedido ya creado conserva su precio.
 
@@ -258,6 +263,22 @@ cruzada; la revisión la hace otro modelo y, si dice «not safe to ship», hay s
   rechaza con `ONLINE_PAYMENT_OPEN`; solo se acepta registrar dinero que ya llegó online y está en revisión.
 - **No inventar restricciones de negocio:** «Post solo paga completo» le quitó al staff el depósito que el dueño sí
   quería. Una regla que quita una opción al staff la decide el dueño, no el agente.
+- **Huecos de pintura por cantidad (dueño, 2026-12-11: «ya dijimos que pinta 3, por tiempo no funciona mucho»).** En
+  New sale → «Free slots» un día tiene N huecos, no horas:
+  - Cada hueco es una ficha en un sitio fijo; la que se toca se queda donde estaba. «Free» sin hora: la hora la da el
+    servidor y solo importa para la recogida en mercado.
+  - Los pedidos se reconocen **por la foto**, no por el código: ficha = foto + cómo se entrega («Pickup today 17:00»,
+    «Post Tue 22») + código en pequeño. En teléfono, solo la foto; un toque muestra el resto y «Move to another slot».
+  - Sin contador «2 of 4 free»: solo «Today» y «Full». Tres días al principio y «Show 3 more days»; nunca scroll infinito.
+  - La ficha con detalles sale al dejar el ratón quieto ~0,6 s, no al pasar por encima.
+  - Al tocar el hueco del último adorno con recogida en mercado se pregunta la hora ahí mismo: horas imposibles
+    bloqueadas («not painted yet», «already past»), la sugerida marcada, un toque la fija.
+  - Un adorno ya reservado se mueve **arrastrándolo** (ratón: directo; dedo: mantener pulsado, como en la Agenda) o con
+    toque → «Move to another slot». Siempre pregunta antes; si se recoge ese mismo día avisa, y si no llegaría a la
+    hora solo se mueve junto con una hora más tarde (nunca después del cierre). Después de su entrega: «Not possible».
+  - **Nada cambia de sitio al empezar a arrastrar** (ni barras que aparecen ni botones que desaparecen): la lista
+    saltaba bajo el dedo y el adorno caía en otro hueco. El desplazamiento automático solo arranca cuando el puntero
+    viaja hacia el borde, y mueve el contenedor que de verdad hace scroll (la página staff no usa el de la ventana).
 - **Pedido entregado = solo lo útil (dueño, 2026-11-26).** En el detalle de un pedido ya entregado (`order.handedOver`) no se muestran controles que ya no aplican: ni «Production», ni «No reference photo», ni «Adjust production status», ni el bloque «Handover» de cada adorno, ni «Cancel order» deshabilitado. Un personalizado conserva solo «View reference». **Una acción aparece una sola vez por pantalla:** «Undo handover» vive solo abajo del todo, discreto y en rojo (donde iría «Cancel order»), porque solo sirve para corregir errores. El panel Pickup no se repite: el resumen de arriba ya dice «Picked up» con mercado, día y hora. No hay desplegable «Order info» (el canal va en «Sold at», con «Web shop» para la web; la forma de pago en la cabecera de Payment, «Paid · Cash»), el resumen tiene una celda «Sold at» separada por línea con «Change» a la derecha (sin panel abajo), igual que la celda del total para cambiar el precio, las tarjetas no dejan huecos vacíos, «Customer form» desaparece al entregar y «Correct payment» es un botón, no un desplegable.
 
 ## 8. Registro de correcciones nuevas
@@ -371,3 +392,4 @@ Añadir aquí, con fecha, cada corrección nueva del dueño hasta integrarla en 
 - 2026-12-09 (dueño: «muéstrame el diseño para testear antes de implementar, antes también testéalo tú con edge cases»): **un cambio de interacción se prueba primero como prototipo.** Antes de tocar la app: un prototipo interactivo publicado como artifact privado (abre en su iPad por HTTPS), probado por el agente en escritorio, iPad y teléfono con casos límite (teclado, toque, ratón, movimiento reducido, textos largos). Se implementa solo tras su «aprobado», igual que el prototipo.
 - 2026-12-09 (dueño, pantalla de pintar: «esos dos marcos con botones e info no son necesarios cuando está pintando y usan un espaciado exagerado»): **en una pantalla de trabajo las barras no le quitan sitio al trabajo.** Flotan sobre el contenido y se van solas; vuelven con un toque, apuntando al borde con el ratón o con el teclado, y se quedan mientras se usan. Trabajar el contenido (arrastrar, pellizcar, rueda, doble toque) nunca las trae de vuelta. Y **los datos que se miran de un vistazo van como fichas visuales**, no como frases: color y brillo como una bolita, tamaño con un ícono.
 - 2026-12-09 (suite E2E con 21 fallos en pruebas que el cambio no tocaba): **antes de investigar fallos sueltos en páginas ajenas al cambio, mirar el disco (`df -h`).** Con el Mac al 99 % Playwright no pudo escribir sus trazas (`ENOSPC: no space left on device`) y cayeron pruebas de formulario, ventas y persistencia. Sin espacio: correr con `--trace=off`, no borrar nada que no sea propio y dejar la suite completa al CI (`gh workflow run CI --ref <rama>`).
+- 2026-12-11 (dueño, huecos por cantidad): las reglas quedaron en §1 («No explicar lo que la pantalla ya muestra») y §7 («Huecos de pintura por cantidad»). Dos lecciones de proceso: (a) **una regla nueva del servidor se busca también en los validadores que la contradicen** (`MarketService.paintingConflict` rechazaba editar un mercado si una sesión quedaba fuera de horario; con sesiones «por cantidad» después del horario habría bloqueado cualquier edición); (b) **un fallo E2E que solo aparece con varios procesos se repite solo y en la rama base antes de culpar al cambio** (la franja de días de la Agenda a 360 px falla por tiempos bajo carga en ambas ramas).

@@ -37,6 +37,8 @@ public record LeftToPaintRowDto(
         Double pickupHour,
         String marketName,
         /** The order's payment: paid, deposit or unpaid. */
-        PaymentState paymentState
+        PaymentState paymentState,
+        /** The market day of a pickup, to change its hour; null for Post and Vienna. */
+        String handoffMarketDayId
 ) {
 }

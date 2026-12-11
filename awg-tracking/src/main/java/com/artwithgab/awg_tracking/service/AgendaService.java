@@ -45,6 +45,9 @@ public class AgendaService {
 
     static final String PAINT_NOT_AT_THIS_MARKET = "PAINT_NOT_AT_THIS_MARKET";
 
+    /** The latest painting end the calendar takes (23:45, the last quarter of the day). */
+    static final double LAST_PAINT_END = 23.75;
+
     /** A busy painting range on one date. */
     record Busy(String id, double start, double end) {
     }
@@ -158,6 +161,16 @@ public class AgendaService {
         double paintingCloseHour(LocalDate date) {
             return effectivePaintingHours(date, paintingDays.get(date), index.marketDaysOn(date),
                     index.dayByDate(date), primaryPickupMarketId())[1];
+        }
+
+        /**
+         * The latest a session may end on a date. A day holds a number of ornaments, not hours (owner, 2026-12-11):
+         * while it has a slot free, a session that no longer fits inside the painting hours (a name makes it longer,
+         * earlier sessions left odd gaps) goes after them. Today the hours still count: the ornament has to be
+         * finished while Gaby paints.
+         */
+        double latestPaintEnd(LocalDate date) {
+            return date.isAfter(index.today()) ? LAST_PAINT_END : paintingCloseHour(date);
         }
 
         List<Busy> busyOn(LocalDate date, String ignoreId) {
@@ -320,7 +333,20 @@ public class AgendaService {
         }
         List<Busy> extra = req.extraBusy() == null ? List.of()
                 : req.extraBusy().stream().map(b -> new Busy("draft", b.startHour(), b.endHour())).toList();
-        return findFreeSlot(s, req.date(), req.durationHours(), req.afterHour(), null, extra, null, req.beforeHour());
+        MarketDay day = s.index().dayByDate(req.date()).orElse(null);
+        CapacityResultDto inHours = findFreeSlot(s, req.date(), day, req.durationHours(), req.afterHour(), extra, null, req.beforeHour());
+        if (inHours.ok() || day == null || !s.paintingOpen(req.date())
+                || s.paintingsOn(req.date(), null) + extra.size() >= s.maxPaintings(req.date())) return inHours;
+        // The day still has a slot by count: staff place the session after the painting hours rather than nowhere.
+        // Only here: the web shop and Make room keep to the painting hours.
+        double ceiling = Math.min(s.paintingCloseHour(req.date()), req.beforeHour() == null ? LAST_PAINT_END : req.beforeHour());
+        double late = Math.min(s.latestPaintEnd(req.date()), req.beforeHour() == null ? LAST_PAINT_END : req.beforeHour());
+        if (late <= ceiling + Hours.EPS) return inHours;
+        double open = s.paintingOpenHour(req.date());
+        List<Busy> busy = new ArrayList<>(s.busyOn(req.date(), null));
+        busy.addAll(extra);
+        busy.sort(Comparator.comparingDouble(Busy::start));
+        return firstGap(day, busy, Math.max(open, req.afterHour() == null ? open : req.afterHour()), req.durationHours(), late);
     }
 
     /** Port of findFreeSlot: first gap of durationHours between afterHour and beforeHour on that date. */
@@ -348,7 +374,11 @@ public class AgendaService {
         busy.addAll(extraBusy);
         busy.sort(Comparator.comparingDouble(Busy::start));
         double ceiling = Math.min(close, beforeHour == null ? close : beforeHour);
+        return firstGap(day, busy, floor, duration, ceiling);
+    }
 
+    /** The first gap of {@code duration} from {@code floor} that ends by {@code ceiling}. */
+    private static CapacityResultDto firstGap(MarketDay day, List<Busy> busy, double floor, double duration, double ceiling) {
         double cursor = floor;
         for (Busy b : busy) {
             if (b.end() <= cursor) continue;
@@ -510,7 +540,8 @@ public class AgendaService {
                             i.getDeliveryKind(), i.getHandoffDate() == null ? null : i.getHandoffDate().toString(),
                             market && i.getPickUpTime() != null ? Hours.of(i.getPickUpTime()) : null,
                             market ? index.pickupDay(i).map(d -> d.getMarket().getName()).orElse(null) : null,
-                            order.getPaymentState());
+                            order.getPaymentState(),
+                            market ? index.pickupDay(i).map(d -> d.getId().toString()).orElse(null) : null);
                 }).toList();
         return new LeftToPaintDto(index.today().toString(), rows, shippingService.postCutoff(index.today()));
     }
@@ -575,7 +606,7 @@ public class AgendaService {
         double start = keepsStart ? currentStart : Hours.snap(startHour);
         double end = start + duration;
         // A session already under way may have started before the painting hours of today were changed.
-        if ((!keepsStart && start < s.paintingOpenHour(date) - Hours.EPS) || end > s.paintingCloseHour(date) + Hours.EPS) {
+        if ((!keepsStart && start < s.paintingOpenHour(date) - Hours.EPS) || end > s.latestPaintEnd(date) + Hours.EPS) {
             throw new BadRequestException("Outside painting hours");
         }
         if (s.busyOn(date, blockId.toString()).stream().anyMatch(b -> Hours.overlap(start, end, b.start(), b.end()))) {

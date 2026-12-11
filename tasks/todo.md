@@ -1,5 +1,10 @@
 # Tareas AWG
 
+## Viernes 11 dic (lo primero)
+
+- [ ] **Dueño:** probar los huecos por cantidad en el iPad real (arrastrar con el dedo) y dar la orden de mezclar/desplegar la rama `feat/slots-by-count-2026-12-11`.
+- [ ] **Decisión del dueño:** ¿la tienda web debe tomar el hueco más temprano («lo ponemos en el más temprano y lo calculamos desde ahí»)? Hoy `ShopService.plan` pinta lo más cerca posible de la entrega. Encargo aparte: cambia fechas que ve el cliente antes de pagar.
+
 ## Miércoles 9 dic (lo primero)
 
 Contexto en [AGENTS.md → Domingo 6 dic, mediodía](../AGENTS.md).

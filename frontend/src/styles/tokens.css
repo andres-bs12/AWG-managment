@@ -329,6 +329,11 @@
   --size-staff-slot-cards: 560px;
   --size-staff-hover-card: 280px;
   --size-staff-paid-mark: 20px;
+  /* New sale slots: a tile with the ornament's photo and how it leaves; on phones only the photo. */
+  --size-staff-sale-tile: 200px;
+  --size-staff-sale-photo: 40px;
+  --size-staff-sale-photo-phone: 48px;
+  --size-staff-sale-dot: 14px;
   --type-staff-figure-size: 1.75rem;
   --type-staff-figure-line: 1.2;
   --type-staff-mark-size: 0.75rem;

@@ -1,4 +1,5 @@
 .wrap {
+  position: relative;
   display: grid;
   gap: var(--space-2);
   margin-top: var(--space-3);
@@ -19,11 +20,78 @@
   font-weight: 600;
 }
 
+.moved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  color: var(--staff-ok);
+  font-size: var(--type-staff-meta-size);
+  font-weight: 600;
+}
+
+.textBtn {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--staff-ink);
+  font: inherit;
+  font-size: var(--type-staff-meta-size);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.textBtn:focus-visible,
+.add:focus-visible,
+.free:focus-visible,
+button.tile:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.textBtn:disabled,
+.add:disabled,
+.free:disabled,
+button.tile:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The ornament being moved, above the days while its new slot is chosen. */
+.moveHead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-control) solid var(--color-selected);
+  border-radius: var(--radius-control);
+  background: var(--color-selected-surface);
+  font-weight: 400;
+}
+
+.moveHead p {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  min-width: 0;
+}
+
+.moveHead p > span {
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
+}
+
 .days {
   list-style: none;
   margin: 0;
   padding: 0 var(--space-4);
-  border: 1px solid var(--staff-line);
+  border: var(--border-thin) solid var(--staff-line);
   border-radius: var(--radius-control);
   background: var(--staff-surface);
   font-weight: 400;
@@ -35,7 +103,7 @@
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) 0;
-  border-top: 1px solid var(--staff-line);
+  border-top: var(--border-thin) solid var(--staff-line);
 }
 
 .days > .day:first-child {
@@ -57,6 +125,11 @@
   line-height: var(--type-staff-meta-line);
 }
 
+.label .full {
+  color: var(--staff-danger);
+  font-weight: 600;
+}
+
 .day[data-today='true'] .label strong {
   color: var(--staff-selected);
 }
@@ -64,6 +137,7 @@
 .tiles {
   display: flex;
   flex-wrap: wrap;
+  align-items: stretch;
   gap: var(--space-2);
   min-width: 0;
 }
@@ -75,10 +149,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  width: var(--size-staff-slot-tile);
-  min-height: var(--touch);
-  padding: var(--space-1) var(--space-6) var(--space-1) var(--space-1);
-  border: 1px solid var(--color-control-border);
+  width: var(--size-staff-sale-tile);
+  min-height: var(--touch-lg);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-thin) solid var(--color-control-border);
   border-radius: var(--radius-small);
   background: var(--staff-surface);
   color: var(--staff-ink);
@@ -88,13 +162,66 @@
   text-align: start;
 }
 
+button.tile {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  button.tile:hover:not(:disabled) {
+    border-color: var(--staff-ink);
+  }
+
+  .free:hover:not(:disabled) {
+    background: var(--color-success-surface);
+  }
+}
+
+/* Draggable tiles: a long press is ours, not the browser's menu or text selection; a swipe still scrolls. */
+.tile[data-draggable='true'] {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+}
+
+.wrap[data-dragging='true'] .tile[data-draggable='true'] {
+  cursor: grabbing;
+}
+
+.free[data-over='true'] {
+  border-style: solid;
+  border-color: var(--color-selected);
+  background: var(--color-selected-surface);
+  box-shadow: inset 0 0 0 var(--border-thin) var(--color-selected);
+}
+
+/* The photo that follows the pointer while an ornament is dragged. */
+.ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  margin: calc(-1 * var(--space-6)) 0 0 calc(-1 * var(--space-6));
+  border-radius: var(--radius-small);
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+  opacity: 0.92;
+}
+
 .tile[data-ours='true'] {
-  padding-right: var(--space-2);
+  border-color: var(--color-selected);
+  background: var(--color-selected-surface);
 }
 
 .tile[data-selected='true'] {
-  border: var(--border-control) solid var(--color-selected);
-  background: var(--color-selected-surface);
+  box-shadow: inset 0 0 0 var(--border-thin) var(--color-selected);
+}
+
+.tile[data-moving='true'] {
+  border-style: dashed;
+  border-color: var(--staff-ink);
+  background: var(--color-warning-surface);
 }
 
 .tileText {
@@ -104,13 +231,11 @@
 
 .tileText strong {
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.tileText span {
+.tileText > span {
   color: var(--staff-muted);
+  font-size: var(--type-staff-mark-size);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -118,34 +243,33 @@
 
 .free {
   justify-content: center;
-  padding: var(--space-1) var(--space-3);
-  border: 1px dashed var(--staff-ok);
+  border: var(--border-thin) dashed var(--staff-ok);
   color: var(--staff-ok);
   font-weight: 600;
   cursor: pointer;
 }
 
-@media (hover: hover) {
-  .free:hover:not(:disabled) {
-    background: var(--color-success-surface);
-  }
-}
-
-.free:focus-visible {
-  outline: none;
-  box-shadow: var(--focus);
-}
-
-.free:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 .held {
   justify-content: center;
-  padding: var(--space-1) var(--space-3);
   background: var(--staff-held-pattern), var(--staff-surface);
   color: var(--staff-muted);
+}
+
+.add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch);
+  min-height: var(--touch-lg);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--staff-selected);
+  font: inherit;
+  font-size: var(--type-staff-meta-size);
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .none {
@@ -154,89 +278,216 @@
   font-size: var(--type-staff-meta-size);
 }
 
-.photo {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--space-6);
-  height: var(--space-6);
+.narrow,
+.number {
+  display: none;
 }
 
-.photo img {
-  width: var(--space-6);
-  height: var(--space-6);
-  border-radius: var(--radius-circle);
+/* The photo is how staff recognise an order; the dot is the ornament's colour. */
+.photo,
+.photoLarge {
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--size-staff-sale-photo);
+  height: var(--size-staff-sale-photo);
+}
+
+.photoLarge {
+  width: var(--space-8);
+  height: var(--space-8);
+}
+
+.photo img,
+.photoLarge img,
+.noPhoto {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-small);
   object-fit: cover;
   background: var(--staff-slot-idle);
 }
 
-.swatch {
+.noPhoto {
+  border: var(--border-thin) dashed var(--color-control-border);
+  background: var(--staff-surface);
+}
+
+.colour {
+  position: absolute;
+  right: calc(-1 * var(--space-1));
+  bottom: calc(-1 * var(--space-1));
+  width: var(--size-staff-sale-dot);
+  height: var(--size-staff-sale-dot);
+  border: var(--border-control) solid var(--staff-surface);
+  border-radius: var(--radius-circle);
+  box-shadow: 0 0 0 var(--border-thin) var(--ornament-swatch-border);
+}
+
+/* No photo yet: the colour alone, in the middle. */
+.noPhoto + .colour {
+  inset: 0;
+  margin: auto;
   width: var(--space-5);
   height: var(--space-5);
-  border: 1px solid var(--ornament-swatch-border);
-  border-radius: var(--radius-circle);
+  border: 0;
 }
 
-.paid {
+.hover {
   position: absolute;
-  top: var(--space-1);
-  right: var(--space-2);
+  z-index: 5;
   display: grid;
-  place-items: center;
-  width: var(--size-staff-paid-mark);
-  height: var(--size-staff-paid-mark);
-  border-radius: var(--radius-circle);
-  background: var(--staff-slot-idle);
+  gap: var(--space-1);
+  width: var(--size-staff-hover-card);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--staff-ink);
+  color: var(--staff-surface);
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
+  font-weight: 400;
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+
+.hover strong {
+  font-weight: 600;
+}
+
+.dialogBody {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.dialogBody p {
+  margin: 0;
+}
+
+.cardHead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.facts {
+  display: grid;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.facts > span + span {
   color: var(--staff-muted);
-  font-size: var(--type-staff-mark-size);
-  font-weight: 700;
-  line-height: 1;
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
 }
 
-.paid[data-paid='true'] {
-  background: var(--staff-ok);
-  color: var(--color-on-primary);
+.facts .waitingText {
+  color: var(--staff-warn);
+  font-weight: 600;
 }
 
+.dialogBody[data-tone='careful'] .askText,
+.dialogBody[data-tone='bad'] .askText {
+  padding: var(--space-3);
+  border-radius: var(--radius-small);
+  background: var(--color-warning-surface);
+}
+
+.dialogBody[data-tone='bad'] .askText {
+  background: var(--color-error-surface);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: flex-end;
+}
+
+/* Phones: a photo per slot is enough; a tap shows the rest. */
 @media (max-width: 640px) {
   .days {
     padding: 0;
     border: 0;
-    border-top: 1px solid var(--staff-line);
+    border-top: var(--border-thin) solid var(--staff-line);
     border-radius: 0;
     background: none;
   }
 
   .day {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
   }
 
-  .days > .day:first-child {
-    border-top: 0;
-  }
-
-  .tiles {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .label {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
   }
 
   .tile,
   .free,
-  .held {
-    width: 100%;
-    min-width: 0;
+  .held,
+  .add {
+    justify-content: center;
+    width: var(--touch-lg);
+    height: var(--touch-lg);
+    min-height: 0;
+    padding: 0;
   }
 
-  .tile {
-    gap: var(--space-1);
-    padding-right: calc(var(--size-staff-paid-mark) + var(--space-1));
+  .add {
+    border: var(--border-thin) solid var(--staff-line);
+    background: var(--staff-surface);
   }
 
-  .tile[data-ours='true'] {
-    padding-right: var(--space-2);
+  .tileText,
+  .wide {
+    display: none;
   }
 
-  .paid {
-    right: var(--space-1);
+  .narrow {
+    display: inline;
+  }
+
+  .photo {
+    width: var(--size-staff-sale-photo-phone);
+    height: var(--size-staff-sale-photo-phone);
+  }
+
+  .photo img + .colour {
+    right: 0;
+    bottom: 0;
+  }
+
+  .number {
+    position: absolute;
+    top: calc(-1 * var(--space-2));
+    right: calc(-1 * var(--space-2));
+    display: grid;
+    place-items: center;
+    width: var(--size-staff-paid-mark);
+    height: var(--size-staff-paid-mark);
+    border-radius: var(--radius-circle);
+    background: var(--color-selected);
+    color: var(--color-on-primary);
+    font-size: var(--type-staff-mark-size);
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .moveHead {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .moveHead > button {
+    grid-column: 1 / -1;
+  }
+
+  .actions > button {
+    flex: 1 1 100%;
   }
 }
