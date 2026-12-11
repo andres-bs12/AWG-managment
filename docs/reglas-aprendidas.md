@@ -62,6 +62,15 @@ Este archivo destila lo que salió mal y lo que el dueño corrigió una y otra v
 - **Alemán por defecto**, «du/dein», Gaby en primera persona sin empalagar; inglés británico. Nunca texto inglés del servidor en una página alemana (traducir códigos con `lib/apiError.ts`).
 - **Texto legal:** los textos publicados son la referencia. Los cambios pendientes de revisión del asesor se registran en `tasks/todo.md`.
 - **Cada acción dice lo que hace** («Kugel Luna ändern», no «Ändern» suelto); una sola acción «… ändern» por tarjeta de revisión.
+- **Sin etiquetas de estado que suenan raras** (2026-12-11): «Already agreed» / «Schon vereinbart» le pareció «rarísimo»; lo
+  acordado se muestra como filas simples («Abholung», «Rest bei der Abholung»), sin título encima.
+- **El botón de pago no nombra al proveedor** (2026-12-11): «Weiter zur Zahlung · 25,00 €» / «Weiter zur Anzahlung · …»,
+  nunca «Mit Stripe bezahlen», y sin línea «Sicher bezahlen mit Stripe» debajo.
+- **No solo se pintan mascotas** (2026-12-11): textos neutros («dein Motiv», «Fotos für die Kugel», «your ornament»);
+  nunca «dein Tier», «your pet» ni «Haustier» en textos al cliente, al staff ni en títulos de la web. Los dibujos de
+  gato y perro son solo ejemplos.
+- **Ningún precio ni tarifa escrito a mano** (2026-12-11): precios de las bolas, recargo por nombre y Post se editan en
+  Stock y cambian en todas partes; las pantallas los leen del servidor y un pedido ya creado conserva su precio.
 
 ## 2. Espaciado y geometría
 
@@ -106,6 +115,14 @@ Este archivo destila lo que salió mal y lo que el dueño corrigió una y otra v
 - Vista previa: gato/perro ilustrado, **nunca la foto subida**; fondo teñido por el color; giro de esfera; nombre en cursiva artística. En móvil la vista previa grande no es sticky.
 - Solo el nombre pagado del reverso es editable (máx. de letras editable en Stock, 5 por defecto desde 2026-11-23; nunca escribir el número fijo en código ni en copy); también es `petName`. No volver a pedir el nombre del animal por separado.
 - Tarjetas de revisión compactas: un «… ändern» junto al título, atributos combinados («Rot · Glänzend»), sin repetir el nombre, fotos sin título.
+- **Un solo modelo de entrada en un formulario** (2026-12-11, «hay muchos modelos distintos de input, es rarísimo»):
+  lo que el staff ya puso aparece prellenado en los mismos campos (fotos en las casillas, nombre, contacto, dirección),
+  nunca como bloques de resumen con «Ändern» mezclados con campos. Los datos que el cliente no edita (tamaño, color,
+  acabado) van en una tarjeta informativa. Varios «Change» con estilos o posiciones distintas en una pantalla son un
+  error.
+- **Filas etiqueta–valor con valores largos** (2026-12-11, «se ve muy mal así»): en móvil, un valor largo (lugar, día y
+  hora) va debajo de su etiqueta, a la izquierda y a todo el ancho; solo los importes cortos van a la derecha. Cada
+  parte («ab 16:00», «Sa., 12. Dez.») se mantiene unida; la línea solo se corta en los « · ».
 - Un atajo «Frühester Termin» + calendario, no varios atajos casi iguales.
 - Restricciones explicadas una vez, junto a la decisión, con (?) (p. ej. envíos solo dentro de Austria). Ayudas (?) junto a lo que explican, nunca sueltas bajo un párrafo.
 - `/form` se usa en el iPad del puesto por gente mayor: extremadamente claro; tras guardar, ir a `/track/CODE`.
@@ -203,11 +220,31 @@ cruzada; la revisión la hace otro modelo y, si dice «not safe to ship», hay s
 - Inglés, formato de dinero inglés, botones grandes de 56 px, diálogos con una **X arriba a la derecha** (44 px), Escape y toque fuera para cerrar sin actuar; ya no hay botón «Not yet» (dueño, 2026-11-12: le hacía perder tiempo), sin texto repetido (fecha/subtítulo/colores junto a muestras).
 - Separadores (·) nunca empiezan una línea (`StaffText`). Hover solo en dispositivos con hover.
 - Lo que el staff guarda se guarda solo (autoguardado) y avisa de conflictos (`STOCK_CHANGED`, `@Version`).
+- **Un flujo, dos preguntas** (Send link, 2026-12-10): los tipos de cliente (mayores, QR en el puesto, QR a casa,
+  WhatsApp/Instagram) no son flujos separados; New sale pregunta *quién llena los datos* («Customer details», un solo
+  lugar y un solo botón) y *cómo paga* («Here» o «Send link»). Nunca dos acciones de «llenar el formulario» en una
+  pantalla ni pedir el mismo dato dos veces.
+- **La dirección de Post nunca se pide en New sale:** la pone el staff en «Customer details» (clientes mayores) o el
+  cliente en su formulario.
+- **«No e-mail» / «No phone»:** casillas discretas solo en el formulario del staff, para clientes mayores; nunca un
+  correo inventado (llegaría a un desconocido o rebotaría y dañaría el envío).
+- **Dar las dos formas de elegir cuando el dueño quiere rapidez** («leave me both options»): lo automático por defecto y
+  lo manual al lado con una pastilla («Suggested | Free slots»), con la elección visible siempre arriba.
+- **No inventar restricciones de negocio:** «Post solo paga completo» le quitó al staff el depósito que el dueño sí
+  quería. Una regla que quita una opción al staff la decide el dueño, no el agente.
 - **Pedido entregado = solo lo útil (dueño, 2026-11-26).** En el detalle de un pedido ya entregado (`order.handedOver`) no se muestran controles que ya no aplican: ni «Production», ni «No reference photo», ni «Adjust production status», ni el bloque «Handover» de cada adorno, ni «Cancel order» deshabilitado. Un personalizado conserva solo «View reference». **Una acción aparece una sola vez por pantalla:** «Undo handover» vive solo abajo del todo, discreto y en rojo (donde iría «Cancel order»), porque solo sirve para corregir errores. El panel Pickup no se repite: el resumen de arriba ya dice «Picked up» con mercado, día y hora. No hay desplegable «Order info» (el canal va en «Sold at», con «Web shop» para la web; la forma de pago en la cabecera de Payment, «Paid · Cash»), el resumen tiene una celda «Sold at» separada por línea con «Change» a la derecha (sin panel abajo), igual que la celda del total para cambiar el precio, las tarjetas no dejan huecos vacíos, «Customer form» desaparece al entregar y «Correct payment» es un botón, no un desplegable.
 
 ## 8. Registro de correcciones nuevas
 
 Añadir aquí, con fecha, cada corrección nueva del dueño hasta integrarla en la sección de arriba.
+
+- 2026-12-10/11 (Send link, revisión del prototipo con el dueño; reglas integradas en §1, §5 y §7): además, **un
+  prototipo para el dueño empieza donde empieza el flujo real** («desde los ítems») y se parece a la app real; sus
+  datos de ejemplo ejercitan la función (la primera versión de «Free slots» no tenía ningún hueco libre que tocar); se
+  prueba con clics reales, también saliendo de una pantalla sin pulsar Guardar (así se perdía lo escrito y el enlace
+  seguía diciendo «Form, then payment» con todo lleno) y cambiando de ficha u opción (un script que toca el elemento
+  equivocado no prueba nada). Las listas de fechas van en orden y cada hora con su día. Ninguna frase explicativa bajo
+  un título («Everything is optional. It saves as you type…»).
 
 - 2026-11-12 (v3.1): Statistics en móvil: texto que se salía de los tiles y página demasiado larga → filtro por secciones y resumen compacto (§2).
 - 2026-11-12 (v3.1): diálogos de staff se cierran con X, Escape o toque fuera; «Not yet» eliminado.
