@@ -29,12 +29,15 @@ worktree `send-link-ui`). Prototipo: https://claude.ai/artifact/RGabYCb9x1AUAx6n
 - [~] 4b. Suite completa (04:02): 1450 bien, 10 mal, todas en `sale-discount` (venta solo de piezas listas: «Continue»
   a veces no avanza con mucha carga). Falla igual sin el trabajo de Neon (3 de 60 con carga); probé mantener la lista
   de stock anterior y empeoró (29 de 60), así que lo descarté. Queda como pendiente aparte, no es de Send link.
-  Falta: revisión de Claude del diff de Neon
+  A las 07:00 (cuota semanal nueva): revisión de Claude del código de Neon con el brief
+  `claude-ui-review-brief.md` del scratchpad (incluye bloquear por adorno en la página de Customer details). Luego: revisión de Claude del diff de Neon
   (`git diff 912901d..HEAD -- frontend/src`, pantalla por pantalla con el navegador a 390 y 1180 px); segunda pasada
   de Gemini sobre `e977a94` cuando vuelva su cuota.
 - [ ] 5. Revisión UX y de textos con Gemini (pantalla por pantalla, con las reglas del dueño); acordar y aplicar.
 - [ ] 6. Revisión de lógica con Gemini del backend desde `66437cb` y de la paridad del mock; corregir.
-- [ ] 7. Segunda pasada de Gemini solo sobre los arreglos.
+- [x] 7. Segunda pasada de Gemini sobre los arreglos (1 bloqueo, 4 a corregir, 2 menores): arreglados en `2a61477`
+  (454 pruebas). Bloqueo: el guardia de revisión miraba filas ya resueltas. También bloqueo por adorno en Customer
+  details y paridad del mock. Panel de pago: con enlace abierto se puede registrar dinero en revisión (`5dc6dd8`).
 - [ ] 8. Fusionar la rama de pantallas en `feat/send-link-2026-12-10`, pruebas completas, push, CI y PR (sin fusionar).
 - [ ] 9. Informe de la mañana (abajo).
 
