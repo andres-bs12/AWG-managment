@@ -448,7 +448,7 @@ function CancelOrderDialog({ busy, order, items, onClose, onConfirm }: { busy: b
   return <StaffDialog title="Cancel order?" busy={busy} onClose={onClose} preventEscape>
     <p>The order and payment record will be kept. Painting reservations are released. This cannot be undone.</p>
     <p>Received: {formatEur(paid, 'en')}.{paid > 0 ? ` Refund it manually${order.source === 'web' || order.paymentMethod === 'card' ? ' in Stripe' : ''}; cancelling does not issue a refund.` : ''}{order.onlinePayment ? ' The payment link stops working.' : ''}</p>
-    <p>{items.length} {items.length === 1 ? 'ornament' : 'ornaments'} are cancelled. Only unpainted bases and eligible finished stock return to inventory.</p>
+    <p>{items.length} {items.length === 1 ? 'ornament is' : 'ornaments are'} cancelled. Only unpainted bases and eligible finished stock return to inventory.</p>
     {painted.length > 0 && <p>Painting already started: {painted.map(item => item.petName || `${colorLabel(item.color ?? '')} · ${finishLabel(item.finish ?? 'shiny')} ornament`).join(', ')}. These bases will not be restocked.</p>}
     <Field label="Reason (optional)" htmlFor="cancel-reason"><textarea id="cancel-reason" rows={3} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} disabled={busy} /></Field>
     <Button tone="staff" variant="danger" disabled={busy} onClick={() => onConfirm(reason)}>{busy ? 'Cancelling…' : 'Cancel order'}</Button>

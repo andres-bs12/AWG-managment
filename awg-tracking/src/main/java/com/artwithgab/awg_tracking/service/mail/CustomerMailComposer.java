@@ -126,8 +126,8 @@ public class CustomerMailComposer {
         var calendar = new CalendarIndex(days.findAllWithMarket(), LocalDateTime.now(clock.withZone(zone)));
         String site = props.shop().publicBaseUrl() == null ? "" : props.shop().publicBaseUrl().replaceAll("/+$", "");
         List<OrderItem> items = order.getOrderItems();
-        List<CustomerMailTemplates.Line> lines = items.stream().map(i -> new CustomerMailTemplates.Line(title(i, en), detail(i, en), i.getCost(),
-                i.getCustomColor() == null ? null : i.getCustomColor().name().toLowerCase(java.util.Locale.ROOT))).toList();
+        List<CustomerMailTemplates.Line> lines = items.stream().map(i -> new CustomerMailTemplates.Line(title(i, en), specs(i, en), i.getCost(),
+                i.getItemKind() == ItemKind.CUSTOM)).toList();
 
         CustomerMailTemplates.Pickup pickup = items.stream()
                 .filter(i -> i.getDeliveryKind() == DeliveryKind.MARKET || i.getDeliveryKind() == DeliveryKind.DELIVERY)
@@ -183,16 +183,26 @@ public class CustomerMailComposer {
         return (en ? "Finished ornament" : "Fertige Kugel") + (number == null ? "" : " " + number);
     }
 
-    private static String detail(OrderItem item, boolean en) {
-        List<String> parts = new ArrayList<>();
-        if (item.getOrnamentSize() != null) parts.add(com.artwithgab.awg_tracking.service.OrnamentSizeLabels.label(item.getOrnamentSize(), en));
-        if (item.getCustomColor() != null) parts.add(color(item.getCustomColor(), en));
-        if (item.getCustomFinish() != null) parts.add(item.getCustomFinish() == CustomFinish.SHINY ? (en ? "Shiny" : "Glänzend") : (en ? "Matte" : "Matt"));
+    /** The details of one ornament as labelled rows: size, colour with finish, and the name on the back. */
+    private static List<CustomerMailTemplates.Spec> specs(OrderItem item, boolean en) {
+        List<CustomerMailTemplates.Spec> specs = new ArrayList<>();
+        if (item.getOrnamentSize() != null) {
+            specs.add(new CustomerMailTemplates.Spec(en ? "Size" : "Größe", com.artwithgab.awg_tracking.service.OrnamentSizeLabels.label(item.getOrnamentSize(), en)));
+        }
+        String finish = item.getCustomFinish() == null ? null
+                : item.getCustomFinish() == CustomFinish.SHINY ? (en ? "Shiny" : "Glänzend") : (en ? "Matte" : "Matt");
+        if (item.getCustomColor() != null) {
+            specs.add(new CustomerMailTemplates.Spec(en ? "Colour" : "Farbe", color(item.getCustomColor(), en) + (finish == null ? "" : " · " + finish),
+                    item.getCustomColor().name().toLowerCase(java.util.Locale.ROOT)));
+        } else if (finish != null) {
+            specs.add(new CustomerMailTemplates.Spec(en ? "Finish" : "Oberfläche", finish));
+        }
         if (item.isWithName()) {
             String name = item.getNameInOrnament();
-            parts.add(name == null || name.isBlank() ? (en ? "with name" : "mit Namen") : (en ? "name " : "Name ") + name);
+            // Booked with a name the customer has not written into the form yet.
+            specs.add(new CustomerMailTemplates.Spec("Name", name == null || name.isBlank() ? (en ? "not given yet" : "noch offen") : name));
         }
-        return String.join(" · ", parts);
+        return specs;
     }
 
     private static String color(CustomColor color, boolean en) {
