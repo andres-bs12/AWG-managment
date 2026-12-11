@@ -19,6 +19,7 @@ import { useLocale } from '../../i18n/LocaleContext'
 import { formatDateLabel, formatHour } from '../../lib/time'
 import { deliveryDatePhrase } from '../../lib/deliveryWindow'
 import { formatArrivalRange, TRACKING_BASE_URL } from '../../lib/postShipping'
+import { formNeeded, missingDetails } from '../../lib/sendLink'
 import type { PayView, TrackView } from '../../domain/types'
 import styles from './TrackPage.module.css'
 
@@ -60,7 +61,7 @@ export function TrackPage() {
   const [dialogOpen, setDialogOpen] = useState(!codeParam)
   const [copyMessage, setCopyMessage] = useState('')
   /** The form of this order, for the phone that holds its link: still to be sent, or sent and still open to changes. */
-  const [formLink, setFormLink] = useState<{ code: string; token: string; sent: boolean } | null>(null)
+  const [formLink, setFormLink] = useState<{ code: string; token: string; sent: boolean; needsForm: boolean } | null>(null)
   /** Payment view from this phone's token: open online payment CTA and deposit breakdown on Track. */
   const [payInfo, setPayInfo] = useState<{ code: string; token: string; view: PayView } | null>(null)
 
@@ -186,9 +187,16 @@ export function TrackPage() {
     // What it answers also corrects what this phone believes: sent from another device, closed, or gone.
     api.forms.getForm(token)
       .then(form => {
+        const missing = missingDetails({
+          customer: form.customer,
+          items: form.items ?? [form.item],
+          needsAddress: form.needsAddress,
+          address: form.address,
+        })
+        const needsForm = !form.alreadySubmitted && formNeeded(missing)
         if (form.alreadySubmitted || !form.editable) settleFormLink(token)
         // Also clears what an earlier look at this order left on screen: the form may have closed since.
-        if (!cancelled) setFormLink(form.editable ? { code: loadedCode, token, sent: form.alreadySubmitted } : null)
+        if (!cancelled) setFormLink(form.editable ? { code: loadedCode, token, sent: form.alreadySubmitted, needsForm } : null)
       })
       .catch(error => {
         const end = formLinkEnd(error)
@@ -354,20 +362,20 @@ export function TrackPage() {
             </span>
             <h1 className={styles.title}>{view.customerName && view.customerName !== 'Walk-in' ? t('trackGreeting', { name: view.customerName }) : (locale === 'de' ? 'Deine Bestellung' : 'Your order')}</h1>
 
-            {status === 'cancelled' ? <p>{t('orderCancelledBody')}</p> : <ProgressSteps labels={steps} current={stepIndex} label={t('shopProgress')} />}
+            {status === 'cancelled' ? <p>{t('orderCancelledBody')}</p> : payOpen ? null : <ProgressSteps labels={steps} current={stepIndex} label={t('shopProgress')} />}
 
             {payOpen && activePay ? (
               <div className={styles.formMissing}>
-                {form && !form.sent ? <InsetNote><p>{t('trackFormMissing')}</p></InsetNote> : null}
+                {form?.needsForm ? <InsetNote><p>{t('trackFormMissing')}</p></InsetNote> : null}
                 <ButtonLink
-                  to={form && !form.sent ? `/form/${encodeURIComponent(activePay.token)}` : `/pay/${encodeURIComponent(activePay.token)}`}
+                  to={form?.needsForm ? `/form/${encodeURIComponent(activePay.token)}` : `/pay/${encodeURIComponent(activePay.token)}`}
                   size="lg"
                   fullWidth
                 >
                   {t(activePay.view.mode === 'deposit' ? 'payContinueDeposit' : 'payContinueFull', { amount: money(activePay.view.amountDue) })}
                 </ButtonLink>
               </div>
-            ) : form && !form.sent ? <div className={styles.formMissing}>
+            ) : form?.needsForm ? <div className={styles.formMissing}>
               <InsetNote><p>{t('trackFormMissing')}</p></InsetNote>
               <ButtonLink to={`/form/${encodeURIComponent(form.token)}`} fullWidth>{t('trackFormOpen')}</ButtonLink>
             </div> : null}

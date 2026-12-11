@@ -81,7 +81,7 @@ export function OnlinePaymentCard({
       phone: customer.phone,
       linkUrl,
       purpose: needsForm ? 'form_and_pay' : 'pay',
-      mode: online.mode,
+      mode: online?.mode,
       hasPhotos: !missing.includes('photos'),
     })
     window.open(url, '_blank', 'noopener,noreferrer')

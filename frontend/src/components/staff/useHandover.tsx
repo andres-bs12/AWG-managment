@@ -185,7 +185,6 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
           state={{ from: `${location.pathname}${location.search}` }}
           tone="staff"
           variant="secondary"
-          onClick={dismiss}
         >
           Add address
         </ButtonLink>

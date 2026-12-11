@@ -8,7 +8,7 @@ import { apiError } from '../../lib/apiError'
 import { deliveryDatePhrase } from '../../lib/deliveryWindow'
 import { formLinkEnd, formLinkGone, type FormLinkEnd } from '../../lib/formLinkEnd'
 import { formatArrivalRange } from '../../lib/postShipping'
-import { isSafeCheckoutUrl } from '../../lib/sendLink'
+import { formNeeded, isSafeCheckoutUrl, missingDetails } from '../../lib/sendLink'
 import { formatDateLabel, formatHour } from '../../lib/time'
 import { CONTACT_EMAIL, InstagramIcon, INSTAGRAM_URL, MailIcon } from '../../components/public/InstagramLink'
 import { OrderReceipt } from '../../components/public/OrderReceipt'
@@ -68,7 +68,15 @@ function CustomerPay({ token }: { token: string }) {
         settleFormLink(token)
       }
       if (payData.state === 'none') {
-        if (formData?.editable && !formData.alreadySubmitted) {
+        const stillNeedsForm = Boolean(
+          formData?.editable && !formData.alreadySubmitted && formNeeded(missingDetails({
+            customer: formData.customer,
+            items: formData.items ?? [formData.item],
+            needsAddress: formData.needsAddress,
+            address: formData.address,
+          })),
+        )
+        if (stillNeedsForm) {
           void navigate(`/form/${encodeURIComponent(token)}${staffHandoff ? '?staff=1' : ''}`, { replace: true })
         } else {
           void navigate(`/track/${encodeURIComponent(payData.code)}${staffHandoff ? '?staff=1' : ''}`, { replace: true })

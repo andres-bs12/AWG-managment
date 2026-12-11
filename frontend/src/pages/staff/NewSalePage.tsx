@@ -2297,7 +2297,7 @@ function DeliveryCard({
     const agenda = agendaDays.find((row) => row.marketDay.date === date)
     if (!agenda) return 'Checking availability…'
     const rule = paintingDays.find(row => row.date === date)
-    if (!rule) return agenda.slots.length === 1 ? '1 painting session scheduled' : `${agenda.slots.length} painting sessions scheduled`
+    if (!rule) return agenda.slots.length === 1 ? '1 session' : `${agenda.slots.length} sessions`
     return rule.open ? `${rule.booked}/${rule.maxPaintings} paintings booked` : 'Painting closed'
   }
 
