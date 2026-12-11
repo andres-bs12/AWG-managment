@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { PaymentMethod } from '../../domain/types'
+import { apiError } from '../../lib/apiError'
 import { formatEur } from '../../lib/money'
 import { paymentSummary } from '../../lib/paymentSummary'
 import { TRACKING_NUMBER_REGEX } from '../../lib/postShipping'
@@ -58,7 +59,17 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       await api.orders.setHandedOver(pending.bundle.order.id, pending.target, ids, sendTracking, collect && method ? method : undefined)
       setPending(null)
       await onChanged({ orderId: pending.bundle.order.id, code: pending.bundle.order.code, target: pending.target, itemIds: ids })
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not update handover.') }
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code
+      const text = apiError(err, 'en', 'Could not update handover.').text
+      if (code === 'ONLINE_PAYMENT_ARRIVED') {
+        setPending(null)
+        onError(text)
+        await onChanged({ orderId: pending.bundle.order.id, code: pending.bundle.order.code, target: pending.target, itemIds: ids })
+      } else {
+        setError(text)
+      }
+    }
     finally { lock.current = false; setBusy(false) }
   }
   async function request(id: string, target: boolean, itemId?: string, initialIds?: string[], initialTracking?: string) {
@@ -67,7 +78,7 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
     lock.current = true; setBusy(true); onError('')
     try {
       const bundle = await api.orders.getOrderBundle(id)
-      if (target && (bundle.order.checkoutStatus === 'pending' || bundle.order.checkoutStatus === 'review' || bundle.order.paymentReview)) throw new Error('Check the online payment in Stripe before handover.')
+      if (target && (bundle.order.checkoutStatus === 'pending' || bundle.order.checkoutStatus === 'review' || bundle.order.paymentReview || bundle.order.onlinePaymentReview)) throw new Error('Check the online payment in Stripe before handover.')
       const bundlePostItems = bundle.items.filter(item => item.delivery.kind === 'post')
       const bundlePostReady = bundlePostItems.length > 0 && bundlePostItems.every(item => item.productionStatus === 'finished')
       if (target && itemId && bundlePostItems.some(item => item.id === itemId) && !bundlePostReady) {

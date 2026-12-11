@@ -5,7 +5,9 @@ import { useLocation, useParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import { useStaffRefresh } from '../../lib/useStaffRefresh'
 import { StaffDialog } from '../../components/staff/StaffDialog'
-import { CustomerHandoff } from '../../components/staff/CustomerHandoff'
+import { CustomerDetailsCard } from '../../components/staff/CustomerDetailsCard'
+import { OnlinePaymentCard } from '../../components/staff/OnlinePaymentCard'
+import { OnlinePaymentDialog } from '../../components/staff/OnlinePaymentDialog'
 import { useItemStatus } from '../../components/staff/useItemStatus'
 import { useHandover } from '../../components/staff/useHandover'
 import { InsetNote } from '../../components/public/PublicForm'
@@ -15,13 +17,13 @@ import { StaffNoteDialog } from '../../components/staff/StaffNoteDialog'
 import { useStaffClock } from '../../lib/staffClock'
 import { ChangePriceDialog } from '../../components/staff/ChangePriceDialog'
 import { OrderPaymentPanel } from '../../components/staff/OrderPaymentPanel'
-import { QrCode } from '../../components/staff/QrCode'
 import { StaffBackLink } from '../../components/staff/StaffBackLink'
 import { Button } from '../../components/ui/Button'
 import { ButtonLink } from '../../components/ui/ButtonLink'
 import { Field } from '../../components/ui/Field'
 import { marketOrnamentLabel } from '../../domain/marketStock'
 import type { Market, MarketDay } from '../../domain/types'
+import { apiError } from '../../lib/apiError'
 import { viennaDate } from '../../lib/sales'
 import { formatDateLabel } from '../../lib/time'
 import { handoffArrivalLabel, handoffLabel } from '../../lib/handoff'
@@ -53,8 +55,8 @@ function OrderDetail({ id }: { id: string }) {
   const [busy, setBusy] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [priceOpen, setPriceOpen] = useState(false)
+  const [requestOnlineOpen, setRequestOnlineOpen] = useState(false)
   const actionLock = useRef(false)
-  const [copied, setCopied] = useState(false)
   const [addressCopied, setAddressCopied] = useState(false)
   const [trackingDraft, setTrackingDraft] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
@@ -88,7 +90,11 @@ function OrderDetail({ id }: { id: string }) {
       setNotice(message)
       return true
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Could not save. Please try again.')
+      const code = (err as { code?: string } | null)?.code
+      setActionError(apiError(err, 'en', 'Could not save. Please try again.').text)
+      if (code === 'ONLINE_PAYMENT_ARRIVED') {
+        try { setBundle(await api.orders.getOrderBundle(id)) } catch { /* ignore reload failure */ }
+      }
       return false
     } finally {
       actionLock.current = false
@@ -141,20 +147,26 @@ function OrderDetail({ id }: { id: string }) {
   // Sold and handed over in the same minute (a ready-made stall sale): the summary already says when, so the line below does not repeat it.
   const createdShown = !handedOverAt || Math.abs(handedOverAt.getTime() - createdAt.getTime()) >= 60000
   const createdText = createdShown ? `Created ${new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Vienna' }).format(createdAt)} (Vienna)` : null
-  const formUrl = `${window.location.origin}/form/${order.formToken}`
   // Unconfirmed online payments hold their slot but are not ready for painting or delivery yet.
-  const paymentHeld = !order.handedOver && (order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || Boolean(order.paymentReview))
-  const production = paymentHeld
-    ? (order.checkoutStatus === 'pending' ? 'Waiting for online payment' : 'Payment review')
-    : postShipped
-      ? 'Shipped'
-      : order.handedOver
-        ? (viennaItem ? 'Delivered' : 'Handed over')
-        : allFinished
-          ? (postItem ? 'Ready to ship' : viennaItem ? 'Ready for delivery' : 'Ready for pickup')
-          : formWaiting
-            ? 'Waiting for form'
-            : 'In the workshop'
+  const webPaymentHeld = !order.handedOver && (order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || Boolean(order.paymentReview))
+  const awaitingOnline = !order.handedOver && Boolean(order.onlinePayment)
+  const onlinePaintHeld = awaitingOnline && !order.onlinePayment?.processing
+  const paymentHeld = webPaymentHeld || Boolean(order.onlinePaymentReview)
+  const production = order.onlinePaymentReview
+    ? 'Payment review'
+    : awaitingOnline
+      ? 'Awaiting payment'
+      : webPaymentHeld
+        ? (order.checkoutStatus === 'pending' ? 'Waiting for online payment' : 'Payment review')
+        : postShipped
+          ? 'Shipped'
+          : order.handedOver
+            ? (viennaItem ? 'Delivered' : 'Handed over')
+            : allFinished
+              ? (postItem ? 'Ready to ship' : viennaItem ? 'Ready for delivery' : 'Ready for pickup')
+              : formWaiting
+                ? 'Waiting for form'
+                : 'In the workshop'
 
   async function cancelOrder(reason: string) {
     if (actionLock.current) return
@@ -168,8 +180,12 @@ function OrderDetail({ id }: { id: string }) {
       setCancelOpen(false)
       setNotice('Order cancelled.')
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Could not cancel order.')
+      const code = (err as { code?: string } | null)?.code
+      setActionError(apiError(err, 'en', 'Could not cancel order.').text)
       setCancelOpen(false)
+      if (code === 'ONLINE_PAYMENT_ARRIVED') {
+        try { setBundle(await api.orders.getOrderBundle(id)) } catch { /* ignore reload failure */ }
+      }
     } finally { actionLock.current = false; setBusy(false) }
   }
 
@@ -199,26 +215,25 @@ function OrderDetail({ id }: { id: string }) {
     <ButtonLink to={`/track/${order.code}`} tone="staff" variant="ghost">View customer tracking ↗</ButtonLink>
   </article>
 
-  const formContent = <div className={styles.share}>
-    <QrCode value={formUrl} />
-    <div className={styles.shareActions}>
-      <CustomerHandoff token={order.formToken} />
-      <Button tone="staff" variant="secondary" onClick={() => {
-        setActionError('')
-        void navigator.clipboard.writeText(formUrl).then(() => setCopied(true)).catch(() => setActionError('Could not copy. Open the customer form to share its link.'))
-      }}>{copied ? 'Link copied' : 'Copy form link'}</Button>
-      <span role="status" className={styles.muted}>{copied ? 'Link copied to clipboard.' : ''}</span>
-    </div>
-  </div>
+  const needsAddress = Boolean(deliveryItem)
+  const showDetailsCard = hasForm || needsAddress || Boolean(customer.phone.trim() || customer.email.trim() || customer.name.trim())
+  const canRequestOnline = stallSale && !order.onlinePayment && !order.handedOver && !order.onlinePaymentReview && remaining > 0
+
+  async function reloadOrder(message?: string) {
+    setBundle(await api.orders.getOrderBundle(id))
+    if (message) setActionError(message)
+  }
 
   return <article className={styles.page}>
     <StaffBackLink />
     <header className={styles.hero}>
       <div><h1 title={order.code}>{order.code}</h1><p className={styles.customer} title={customer.name}>{customer.name || 'Customer details pending'}</p></div>
-      <span className={styles.status} data-ready={allFinished || order.handedOver}>{production}</span>
+      <span className={styles.status} data-ready={allFinished || order.handedOver} data-warn={awaitingOnline || order.onlinePaymentReview ? 'true' : undefined}>{production}</span>
     </header>
     {order.needsReview ? <InsetNote tone="warning"><p role="status">New web order, paid online. Check the photos and the pickup or Post details.</p><Button tone="staff" disabled={busy} onClick={() => void runAction(() => api.orders.markReviewed(order.id), 'Marked as reviewed.')}>Mark reviewed</Button></InsetNote> : null}
+    {order.onlinePaymentReview ? <InsetNote tone="warning"><p role="alert">An online payment for this order needs to be checked in Stripe.</p><Button tone="staff" disabled={busy} onClick={() => void runAction(() => api.orders.markReviewed(order.id), 'Marked as reviewed.')}>Mark reviewed</Button></InsetNote> : null}
     {order.paymentReview ? <InsetNote tone="warning"><p role="alert">Stripe reported a payment that does not match this order. Check it in Stripe, then record it as paid or deposit (or cancel the order). It remains held on the agenda until resolved.</p></InsetNote> : null}
+    {awaitingOnline && order.onlinePayment?.overdue ? <InsetNote tone="warning"><p role="status">No online payment for 2 days.</p></InsetNote> : null}
     <div className={styles.overview} data-delivery={Boolean(deliveryItem)} data-sold="true">
       <div><span>{order.handedOver ? (postItem ? 'Handed to Post' : deliveryItem ? 'Delivered' : 'Picked up') : postItem ? 'Post shipping' : deliveryItem ? 'Delivery' : 'Pickup'}</span><div className={styles.cellRow}><strong><StaffText>{handedOverText ?? (handoffs.join(' / ') || 'Not scheduled')}</StaffText></strong></div>
         {arrivalText ? <span className={styles.arrivalLine}>{arrivalText}</span> : null}
@@ -252,7 +267,33 @@ function OrderDetail({ id }: { id: string }) {
     </div>
     {loadError || actionError ? <p className={styles.error} role="alert">{actionError || loadError}</p> : null}
     {notice ? <p className={styles.notice} role="status">{notice}</p> : null}
-    {formWaiting ? <section className={styles.panel} aria-labelledby="pending-form"><h2 id="pending-form">Customer details needed</h2><p className={styles.muted}>Collect reference photos and personalisation before painting.</p>{formContent}</section> : null}
+    {showDetailsCard && !(walkInSale && order.handedOver && !customer.phone && !customer.email) ? (
+      <CustomerDetailsCard
+        orderId={order.id}
+        formToken={order.formToken}
+        customer={customer}
+        items={items}
+        needsAddress={needsAddress}
+        address={deliveryAddress ?? null}
+        fromPath={`/staff/orders/${order.id}`}
+        showFormLink={!order.onlinePayment && !order.handedOver && !paymentHeld}
+        showContact
+        editable={!order.handedOver}
+        headingId="order-customer-details"
+      />
+    ) : null}
+    {order.onlinePayment ? (
+      <OnlinePaymentCard
+        order={order}
+        customer={customer}
+        items={items}
+        needsAddress={needsAddress}
+        address={deliveryAddress ?? null}
+        busy={busy}
+        onChanged={async message => { setBundle(await api.orders.getOrderBundle(id)); setActionError(''); setNotice(message) }}
+        onReload={reloadOrder}
+      />
+    ) : null}
     <div className={styles.workspace}>
       <h2 id="order-items" className={styles.itemsTitle}>
         Ornaments
@@ -266,7 +307,7 @@ function OrderDetail({ id }: { id: string }) {
           // Ready-made pieces all go together at the stall, and once the whole order is handed over the single undo
           // lives in the order panel: in both cases the cards repeat no handover button.
           const canItemHandover = items.length > 1 && !onlyReadyMade && !order.handedOver && !(allPostOrder && !(item.handedOver ?? order.handedOver))
-          return <OrderItemCard key={item.id} item={{ ...item, handedOver: item.handedOver ?? order.handedOver }} onHandover={canItemHandover ? () => { void handover.request(id, !(item.handedOver ?? order.handedOver), item.id) } : undefined} block={blocks.find(block => block.orderItemId === item.id)} days={days} selected={item.id === navigationState?.itemId} navigationState={navigationState} busy={busy || itemStatus.unconfirmed} held={paymentHeld} orderDone={order.handedOver} sharedHandoff={handoffs.length === 1} onChangeHandoff={!paymentHeld && !(item.handedOver ?? order.handedOver) && item.delivery.kind === 'market' ? () => setHandoffItemId(item.id) : undefined} onEditStaffNote={() => setNoteItemId(item.id)} onStatus={status => { void itemStatus.setStatus(item.id, status) }} />
+          return <OrderItemCard key={item.id} item={{ ...item, handedOver: item.handedOver ?? order.handedOver }} onHandover={canItemHandover ? () => { void handover.request(id, !(item.handedOver ?? order.handedOver), item.id) } : undefined} block={blocks.find(block => block.orderItemId === item.id)} days={days} selected={item.id === navigationState?.itemId} navigationState={navigationState} busy={busy || itemStatus.unconfirmed} held={paymentHeld || onlinePaintHeld} orderDone={order.handedOver} sharedHandoff={handoffs.length === 1} onChangeHandoff={!paymentHeld && !(item.handedOver ?? order.handedOver) && item.delivery.kind === 'market' ? () => setHandoffItemId(item.id) : undefined} onEditStaffNote={() => setNoteItemId(item.id)} onStatus={status => { void itemStatus.setStatus(item.id, status) }} />
         })}
       </section>
       <aside className={styles.support} aria-label="Order management">
@@ -321,18 +362,12 @@ function OrderDetail({ id }: { id: string }) {
           ) : null}
           {order.handedOver ? null : paymentHeld ? <p className={styles.muted}>{order.checkoutStatus === 'pending' ? 'The customer has not finished paying online. It appears in deliveries once Stripe confirms the payment.' : 'Resolve the online payment below before delivery.'}</p> : <Button tone="staff" fullWidth variant={allFinished ? 'primary' : 'secondary'} disabled={busy || handover.busy || itemStatus.unconfirmed || !allFinished} onClick={() => { void handover.request(id, true, undefined, undefined, postItem ? trimmedTracking : undefined) }}>{postItem ? 'Handed to Post' : deliveryItem ? 'Mark delivered' : 'Mark picked up'}</Button>}
         </section>}
-        <OrderPaymentPanel order={order} busy={busy} onSetState={(state, method, amount) => runAction(() => api.payments.setPaymentState(id, state, method, amount), state === 'paid' ? 'Marked as paid.' : state === 'deposit' ? 'Deposit recorded.' : 'Marked as unpaid.')} />
-        {/* A walk-in sale with no phone or e-mail has no contact to show. */}
-        {walkInSale && !customer.phone && !customer.email ? null : <details className={styles.panel}>
-          <summary>Customer contact</summary>
-          <dl className={styles.contacts}>
-            <div><dt>Name</dt><dd>{customer.name || 'Waiting for form'}</dd></div>
-            <div><dt>Phone</dt><dd>{customer.phone ? <a href={`tel:${customer.phone}`}>{customer.phone}</a> : 'Waiting for form'}</dd></div>
-            <div><dt>Email</dt><dd>{customer.email ? <a href={`mailto:${customer.email}`}>{customer.email}</a> : 'Waiting for form'}</dd></div>
-          </dl>
-        </details>}
-        {/* The form link and QR only matter until the order is handed over. */}
-        {hasForm && !formWaiting && !order.handedOver ? <details className={styles.panel}><summary>Customer form <span className={styles.muted}>Completed</span></summary>{formContent}</details> : null}
+        <OrderPaymentPanel
+          order={order}
+          busy={busy}
+          onSetState={(state, method, amount) => runAction(() => api.payments.setPaymentState(id, state, method, amount), state === 'paid' ? 'Marked as paid.' : state === 'deposit' ? 'Deposit recorded.' : 'Marked as unpaid.')}
+          onRequestOnlinePayment={canRequestOnline ? () => setRequestOnlineOpen(true) : undefined}
+        />
         {/* No «Order info» disclosure (owner, 2026-11-26): where it was sold is in the summary, how it was paid in Payment. */}
         {createdText ? <p className={styles.muted}>{createdText}</p> : null}
         {/* A ready-made stall sale is taken away on the spot: the customer has nothing to track. */}
@@ -347,6 +382,19 @@ function OrderDetail({ id }: { id: string }) {
         </div>}
       </aside>
     </div>
+    {requestOnlineOpen ? (
+      <OnlinePaymentDialog
+        kind="request"
+        order={order}
+        customer={customer}
+        items={items}
+        needsAddress={needsAddress}
+        address={deliveryAddress ?? null}
+        onClose={() => setRequestOnlineOpen(false)}
+        onDone={async message => { setRequestOnlineOpen(false); setBundle(await api.orders.getOrderBundle(id)); setActionError(''); setNotice(message) }}
+        onArrived={async message => { setRequestOnlineOpen(false); await reloadOrder(message) }}
+      />
+    ) : null}
     {cancelOpen && <CancelOrderDialog busy={busy} order={order} items={items} onClose={() => setCancelOpen(false)} onConfirm={(reason) => { void cancelOrder(reason) }} />}
     {handoffItem && <ChangeHandoffDialog item={handoffItem} days={days} markets={markets} today={clock.date} nowHour={clock.hour}
       onClose={() => setHandoffItemId(null)}
@@ -393,7 +441,7 @@ function CancelOrderDialog({ busy, order, items, onClose, onConfirm }: { busy: b
   const painted = items.filter(item => item.kind === 'custom' && item.productionStatus !== 'not_started')
   return <StaffDialog title="Cancel order?" busy={busy} onClose={onClose} preventEscape>
     <p>The order and payment record will be kept. Painting reservations are released. This cannot be undone.</p>
-    <p>Received: {formatEur(paid, 'en')}.{paid > 0 ? ` Refund it manually${order.source === 'web' ? ' in Stripe' : ''}; cancelling does not issue a refund.` : ''}</p>
+    <p>Received: {formatEur(paid, 'en')}.{paid > 0 ? ` Refund it manually${order.source === 'web' || order.paymentMethod === 'card' ? ' in Stripe' : ''}; cancelling does not issue a refund.` : ''}{order.onlinePayment ? ' The payment link stops working.' : ''}</p>
     <p>{items.length} {items.length === 1 ? 'ornament' : 'ornaments'} are cancelled. Only unpainted bases and eligible finished stock return to inventory.</p>
     {painted.length > 0 && <p>Painting already started: {painted.map(item => item.petName || `${colorLabel(item.color ?? '')} · ${finishLabel(item.finish ?? 'shiny')} ornament`).join(', ')}. These bases will not be restocked.</p>}
     <Field label="Reason (optional)" htmlFor="cancel-reason"><textarea id="cancel-reason" rows={3} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} disabled={busy} /></Field>

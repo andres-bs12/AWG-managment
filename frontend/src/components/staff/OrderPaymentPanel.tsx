@@ -9,8 +9,13 @@ import { formatEur } from '../../lib/money'
 import { paymentSummary } from '../../lib/paymentSummary'
 import styles from './OrderPaymentPanel.module.css'
 
-type Props = { order: Order; busy: boolean; onSetState: (state: PaymentState, method: PaymentMethod | null, amountPaid?: number) => Promise<boolean>}
-export function OrderPaymentPanel({ order, busy, onSetState }: Props) {
+type Props = {
+  order: Order
+  busy: boolean
+  onSetState: (state: PaymentState, method: PaymentMethod | null, amountPaid?: number) => Promise<boolean>
+  onRequestOnlinePayment?: () => void
+}
+export function OrderPaymentPanel({ order, busy, onSetState, onRequestOnlinePayment }: Props) {
   const { paid, remaining } = paymentSummary(order)
   const [methodDraft, setMethod] = useState<PaymentMethod | null | undefined>(undefined)
   const method = methodDraft === undefined ? order.paymentMethod : methodDraft
@@ -54,13 +59,15 @@ export function OrderPaymentPanel({ order, busy, onSetState }: Props) {
     {pending ? <InsetNote><p>Waiting for online payment. Check Stripe; staff cannot record a payment while Checkout is pending.</p></InsetNote> : <>
       {remaining > 0 && <div className={styles.collect}>
         <p>Record payment after checking the money arrived.</p>
+        {order.onlinePayment ? <p className={styles.muted}>Recording a payment here stops the online payment.</p> : null}
         {/* A deposit order can only become paid: a one-option choice would look like a selected button. */}
         {order.paymentState === 'unpaid' ? <SegmentedControl legend="Record payment" name="record-state" value={state} onChange={setState} options={[{ value: 'paid', label: 'Paid' }, { value: 'deposit', label: 'Deposit' }]} /> : null}
         {methodField}{!method && <p>Choose cash or card to record a payment.</p>}{state === 'deposit' && depositField('payment-deposit')}
         <Button tone="staff" fullWidth disabled={busy || !method} onClick={() => update(state)}>{busy ? 'Saving…' : state === 'deposit' ? `Mark deposit · ${formatEur(Number.isFinite(amount) ? amount : 0, 'en')}` : `Mark paid · ${formatEur(remaining, 'en')}`}</Button>
       </div>}
       <div className={styles.corrections}>
-        <Button tone="staff" variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>Correct payment</Button>
+        {onRequestOnlinePayment ? <Button tone="staff" variant="secondary" disabled={busy} onClick={onRequestOnlinePayment}>Request online payment</Button> : null}
+        {paid > 0 || order.paymentState !== 'unpaid' ? <Button tone="staff" variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>Correct payment</Button> : null}
       </div>
       {open && <div className={styles.correctionForm}>
         <p>Use after checking the payment record. Corrections replace the recorded amount.</p>

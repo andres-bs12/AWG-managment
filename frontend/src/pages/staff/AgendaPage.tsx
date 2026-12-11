@@ -59,7 +59,10 @@ const LATE_LABELS: Partial<Record<ProductionStatus, string>> = {
   in_progress: 'Not finished',
 }
 
-function StatusTag({ status, late = false }: { status: ProductionStatus | 'delivered' | 'shipped'; late?: boolean }) {
+function StatusTag({ status, late = false, awaitingPayment = false }: { status: ProductionStatus | 'delivered' | 'shipped'; late?: boolean; awaitingPayment?: boolean }) {
+  if (awaitingPayment) {
+    return <span className={styles.statusTag} data-status="awaiting">Awaiting payment</span>
+  }
   const lateLabel = late ? LATE_LABELS[status as ProductionStatus] : undefined
   return <span className={styles.statusTag} data-status={status} data-late={lateLabel ? 'true' : undefined}>{lateLabel ?? STATUS_LABELS[status]}</span>
 }
@@ -1063,7 +1066,7 @@ export function AgendaPage() {
                               density !== 'short' && holdUntil && <span className={styles.handoff}>{holdUntil}</span>
                             ) : (
                               <>
-                                <StatusTag status={status} late={late} />
+                                <StatusTag status={status} late={late} awaitingPayment={Boolean(slot.order?.onlinePayment && status === 'not_started')} />
                                 {density === 'full' && customer && <span className={styles.customerName}>{customer}</span>}
                                 {density !== 'short' && handoffShort && <span className={styles.handoff}>{handoffShort}</span>}
                               </>

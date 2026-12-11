@@ -14,6 +14,7 @@
 .amount { display: flex; align-items: center; gap: var(--space-2); border: var(--border-thin) solid var(--staff-line); border-radius: var(--radius); padding-left: var(--space-3); }
 .amount input { width: 100%; min-width: 0; min-height: var(--touch); border: 0; background: transparent; color: inherit; font: inherit; padding: var(--space-2); }
 .error { font-size: var(--type-staff-meta-size); color: var(--staff-danger); }
+.muted { font-size: var(--type-staff-meta-size); color: var(--staff-muted); }
 @media (max-width: 639px) { .panel { padding: var(--space-4); } }
 .corrections { display: flex; flex-wrap: wrap; gap: var(--space-3); padding-top: var(--space-4); border-top: var(--border-thin) solid var(--staff-line); }
 .correctionForm { display: grid; gap: var(--space-3); padding-top: var(--space-4); }

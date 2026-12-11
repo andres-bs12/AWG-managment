@@ -4,6 +4,7 @@
 .customer { margin: 0; overflow-wrap: anywhere; }
 .status { padding: var(--space-2) var(--space-3); border-radius: var(--radius-pill); background: var(--staff-hover); color: var(--staff-muted); font-weight: 600; font-size: var(--type-staff-meta-size); text-align: center; }
 .status[data-ready='true'] { color: var(--staff-ok); }
+.status[data-warn='true'] { background: var(--color-warning-surface); color: var(--staff-warn); }
 .overview { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); background: var(--staff-surface); border: var(--border-thin) solid var(--staff-line); border-radius: var(--radius); }
 .overview > div { display: grid; align-content: start; gap: var(--space-1); padding: var(--space-4); min-width: 0; }
 .overview > div + div { border-left: var(--border-thin) solid var(--staff-line); }

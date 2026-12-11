@@ -397,6 +397,11 @@
   color: var(--staff-slot-idle-ink);
 }
 
+.statusTag[data-status='awaiting'] {
+  background: var(--color-warning-surface);
+  color: var(--staff-warn);
+}
+
 .statusTag[data-status='in_progress'] {
   background: var(--staff-slot-painting);
   color: var(--staff-slot-painting-ink);
