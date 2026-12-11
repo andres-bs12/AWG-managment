@@ -169,10 +169,10 @@ export type PlannedPaintSlot = { date: string; startHour: number; endHour: numbe
 
 /**
  * Pure Post shipping planner mirroring `ShopService.planShipping` + `ShopService.plan`:
- * sorts custom ornaments longest duration first (1.25h with name, 1.0h without),
- * tests each candidate collection day in order, and picks the first one where all
- * ornaments fit on painting days strictly before the collection day (within 7 days before it,
- * and not before `today + leadDays`).
+ * sorts custom ornaments longest duration first (1.25h with name, 1.0h without) and gives each
+ * the earliest free painting slot, not before tomorrow or `paintFrom` (owner, 2026-12-11). The parcel
+ * leaves with the first collection after the last of those sessions: painting is always on a day
+ * strictly before the collection day.
  */
 export function planPostShipping(input: {
   today: string
@@ -190,8 +190,9 @@ export function planPostShipping(input: {
   const leadDays = Math.max(1, input.leadDays ?? 1)
   const maxDaysAhead = input.maxDaysAhead ?? 60
   const lastCollection = addUtcDays(input.today, maxDaysAhead)
-  const leadFloor = addUtcDays(input.today, leadDays)
-  const notBefore = config.paintFrom && config.paintFrom > leadFloor ? config.paintFrom : leadFloor
+  // Painting starts tomorrow whatever the lead time: `leadDays` only delays the collection (like the server).
+  const tomorrow = addUtcDays(input.today, 1)
+  const notBefore = config.paintFrom && config.paintFrom > tomorrow ? config.paintFrom : tomorrow
   const readyFloor = addUtcDays(input.today, leadDays - 1)
   const durations = input.items
     .filter(item => item.kind === 'custom')
@@ -204,15 +205,13 @@ export function planPostShipping(input: {
     candidate = shippingWindowAfter(candidate.collectionDate, config)
   ) {
     if (candidate.collectionDate > lastCollection) break
-    const earliestPaint = addUtcDays(candidate.collectionDate, -7)
-    const floor = earliestPaint > notBefore ? earliestPaint : notBefore
     const taken = new Map<string, { startHour: number; endHour: number }[]>()
     const slots: PlannedPaintSlot[] = []
     let allFit = true
 
     for (const duration of durations) {
       let placed: PlannedPaintSlot | null = null
-      for (let date = addUtcDays(candidate.collectionDate, -1); date >= floor; date = addUtcDays(date, -1)) {
+      for (let date = notBefore; date < candidate.collectionDate; date = addUtcDays(date, 1)) {
         const busy = taken.get(date) ?? []
         const slot = input.findSlot(date, duration, busy)
         if (slot) {

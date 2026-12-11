@@ -128,6 +128,69 @@ test('planPostShipping advances to the next collection window when earlier paint
   )
 })
 
+test('planPostShipping paints in the earliest free slot and ships with the first collection after it', () => {
+  const openAll = () => ({ startHour: 10, endHour: 11 })
+  // Tue 24 Nov order, first collection Tue 1 Dec: painted on Wed 25 Nov, the first painting day, not on Mon 30 Nov.
+  const early = planPostShipping({
+    today: '2026-11-24',
+    items: [{ kind: 'custom', withName: false }],
+    findSlot: openAll,
+    config: { collectionsFrom: '2026-11-30' },
+  })
+  assert.deepEqual(early.slots, [{ date: '2026-11-25', startHour: 10, endHour: 11 }])
+  assert.equal(early.quote.collectionDate, '2026-12-01')
+
+  // One ornament per day: the named one (75 min, planned first) takes Wed 25 Nov and the other one Thu 26 Nov.
+  const perDay = planPostShipping({
+    today: '2026-11-24',
+    items: [{ kind: 'custom', withName: false }, { kind: 'custom', withName: true }],
+    findSlot: (_date, hours, busy) => (busy.length ? null : { startHour: 10, endHour: 10 + hours }),
+    config: { collectionsFrom: '2026-11-30' },
+  })
+  assert.deepEqual(perDay.slots, [
+    { date: '2026-11-25', startHour: 10, endHour: 11.25 },
+    { date: '2026-11-26', startHour: 10, endHour: 11 },
+  ])
+
+  // Painting is closed from Fri 27 Nov to Mon 7 Dec: the ornament is painted before that, on Wed 25 Nov.
+  const gap = planPostShipping({
+    today: '2026-11-24',
+    items: [{ kind: 'custom', withName: false }],
+    findSlot: date => (date >= '2026-11-27' && date <= '2026-12-07' ? null : { startHour: 10, endHour: 11 }),
+    config: { collectionsFrom: '2026-11-30' },
+  })
+  assert.deepEqual(gap.slots, [{ date: '2026-11-25', startHour: 10, endHour: 11 }])
+  assert.equal(gap.quote.collectionDate, '2026-12-01')
+
+  // Painting only opens on Sat 5 Dec: painted that day, and the parcel leaves with the next collection,
+  // Wed 9 Dec (Tue 8 Dec is a holiday).
+  const late = planPostShipping({
+    today: '2026-11-24',
+    items: [{ kind: 'custom', withName: false }],
+    findSlot: date => (date < '2026-12-05' ? null : { startHour: 12, endHour: 13 }),
+    config: { collectionsFrom: '2026-11-30' },
+  })
+  assert.deepEqual(late.slots, [{ date: '2026-12-05', startHour: 12, endHour: 13 }])
+  assert.equal(late.quote.collectionDate, '2026-12-09')
+
+  // A longer lead time delays the collection, not the painting: ordered Sun 29 Nov with three lead days,
+  // painted Mon 30 Nov all the same, collected Fri 4 Dec instead of Tue 1 Dec.
+  const order = { today: '2026-11-29', items: [{ kind: 'custom', withName: false }], findSlot: openAll }
+  assert.equal(planPostShipping(order).quote.collectionDate, '2026-12-01')
+  const lead = planPostShipping({ ...order, leadDays: 3 })
+  assert.deepEqual(lead.slots, [{ date: '2026-11-30', startHour: 10, endHour: 11 }])
+  assert.equal(lead.quote.collectionDate, '2026-12-04')
+
+  // The paint floor still holds: nothing is painted before Wed 25 Nov.
+  const floor = planPostShipping({
+    today: '2026-11-20',
+    items: [{ kind: 'custom', withName: false }],
+    findSlot: openAll,
+  })
+  assert.deepEqual(floor.slots, [{ date: '2026-11-25', startHour: 10, endHour: 11 }])
+  assert.equal(floor.quote.collectionDate, '2026-11-27')
+})
+
 test('formats arrival ranges in German and English per contract', () => {
   assert.equal(formatArrivalWithWeekdays('2026-12-03', '2026-12-04', 'de'), 'Do, 3. – Fr, 4. Dezember')
   assert.equal(formatArrivalWithWeekdays('2026-12-03', '2026-12-04', 'en'), 'Thu 3 – Fri 4 December')
