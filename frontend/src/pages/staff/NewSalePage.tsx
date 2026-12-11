@@ -562,16 +562,28 @@ export function NewSalePage() {
           .map(([, slot]) => ({ startHour: slot.startHour, endHour: slot.endHour }))
       const toPlan = itemsRef.current
         .filter((item) => item.kind === 'custom' && !item.slotLocked && item.paintStart == null)
-      const openDates = (maxDate: string) => {
-        const known = paintingDays
-          .filter(day => day.date >= currentDate && day.date <= maxDate && day.open && day.booked < day.maxPaintings)
-          .map(day => day.date)
-        const fallback = datesInRange(currentDate, maxDate).slice(0, 21)
-        return [...new Set([...known, ...fallback])].sort()
+      const knownByDate = new Map(paintingDays.map(day => [day.date, day]))
+      const openDates = (fromDate: string, maxDate: string, itemId: string) => {
+        const candidates = new Set([
+          ...paintingDays.filter(day => day.date >= fromDate && day.date <= maxDate).map(day => day.date),
+          ...datesInRange(fromDate, maxDate).slice(0, 21),
+        ])
+        return [...candidates]
+          .filter(date => {
+            const rule = knownByDate.get(date)
+            if (!rule) return true
+            if (!rule.open || rule.booked + busyOn(date, itemId).length >= rule.maxPaintings) return false
+            if (date === currentDate && rule.closeHour != null && nowHour >= rule.closeHour) return false
+            return true
+          })
+          .sort()
       }
       for (const item of toPlan) {
         // Suggested finds the earliest safe slot without waiting for a pickup choice.
-        const dates = openDates(item.delivery.mode === 'market' && lastMarketDate ? lastMarketDate : seasonEnd)
+        // At a stall where Gaby is not painting today, market pickup starts planning from tomorrow (firstPaintDate).
+        const fromDate = item.delivery.mode === 'market' ? firstPaintDate : currentDate
+        const maxDate = item.delivery.mode === 'market' && lastMarketDate ? lastMarketDate : seasonEnd
+        const dates = openDates(fromDate, maxDate, item.id)
         let result: CapacityResult = {
           ok: false,
           slot: null,
@@ -2591,7 +2603,7 @@ function DeliveryCard({
           {pickupMovedNotice ? (
             <p className={styles.pickupMoved} role="status"><StaffText>{pickupMovedNotice}</StaffText></p>
           ) : null}
-          {away && item.kind === 'custom' && ready?.date === currentDate ? (
+          {away && item.kind === 'custom' && !(lockedDate && lockedDate > currentDate) ? (
             <p className={styles.hint} role="status">Gaby is painting at {away.name} today.</p>
           ) : null}
 
