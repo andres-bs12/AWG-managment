@@ -44,8 +44,17 @@ worktree `send-link-ui`). Prototipo: https://claude.ai/artifact/RGabYCb9x1AUAx6n
 ## Informe de la mañana
 
 **Estado.** PR [#36](https://github.com/andres-bs12/AWG-managment/pull/36) abierto contra `main`, sin fusionar ni
-desplegar. CI del commit `9aabf20`: backend y frontend en verde. E2E completo lanzado en CI para ese mismo commit
-(resultado en el PR). Producción no se tocó.
+desplegar. Producción no se tocó.
+- El E2E completo en CI sobre `9aabf20` falló en una sola prueba antigua: `staff-mobile:284`, que en un teléfono de
+  360 px seguía buscando el título «Painting plan» y los botones del paso 3 anterior. La adapté al flujo nuevo.
+- Corrección a mi resumen anterior: la suite local no tenía «7 fallos de una sola prueba». Eran tres pruebas:
+  - la del QR, ya arreglada;
+  - esa misma `staff-mobile:284`;
+  - `public-mobile:212`, la foto del formulario en teléfonos. Falla solo con 7 procesos a la vez en el Mac: con 3
+    pasa 62 de 62, y también pasa en CI.
+- Mi filtro de resultados no leía los nombres de proyecto con números. La regla quedó en `docs/reglas-aprendidas.md`
+  §0.1.
+- E2E completo relanzado en CI sobre el commit nuevo.
 
 **Qué cambió esta noche**
 - Tus tres pedidos de ayer:

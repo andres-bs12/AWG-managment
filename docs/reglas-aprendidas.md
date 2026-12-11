@@ -52,6 +52,7 @@ Este archivo destila lo que salió mal y lo que el dueño corrigió una y otra v
 13. **Validar geometría solo en CI.** Las fuentes de Linux cambian los saltos de línea y los separadores huérfanos. Revisar `e2e-quick` antes de dar por verde un cambio visual.
 14. **El PM escribe los casos límite** de cada encargo que cambia un flujo.
 15. **El encargo indica «actualiza los selectores E2E que cambies».** Quien modifica la UI actualiza los selectores y ejecuta sus specs según la regla 1.
+16. **Los fallos de Playwright se leen de la lista numerada del informe** (`  1) [proyecto] › spec:línea`), nunca con un filtro de nombres de proyecto: un `[a-zA-Z]+` dejó fuera `staff-phone-360x640` y la noche del 11 dic informé «7 fallos, todos de una prueba» cuando eran tres pruebas distintas.
 
 ## 1. Textos (copy) — lo que el dueño más corrige
 
