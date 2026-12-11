@@ -93,38 +93,39 @@
 }
 
 /**
- * One single line, always. `nowrap` plus an ellipsising note is what guarantees the footer never
- * steals a second line from the hero on short phones, whatever the language's word length.
+ * Two lines at every width (owner, 2026-12-11): the note on its own line, and under it one centred line with the
+ * legal links and Instagram. The note takes the whole first line, so the links can never sit beside it; a line of
+ * links that does not fit a narrow phone wraps by whole links.
  */
 .footer {
   position: relative;
   z-index: 2;
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 4px 16px 8px;
+  gap: var(--space-1) var(--space-3);
+  margin-top: auto;
+  padding: 16px 16px max(16px, env(safe-area-inset-bottom));
   text-align: center;
   color: #3f4c60;
   font-size: var(--fs-small);
 }
 
 .note {
+  flex: 0 0 100%;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   font-weight: 700;
 }
 
+/** Its own touch target, a step further from the legal links (12px gap + 8px padding) than they are from each other. */
 .social {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: var(--touch);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   color: var(--public-ink);
   font-weight: 700;
@@ -143,20 +144,16 @@
 }
 
 /**
- * Phones: the link collapses to its glyph so note + link fit one line even in German. The label is
+ * Phones: the link collapses to its glyph so the line of links fits in German. The label is
  * clipped rather than `display: none`, so the link keeps its accessible name.
  */
 @media (max-width: 519px) {
   .footer {
-    gap: 6px;
-    padding: 0 10px 4px;
     font-size: var(--type-hint-size);
   }
 
   .social {
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 6px;
+    min-width: var(--touch);
   }
 
   .socialLabel {
@@ -178,12 +175,8 @@
   }
 }
 
-.footer { flex-wrap: wrap; padding: 16px 16px max(16px, env(safe-area-inset-bottom)); margin-top: auto; }
-.note { white-space: normal; overflow: visible; }
-.social { min-height: var(--touch); }
-
-.legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
-.legal a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; justify-content: center; color: var(--public-ink); font-weight: 700; }
+.legal { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); }
+.legal a { display: inline-flex; align-items: center; min-width: var(--touch); min-height: var(--touch); justify-content: center; color: var(--public-ink); font-weight: 700; }
 
 /*
  * iOS 26 Safari shows the page through its glass bottom toolbar. A document that ends at the

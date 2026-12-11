@@ -108,6 +108,32 @@ for (const locale of ['de', 'en'] as const) {
     await axe(page)
   })
 
+  test(`the order code has a quiet copy icon beside it, and copying moves neither (${locale})`, async ({ page, context, baseURL }) => {
+    // Owner, 2026-12-11: a bordered "Code kopieren" button read as a main action. The name stays on the icon.
+    const [name, copied] = { de: ['Code kopieren', 'Code kopiert'], en: ['Copy code', 'Code copied'] }[locale]
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL!).origin })
+    await page.addInitScript(lang => localStorage.setItem('awg-locale', lang), locale)
+    await page.goto('/track/AWG0103')
+    const card = page.locator('section[aria-live]')
+    await expect(card.getByRole('heading', { level: 1 })).toBeVisible()
+    await card.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)))
+    const code = card.getByText('AWG0103', { exact: true })
+    const copy = card.getByRole('button', { name, exact: true })
+    await expect(copy).toHaveAttribute('title', name)
+    await expect(copy.locator('svg')).toHaveAttribute('aria-hidden', 'true')
+    // A 44px touch box without border or fill, on the code's line, 8px after it (room for the focus ring).
+    expect(await copy.evaluate(node => { const style = getComputedStyle(node); return [style.borderTopWidth, style.backgroundColor] })).toEqual(['0px', 'rgba(0, 0, 0, 0)'])
+    const [codeBox, copyBox] = [(await code.boundingBox())!, (await copy.boundingBox())!]
+    expect([copyBox.width, copyBox.height].map(Math.round)).toEqual([44, 44])
+    expect(Math.abs(codeBox.y + codeBox.height / 2 - (copyBox.y + copyBox.height / 2))).toBeLessThanOrEqual(1)
+    expect(Math.round(copyBox.x - (codeBox.x + codeBox.width))).toBe(8)
+    await copy.click()
+    await expect(card.getByRole('status').filter({ hasText: copied })).toBeVisible()
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('AWG0103')
+    expect([(await code.boundingBox())!, (await copy.boundingBox())!]).toEqual([codeBox, copyBox])
+    await axe(page)
+  })
+
   test(`market pickup on Track links the market to Google Maps (${locale})`, async ({ page }) => {
     await page.addInitScript(lang => localStorage.setItem('awg-locale', lang), locale)
     await page.goto('/track')
