@@ -1756,9 +1756,9 @@ export function payView(token: string): PayView {
   const online = order.onlinePayment
   const due = online?.amountDue ?? 0
   const paid = order.amountPaid ?? 0
-  // Review first: it outlives the request (mirrors OnlinePaymentService.payView).
+  // Review and processing first: they outlive or pause the request (mirrors OnlinePaymentService.payView).
   const view: PayView['state'] = order.paymentState === 'paid' ? 'settled' : order.onlinePaymentReview ? 'review'
-    : !online ? 'none' : due > 0 ? 'due' : 'changed'
+    : online?.processing ? 'processing' : !online ? 'none' : due > 0 ? 'due' : 'changed'
   return { code: order.code, state: view, mode: online?.mode ?? null, amountDue: due, total: order.total, amountPaid: paid,
     balanceAfter: Math.max(0, cents(order.total - paid - due)), available: true }
 }
@@ -1770,6 +1770,7 @@ export function startPayment(token: string, locale: 'de' | 'en'): { checkoutUrl:
   if (view.state === 'none') throw sendLinkError('No online payment is open for this order.', 409, 'ONLINE_PAYMENT_NOT_REQUESTED')
   if (view.state === 'changed') throw sendLinkError('The amount to pay changed. Please contact us.', 409, 'ONLINE_PAYMENT_CHANGED')
   if (view.state === 'review') throw sendLinkError('We are checking a payment for this order. Please write to us.', 409, 'ONLINE_PAYMENT_REVIEW')
+  if (view.state === 'processing') throw sendLinkError('Your payment is being processed.', 409, 'ONLINE_PAYMENT_PROCESSING')
   const order = orderForPayLink(token)
   const received = cents((order.amountPaid ?? 0) + view.amountDue)
   if (received >= order.total) { order.paymentState = 'paid'; order.amountPaid = order.total }

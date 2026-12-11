@@ -1,0 +1,202 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import {
+  balanceLabel,
+  buildWhatsAppUrl,
+  customerLinkKind,
+  customerLinkPath,
+  customerLinkUrl,
+  defaultDeposit,
+  firstFreeHourForDay,
+  formNeeded,
+  hasAnyCustomerDetails,
+  isSafeCheckoutUrl,
+  isValidDeposit,
+  missingDetails,
+  missingDetailsText,
+  parseDepositInput,
+  presentDetailsSummary,
+  safeFreeSlotDays,
+} from '../src/lib/sendLink.ts'
+
+const photo = { id: 'p1', name: 'ref.jpg', dataUrl: 'data:image/jpeg;base64,AA' }
+const validAddress = { line1: 'Hauptstraße 12', line2: '', postalCode: '1010', city: 'Wien' }
+
+const baseItem = (over = {}) => ({
+  kind: 'custom',
+  withName: false,
+  backName: '',
+  photos: [],
+  note: '',
+  ...over,
+})
+
+test('missingDetails and formNeeded treat ticked No e-mail / No phone as given', () => {
+  const empty = missingDetails({
+    customer: { name: '', email: '', phone: '' },
+    items: [baseItem({ withName: true })],
+    needsAddress: true,
+    address: null,
+  })
+  assert.deepEqual(empty, ['name', 'email', 'phone', 'photos', 'back', 'address'])
+  assert.equal(formNeeded(empty), true)
+  assert.equal(customerLinkKind(empty), 'form')
+
+  const onlyEmailMissing = missingDetails({
+    customer: { name: 'Anna Huber', email: '', phone: '+43 660 1234567' },
+    items: [baseItem({ withName: true, backName: 'LUNA', photos: [photo] })],
+    needsAddress: true,
+    address: validAddress,
+  })
+  assert.deepEqual(onlyEmailMissing, ['email'])
+  assert.equal(formNeeded(onlyEmailMissing), false)
+  assert.equal(customerLinkKind(onlyEmailMissing), 'pay')
+
+  const elderlyNoEmailNoPhone = missingDetails({
+    customer: { name: 'Anna Huber', email: '', phone: '', noEmail: true, noPhone: true },
+    items: [baseItem({ photos: [photo] })],
+    needsAddress: true,
+    address: validAddress,
+  })
+  assert.deepEqual(elderlyNoEmailNoPhone, [])
+  assert.equal(formNeeded(elderlyNoEmailNoPhone), false)
+})
+
+test('missingDetailsText names specific ornaments when only some lack photos', () => {
+  const items = [baseItem({ photos: [photo] }), baseItem({ photos: [] })]
+  assert.equal(missingDetailsText(['photos', 'address'], items), 'photos for ornament 2, address')
+  assert.equal(missingDetailsText(['photos'], [baseItem(), baseItem()]), 'photos')
+})
+
+test('presentDetailsSummary and hasAnyCustomerDetails reflect no e-mail / no phone and partial data', () => {
+  const emptyInput = {
+    customer: { name: '', email: '', phone: '' },
+    items: [baseItem()],
+    needsAddress: false,
+    address: null,
+  }
+  assert.equal(presentDetailsSummary(emptyInput), 'Nothing yet')
+  assert.equal(hasAnyCustomerDetails(emptyInput), false)
+
+  const partial = {
+    customer: { name: 'Anna Huber', email: '', phone: '', noEmail: true, noPhone: true },
+    items: [baseItem({ withName: true, backName: 'luna', photos: [photo] }), baseItem()],
+    needsAddress: true,
+    address: validAddress,
+  }
+  assert.equal(
+    presentDetailsSummary(partial),
+    'Anna Huber\u00a0· no phone\u00a0· no e-mail\u00a0· photos for 1 of 2 ornaments\u00a0· LUNA\u00a0· address',
+  )
+  assert.equal(hasAnyCustomerDetails(partial), true)
+})
+
+test('deposit parsing accepts Austrian comma decimals and enforces 0 < deposit < total', () => {
+  assert.equal(parseDepositInput('25,50'), 25.5)
+  assert.equal(parseDepositInput(' 12.5 '), 12.5)
+  assert.equal(parseDepositInput('abc'), null)
+  assert.equal(parseDepositInput('12,345'), null)
+  assert.equal(isValidDeposit('0', 50), false)
+  assert.equal(isValidDeposit('-5', 50), false)
+  assert.equal(isValidDeposit('50', 50), false)
+  assert.equal(isValidDeposit('55', 50), false)
+  assert.equal(isValidDeposit('25,00', 50), true)
+  assert.equal(defaultDeposit(45), '22.50')
+  assert.equal(balanceLabel(true), 'Balance before shipping')
+  assert.equal(balanceLabel(false), 'Balance at pickup')
+})
+
+test('WhatsApp URL formats digits cleanly and contains no other personal data', () => {
+  const link = customerLinkUrl('https://artwithgab.com/', 'tok-123', 'form')
+  assert.equal(link, 'https://artwithgab.com/form/tok-123')
+  assert.equal(customerLinkPath('tok-123', 'pay'), '/pay/tok-123')
+
+  const withPhone = buildWhatsAppUrl({ phone: '+43 660 123-4567', linkUrl: link, purpose: 'form_and_pay' })
+  assert.ok(withPhone.startsWith('https://wa.me/436601234567?text='))
+  const decoded = decodeURIComponent(withPhone.split('?text=')[1])
+  assert.ok(decoded.includes(link))
+  assert.ok(decoded.includes('fehlenden Angaben und bezahlst'))
+
+  const withoutPhone = buildWhatsAppUrl({ phone: '', linkUrl: 'https://artwithgab.com/pay/tok-123', purpose: 'pay' })
+  assert.ok(withoutPhone.startsWith('https://wa.me/?text='))
+  const decodedPay = decodeURIComponent(withoutPhone.split('?text=')[1])
+  assert.ok(decodedPay.includes('https://artwithgab.com/pay/tok-123'))
+  assert.ok(decodedPay.includes('bezahlen'))
+
+  const leadingZeros = buildWhatsAppUrl({ phone: '0043 660 111222', linkUrl: link, purpose: 'form' })
+  assert.ok(leadingZeros.startsWith('https://wa.me/43660111222?text='))
+})
+
+test('isSafeCheckoutUrl allows only checkout.stripe.com over HTTPS or same origin', () => {
+  assert.equal(isSafeCheckoutUrl('https://checkout.stripe.com/c/pay/cs_test_123', 'https://artwithgab.com'), true)
+  assert.equal(isSafeCheckoutUrl('/track/AWG1234?payment=done', 'https://artwithgab.com'), true)
+  assert.equal(isSafeCheckoutUrl('https://artwithgab.com/track/AWG1234', 'https://artwithgab.com'), true)
+  assert.equal(isSafeCheckoutUrl('http://checkout.stripe.com/c/pay/cs_test_123', 'https://artwithgab.com'), false)
+  assert.equal(isSafeCheckoutUrl('https://checkout.stripe.com.evil.example/pay', 'https://artwithgab.com'), false)
+  assert.equal(isSafeCheckoutUrl('javascript:alert(1)', 'https://artwithgab.com'), false)
+  assert.equal(isSafeCheckoutUrl('//evil.example/pay', 'https://artwithgab.com'), false)
+})
+
+test('safeFreeSlotDays keeps only safe days for market pickup and Post', () => {
+  const day = (date, closed = false) => ({
+    date,
+    today: date === '2026-12-10',
+    closed,
+    capacity: closed ? 0 : 3,
+    openHour: 10,
+    closeHour: 13,
+    sessions: [],
+    held: 0,
+    free: closed ? 0 : 3,
+  })
+  const all = [day('2026-12-09'), day('2026-12-10'), day('2026-12-11'), day('2026-12-12', true), day('2026-12-13'), day('2026-12-15')]
+
+  assert.deepEqual(
+    safeFreeSlotDays(all, { today: '2026-12-10', deliveryKind: 'market', pickupDate: '2026-12-13' }).map(d => d.date),
+    ['2026-12-10', '2026-12-11', '2026-12-13'],
+  )
+  assert.deepEqual(
+    safeFreeSlotDays(all, { today: '2026-12-10', deliveryKind: 'market', pickupDate: '2026-12-10', sameDayBlocked: true }).map(d => d.date),
+    [],
+  )
+  assert.deepEqual(
+    safeFreeSlotDays(all, { today: '2026-12-10', deliveryKind: 'post', postCollectionDate: '2026-12-15' }).map(d => d.date),
+    ['2026-12-10', '2026-12-11', '2026-12-13'],
+  )
+})
+
+test('firstFreeHourForDay finds the earliest gap fitting duration, clock and pickup limit', () => {
+  const busy = [{ startHour: 10, endHour: 11 }, { startHour: 12, endHour: 13 }]
+  assert.equal(firstFreeHourForDay({ today: false, openHour: 10, closeHour: 14 }, 1, busy), 11)
+  assert.equal(firstFreeHourForDay({ today: false, openHour: 10, closeHour: 14 }, 1.25, busy), null)
+  assert.equal(firstFreeHourForDay({ today: false, openHour: 10, closeHour: 15 }, 1.25, busy), 13)
+  assert.equal(firstFreeHourForDay({ today: false, openHour: 10, closeHour: 15 }, 1.25, busy, { beforeHour: 14 }), null)
+  assert.equal(firstFreeHourForDay({ today: true, openHour: 10, closeHour: 15 }, 1, busy, { nowHour: 11.1 }), 13)
+})
+
+test('Send link components never hard-code euro amounts', () => {
+  const root = fileURLToPath(new URL('../src/', import.meta.url))
+  const files = [
+    'lib/sendLink.ts',
+    'components/staff/CustomerDetailsCard.tsx',
+    'components/staff/OnlinePaymentCard.tsx',
+    'components/staff/OnlinePaymentDialog.tsx',
+    'components/staff/NewSaleFreeSlots.tsx',
+    'pages/staff/StaffCustomerDetailsPage.tsx',
+    'pages/public/PayPage.tsx',
+  ]
+  const euroPattern = /(?:€\s*\d|\d[\d.,]*\s*€)/g
+  const violations = []
+  for (const rel of files) {
+    const full = `${root}${rel}`
+    if (!existsSync(full)) continue
+    const source = readFileSync(full, 'utf8')
+    // Strip comments before checking code & copy literals.
+    const clean = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    const matches = clean.match(euroPattern)
+    if (matches) violations.push(`${rel}: ${matches.join(', ')}`)
+  }
+  assert.deepEqual(violations, [])
+})
