@@ -151,7 +151,7 @@ function CustomerForm({ token }: { token: string }) {
   const allItems = view ? view.items ?? [view.item] : []
   const summaryErrors = Object.fromEntries(Object.entries(displayedErrors).map(([id, message]) => {
     const index = allItems.findIndex(item => ['pet', 'back', 'photos', 'note'].some(prefix => id === `${prefix}-${item.id}`))
-    return [id, `${message}${allItems.length > 1 && index >= 0 ? ` · ${t('ornamentN', { n: index + 1 })}` : ''}`]
+    return [id, allItems.length > 1 && index >= 0 ? `${t('ornamentN', { n: index + 1 })}: ${message}` : message]
   }))
   const handoffs = [...new Set((view?.handoffs ?? []).map(handoff => handoff.kind === 'post'
     ? [t('methodPost'), handoff.arrivalFrom && handoff.arrivalTo ? t('estimatedArrivalPhrase', { range: formatArrivalRange(handoff.arrivalFrom, handoff.arrivalTo, locale) }) : ''].filter(Boolean).join(' · ')
@@ -225,6 +225,13 @@ function CustomerForm({ token }: { token: string }) {
   const money = (value: number) => new Intl.NumberFormat(locale === 'de' ? 'de-AT' : 'en-IE', { style: 'currency', currency: 'EUR' }).format(value)
   const isPostOrder = Boolean(view?.needsAddress || (view?.handoffs ?? []).some(handoff => handoff.kind === 'post'))
   const summaryHandoffLabel = isPostOrder ? t('payShipLabel') : t('payPickupLabel')
+  const summaryDiscount = view?.discount && view.discount > 0.005 ? view.discount : undefined
+  const summaryItemsSum = allItems.reduce((sum, item) => sum + (item.cost ?? 0), 0)
+  const summaryListTotal = payView != null ? payView.total + (summaryDiscount ?? 0) : undefined
+  const summaryShipping = isPostOrder && summaryListTotal != null && allItems.length > 0
+    && allItems.every(item => item.cost != null) && summaryListTotal - summaryItemsSum > 0.005
+    ? Math.round((summaryListTotal - summaryItemsSum) * 100) / 100
+    : undefined
 
   async function submit() {
     if (sendingRef.current || uploads.current.size || showErrors(validate())) return
@@ -300,7 +307,7 @@ function CustomerForm({ token }: { token: string }) {
       fields[fields.indexOf(target) + 1]?.focus()
     }}
     onSubmit={event => { event.preventDefault(); if (uploads.current.size) return; void submit() }}>
-    <PageHeader id="form-heading" title={t('formTitle')}><p>{t(view.alreadySubmitted && draft.items.every(item => item.photos.length > 0 && !item.photosNeedReload) ? 'formLeadSaved' : 'formLead')}</p></PageHeader>
+    <PageHeader id="form-heading" title={t('formTitle')}><p>{t(view.alreadySubmitted && draft.items.every(item => item.photos.length > 0 && !item.photosNeedReload) ? 'formLeadSaved' : allItems.length > 1 ? 'formLeadMany' : 'formLead')}</p></PageHeader>
     {paymentCancelled && <p className={styles.muted} role="status">{t('payCancelledBanner')}</p>}
     {storageError && <p className={styles.muted} role="status">{t('shopStorageError')}</p>}
     {issue != null && <p id="form-issue" tabIndex={-1} className={styles.error} role="alert">{apiError(issue, locale, t('formSaveError')).text}</p>}
@@ -315,7 +322,7 @@ function CustomerForm({ token }: { token: string }) {
         <div className={styles.notes}>{draft.items.map(item => <OptionalNote key={item.orderItemId} open id={`note-${item.orderItemId}`} placeholder={t('formNotePlaceholder')}
           label={draft.items.length > 1 ? `${t('optionalNote')} · ${t('ornamentN', { n: allItems.findIndex(row => row.id === item.orderItemId) + 1 })}` : undefined}
           value={item.note} onChange={note => patchItem(item.orderItemId, { note })} error={displayedErrors[`note-${item.orderItemId}`]} announceError={false} />)}</div>
-        {(handoffs.length > 0 || (payDue && payView?.mode === 'deposit' && payView.balanceAfter > 0)) && (
+        {(handoffs.length > 0 || (payDue && payView)) && (
           <dl className={styles.orderSummary}>
             {handoffs.map(line => (
               <div key={line} className={styles.summaryStack}>
@@ -323,11 +330,31 @@ function CustomerForm({ token }: { token: string }) {
                 <dd>{keepParts(line)}</dd>
               </div>
             ))}
-            {payDue && payView?.mode === 'deposit' && payView.balanceAfter > 0 ? (
-              <div className={styles.summaryMoney}>
-                <dt>{t(isPostOrder ? 'payBalanceShipping' : 'payBalancePickup')}</dt>
-                <dd>{money(payView.balanceAfter)}</dd>
-              </div>
+            {payDue && payView ? (
+              <>
+                {summaryShipping ? (
+                  <div className={styles.summaryMoney}>
+                    <dt>{t('methodPost')}</dt>
+                    <dd>{money(summaryShipping)}</dd>
+                  </div>
+                ) : null}
+                {summaryDiscount ? (
+                  <div className={styles.summaryMoney}>
+                    <dt>{t('receiptDiscount')}</dt>
+                    <dd>−{money(summaryDiscount)}</dd>
+                  </div>
+                ) : null}
+                <div className={styles.summaryMoney}>
+                  <dt>{t('formSummaryTotal')}</dt>
+                  <dd>{money(payView.total)}</dd>
+                </div>
+                {payView.mode === 'deposit' && payView.balanceAfter > 0 ? (
+                  <div className={styles.summaryMoney}>
+                    <dt>{t(isPostOrder ? 'payBalanceShipping' : 'payBalancePickup')}</dt>
+                    <dd>{money(payView.balanceAfter)}</dd>
+                  </div>
+                ) : null}
+              </>
             ) : null}
           </dl>
         )}

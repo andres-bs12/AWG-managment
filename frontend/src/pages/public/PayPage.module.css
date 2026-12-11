@@ -2,6 +2,13 @@
   display: grid;
   gap: var(--space-5);
   min-width: 0;
+  --type-body-size: var(--type-form-body-size);
+  --type-label-size: var(--type-form-body-size);
+  --type-button-size: var(--type-form-body-size);
+  --type-hint-size: var(--type-form-hint-size);
+  --fs-body: var(--type-form-body-size);
+  --fs-small: var(--type-form-hint-size);
+  font-size: var(--type-form-body-size);
 }
 
 .page > * {
@@ -121,4 +128,75 @@
   outline: none;
   box-shadow: var(--focus);
   border-radius: var(--radius-small);
+}
+
+.contactActions {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.contactBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--size-control);
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-thin) solid transparent;
+  border-radius: var(--radius);
+  font: var(--type-button-weight) var(--type-button-size)/var(--type-button-line) var(--font-sans);
+  text-decoration: none;
+  transition: transform var(--dur-press) var(--ease-press), background var(--dur-press) var(--ease-press);
+}
+
+.contactBtn span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.contactBtn:active {
+  transform: translateY(var(--border-thin));
+}
+
+.contactBtn:focus-visible {
+  outline: var(--border-control) solid transparent;
+  box-shadow: var(--focus);
+}
+
+.contactIcon {
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+}
+
+.instagram {
+  background: var(--brand-instagram) border-box;
+  color: var(--color-on-primary);
+}
+
+.mail {
+  background: var(--color-surface-raised);
+  border-color: var(--color-control-border);
+  color: var(--color-text);
+}
+
+@media (hover: hover) {
+  .instagram:hover {
+    background: var(--brand-instagram-hover) border-box;
+  }
+
+  .mail:hover {
+    background: var(--color-selection-hover);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .contactBtn {
+    transition: none;
+  }
+
+  .contactBtn:active {
+    transform: none;
+  }
 }

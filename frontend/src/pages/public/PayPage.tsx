@@ -10,6 +10,7 @@ import { formLinkEnd, formLinkGone, type FormLinkEnd } from '../../lib/formLinkE
 import { formatArrivalRange } from '../../lib/postShipping'
 import { isSafeCheckoutUrl } from '../../lib/sendLink'
 import { formatDateLabel, formatHour } from '../../lib/time'
+import { CONTACT_EMAIL, InstagramIcon, INSTAGRAM_URL, MailIcon } from '../../components/public/InstagramLink'
 import { OrderReceipt } from '../../components/public/OrderReceipt'
 import { OrnamentLoader } from '../../components/public/OrnamentLoader'
 import { FormActions, PageHeader, PublicPage, PublicState } from '../../components/public/PublicForm'
@@ -66,8 +67,12 @@ function CustomerPay({ token }: { token: string }) {
       if (payData.state === 'settled' && (!formData || formData.alreadySubmitted || !formData.editable)) {
         settleFormLink(token)
       }
-      if (payData.state === 'none' && formData?.editable && !formData.alreadySubmitted) {
-        void navigate(`/form/${encodeURIComponent(token)}${staffHandoff ? '?staff=1' : ''}`, { replace: true })
+      if (payData.state === 'none') {
+        if (formData?.editable && !formData.alreadySubmitted) {
+          void navigate(`/form/${encodeURIComponent(token)}${staffHandoff ? '?staff=1' : ''}`, { replace: true })
+        } else {
+          void navigate(`/track/${encodeURIComponent(payData.code)}${staffHandoff ? '?staff=1' : ''}`, { replace: true })
+        }
         return
       }
       setPay(payData)
@@ -126,19 +131,23 @@ function CustomerPay({ token }: { token: string }) {
   if (terminal || !pay) {
     return (
       <PublicState title={t(terminal ? terminalTitle[terminal] : 'payLoadTitle')} error={terminal !== 'locked'}>
-        <p>{terminal ? t(`formState_${terminal}`) : apiError(issue, locale, t('payLoadError')).text}</p>
+        <p>{terminal === 'cancelled' ? t('payCancelledOrder') : terminal ? t(`formState_${terminal}`) : apiError(issue, locale, t('payLoadError')).text}</p>
         {!terminal && <Button onClick={() => setRetry(n => n + 1)}>{t('shopRetry')}</Button>}
         <ButtonLink to="/">{t('backHome')}</ButtonLink>
       </PublicState>
     )
   }
 
-  if (pay.state === 'settled' || pay.state === 'none') {
+  if (pay.state === 'none') {
+    return <PublicPage variant="status"><OrnamentLoader /></PublicPage>
+  }
+
+  if (pay.state === 'settled') {
     return (
       <PublicPage variant="status">
         <div className={styles.page}>
           <PageHeader title={t('formTitle')} />
-          <p className={styles.body}>{t('payNothingDue')}</p>
+          <p className={styles.body}>{t('paySettled')}</p>
           <FormActions>
             <ButtonLink to={`/track/${encodeURIComponent(pay.code)}`} size="lg">{t('goTrack')}</ButtonLink>
           </FormActions>
@@ -147,13 +156,33 @@ function CustomerPay({ token }: { token: string }) {
     )
   }
 
-  if (pay.state === 'changed' || pay.state === 'review' || pay.state === 'processing') {
-    const key = pay.state === 'changed' ? 'payChanged' : pay.state === 'review' ? 'payReview' : 'payProcessing'
+  if (pay.state === 'processing') {
     return (
       <PublicPage variant="status">
         <div className={styles.page}>
           <PageHeader title={t('formTitle')} />
-          <p className={styles.body} role="status">{t(key)}</p>
+          <p className={styles.body} role="status">{t('payProcessing')}</p>
+        </div>
+      </PublicPage>
+    )
+  }
+
+  if (pay.state === 'changed' || pay.state === 'review') {
+    return (
+      <PublicPage variant="status">
+        <div className={styles.page}>
+          <PageHeader title={t('formTitle')} />
+          <p className={styles.body} role="status">{t('payWriteUs')}</p>
+          <div className={styles.contactActions}>
+            <a className={`${styles.contactBtn} ${styles.instagram}`} href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer">
+              <InstagramIcon className={styles.contactIcon} />
+              <span>Instagram</span>
+            </a>
+            <a className={`${styles.contactBtn} ${styles.mail}`} href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(pay.code)}`}>
+              <MailIcon className={styles.contactIcon} />
+              <span>{CONTACT_EMAIL}</span>
+            </a>
+          </div>
         </div>
       </PublicPage>
     )

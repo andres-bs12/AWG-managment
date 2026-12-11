@@ -19,7 +19,7 @@ import { useLocale } from '../../i18n/LocaleContext'
 import { formatDateLabel, formatHour } from '../../lib/time'
 import { deliveryDatePhrase } from '../../lib/deliveryWindow'
 import { formatArrivalRange, TRACKING_BASE_URL } from '../../lib/postShipping'
-import type { TrackView } from '../../domain/types'
+import type { PayView, TrackView } from '../../domain/types'
 import styles from './TrackPage.module.css'
 
 /** Wipe only runs after a code resolves — keep it readable even when the API is instant. */
@@ -61,6 +61,8 @@ export function TrackPage() {
   const [copyMessage, setCopyMessage] = useState('')
   /** The form of this order, for the phone that holds its link: still to be sent, or sent and still open to changes. */
   const [formLink, setFormLink] = useState<{ code: string; token: string; sent: boolean } | null>(null)
+  /** Payment view from this phone's token: open online payment CTA and deposit breakdown on Track. */
+  const [payInfo, setPayInfo] = useState<{ code: string; token: string; view: PayView } | null>(null)
 
   // Stripe cancel: take the customer right back to the saved link on this phone with everything they typed intact.
   useEffect(() => {
@@ -100,6 +102,7 @@ export function TrackPage() {
         const token = !staffDevice ? readFormToken(data.code) : null
         const payView = token ? await api.pay.view(token).catch(() => null) : null
         if (cancelled) return
+        if (token && payView) setPayInfo({ code: data.code, token, view: payView })
         const confirmed = data.paymentState === 'paid'
           || (data.paymentState === 'deposit' && (!payView || payView.state === 'none' || payView.state === 'settled'))
         if (confirmed) {
@@ -195,6 +198,13 @@ export function TrackPage() {
         else if (end === 'cancelled' || end === 'expired') forgetFormLink(token)
         if (!cancelled && end) setFormLink(null)
       })
+    api.pay.view(token)
+      .then(next => {
+        if (!cancelled) setPayInfo({ code: loadedCode, token, view: next })
+      })
+      .catch(() => {
+        if (!cancelled) setPayInfo(current => current?.code === loadedCode ? null : current)
+      })
     return () => { cancelled = true }
   }, [loadedCode, orderCancelled, staffDevice])
 
@@ -202,6 +212,7 @@ export function TrackPage() {
   const phase: Phase = codeParam ? fetchPhase : 'idle'
   const view = codeParam ? loaded : null
   const form = view && formLink?.code === view.code && view.status !== 'cancelled' ? formLink : null
+  const activePay = view && payInfo?.code === view.code && view.status !== 'cancelled' ? payInfo : null
   const error = codeParam ? fetchError : ''
   // The confirmation lives inside the card, so it is focused once the card is on screen.
   useEffect(() => {
@@ -213,8 +224,10 @@ export function TrackPage() {
   const status = view?.status ?? 'preparing'
   const isPost = view?.when.kind === 'post' || view?.delivery?.kind === 'post'
   const done = status === 'shipped' || status === 'delivered'
+  const payOpen = Boolean(activePay && activePay.view.state === 'due' && activePay.view.available && activePay.view.amountDue > 0 && status !== 'cancelled')
+  const money = (value: number) => new Intl.NumberFormat(locale === 'de' ? 'de-AT' : 'en-IE', { style: 'currency', currency: 'EUR' }).format(value)
   const statusLabel =
-    status === 'cancelled' ? t('orderCancelled') : status === 'shipped' ? t('shipped') : status === 'delivered' ? t('delivered') : status === 'ready' ? t('ready') : t('preparing')
+    status === 'cancelled' ? t('orderCancelled') : payOpen ? t('payment_unpaid') : status === 'shipped' ? t('shipped') : status === 'delivered' ? t('delivered') : status === 'ready' ? t('ready') : t('preparing')
   const stepIndex = done ? 2 : status === 'ready' ? 1 : 0
   const steps = [t('stepPainting'), t('ready'), isPost ? t('stepShipping') : t('stepHandover')]
   /** Sleigh only after a hit — misses use the page recovery state without this animation. */
@@ -274,6 +287,7 @@ export function TrackPage() {
 
   if (codeParam && (payPhase === 'polling' || payPhase === 'late')) {
     const late = payPhase === 'late'
+    const lateCode = loaded?.code ?? codeParam.toUpperCase()
     return (
       <div className={styles.page}>
         <section className={styles.card} role="status" aria-live="polite">
@@ -284,9 +298,28 @@ export function TrackPage() {
             <h1 className={styles.title}>{late ? t('payLateTitle') : t('payChecking')}</h1>
             <p className={styles.sub}>{late ? t('payLateBody') : t('payCheckingBody')}</p>
             {late ? (
-              <Button size="lg" fullWidth className={styles.openBtn} onClick={() => setPayPollKey(n => n + 1)}>
-                {t('payRecheck')}
-              </Button>
+              <>
+                <p className={styles.lateCode}>
+                  <span>{t('trackCode')}</span>
+                  <strong className={styles.code}>{lateCode}</strong>
+                </p>
+                <Button size="lg" fullWidth className={styles.openBtn} onClick={() => setPayPollKey(n => n + 1)}>
+                  {t('payRecheck')}
+                </Button>
+                <section className={styles.contact} aria-labelledby="track-late-contact">
+                  <h2 id="track-late-contact" className={styles.contactTitle}>{t('trackContact')}</h2>
+                  <div className={styles.contactActions}>
+                    <a className={`${styles.contactBtn} ${styles.instagram}`} href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer">
+                      <InstagramIcon className={styles.contactIcon} />
+                      <span>Instagram</span>
+                    </a>
+                    <a className={`${styles.contactBtn} ${styles.mail}`} href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(lateCode)}`}>
+                      <MailIcon className={styles.contactIcon} />
+                      <span>{CONTACT_EMAIL}</span>
+                    </a>
+                  </div>
+                </section>
+              </>
             ) : (
               <div className={styles.payLoader} aria-hidden="true"><i /><i /><i /></div>
             )}
@@ -314,7 +347,7 @@ export function TrackPage() {
           <div className={styles.details}>
             <span
               className={`${styles.chip} ${
-                status === 'cancelled' ? '' : status === 'preparing' ? styles.chipWork : done ? styles.chipDone : styles.chipReady
+                status === 'cancelled' ? '' : payOpen || status === 'preparing' ? styles.chipWork : done ? styles.chipDone : styles.chipReady
               }`}
             >
               {statusLabel}
@@ -323,7 +356,18 @@ export function TrackPage() {
 
             {status === 'cancelled' ? <p>{t('orderCancelledBody')}</p> : <ProgressSteps labels={steps} current={stepIndex} label={t('shopProgress')} />}
 
-            {form && !form.sent ? <div className={styles.formMissing}>
+            {payOpen && activePay ? (
+              <div className={styles.formMissing}>
+                {form && !form.sent ? <InsetNote><p>{t('trackFormMissing')}</p></InsetNote> : null}
+                <ButtonLink
+                  to={form && !form.sent ? `/form/${encodeURIComponent(activePay.token)}` : `/pay/${encodeURIComponent(activePay.token)}`}
+                  size="lg"
+                  fullWidth
+                >
+                  {t(activePay.view.mode === 'deposit' ? 'payContinueDeposit' : 'payContinueFull', { amount: money(activePay.view.amountDue) })}
+                </ButtonLink>
+              </div>
+            ) : form && !form.sent ? <div className={styles.formMissing}>
               <InsetNote><p>{t('trackFormMissing')}</p></InsetNote>
               <ButtonLink to={`/form/${encodeURIComponent(form.token)}`} fullWidth>{t('trackFormOpen')}</ButtonLink>
             </div> : null}
@@ -350,7 +394,15 @@ export function TrackPage() {
               </div>}
             </dl>
 
-            <OrderReceipt items={view.items} total={view.total} paymentState={view.paymentState} shipping={shippingFee} discount={discount} />
+            <OrderReceipt
+              items={view.items}
+              total={view.total}
+              paymentState={view.paymentState}
+              shipping={shippingFee}
+              discount={discount}
+              amountPaid={activePay?.view.amountPaid}
+              isPost={isPost}
+            />
 
             <section className={styles.contact} aria-labelledby="track-contact">
               <h2 id="track-contact" className={styles.contactTitle}>{t('trackContact')}</h2>

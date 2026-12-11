@@ -91,6 +91,8 @@
 .noBreak { white-space: nowrap; }
 .trackingLink { display: inline-flex; align-items: center; min-height: var(--touch); margin-top: var(--space-1); color: var(--color-text); font-weight: var(--type-button-weight); text-decoration: underline; text-underline-offset: var(--space-1); }
 .code { font-family: var(--font-sans); font-size: var(--type-h3-size); font-weight: var(--type-h3-weight); overflow-wrap: anywhere; user-select: all; }
+.lateCode { display: grid; gap: var(--space-1); margin: var(--space-4) 0 0; padding: var(--space-3) var(--space-4); border: var(--border-thin) solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.lateCode span { font-size: var(--type-hint-size); font-weight: var(--type-label-weight); color: var(--color-text-muted); }
 
 /* Contact after the receipt: one title, then the Instagram button in Instagram's own colours and the e-mail button
    (owner, 2026-12-09: a question inside one button and "or write to" inside the other read as neither title nor button). */
