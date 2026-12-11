@@ -2,9 +2,10 @@
 
 ## Viernes 11 dic (lo primero)
 
-- [ ] **Dueño:** probar los huecos por cantidad en el iPad real (arrastrar con el dedo) y dar la orden de mezclar/desplegar la rama `feat/slots-by-count-2026-12-11`.
-- [ ] **Dueño:** dar la orden de mezclar/desplegar el PR #37 (rediseño de los correos al cliente, CI en verde, revisado por Gemini) y revisar el PR #39 (Track: acciones que no se parten, ícono de copiar; pie público en dos líneas).
-- [ ] **Decisión del dueño:** ¿la tienda web debe tomar el hueco más temprano («lo ponemos en el más temprano y lo calculamos desde ahí»)? Hoy `ShopService.plan` pinta lo más cerca posible de la entrega. Encargo aparte: cambia fechas que ve el cliente antes de pagar.
+- [x] **Mezclado y desplegado el 11 dic 23:12 (`346bd07`)** por orden del dueño: PR #37 (correos), #39 (Track y pie), #38 (huecos por cantidad) y #40 (la tienda web pinta en el hueco más temprano). Detalle en AGENTS.md.
+- [ ] **Dueño:** probar en el iPad real arrastrar un adorno con el dedo a otro hueco en New sale → «Free slots» (solo está probado con eventos sintéticos).
+- [ ] **Dueño:** mirar la Agenda de los próximos días: desde el PR #40 los pedidos web ocupan primero los días más cercanos, y un checkout sin pagar retiene un hueco cercano hasta que se paga o caduca.
+- [ ] El checkout de recogida del mock no crea sesión de pintura (hueco antiguo, solo afecta a pruebas locales).
 
 ## Miércoles 9 dic (lo primero)
 
