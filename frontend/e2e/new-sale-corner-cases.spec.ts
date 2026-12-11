@@ -231,7 +231,7 @@ test('Rule 1: calendar hold Sunday 15:00 skips Today, offers Sunday from 16:00 a
   await expect(page.getByText(/Sun,? 29 Nov · 15:00–16:00/).first()).toBeVisible()
   await page.getByRole('button', { name: '17:00', exact: true }).click()
 
-  await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect.poll(() => sales.length).toBe(1)
   expect(sales[0].items[0]).toMatchObject({
     paintDate: '2026-11-29', paintStart: 15, paintEnd: 16, marketDayId: 'md-sun-r', pickupHour: 17,
@@ -284,7 +284,7 @@ test('Rule 3: a session ending at 17:00 offers pickup at 17:00', async ({ page }
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect(page.getByRole('button', { name: '16:00', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '17:00', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect.poll(() => sales.length).toBe(1)
   expect(sales[0].items[0]).toMatchObject({
     paintDate: '2026-11-28', paintStart: 16.5, paintEnd: 17, marketDayId: 'md-sat-r', pickupHour: 17,
@@ -305,12 +305,12 @@ test('Rule 7: mixed order shows Deliver now for finished while custom waits, and
   await expect(summary).toContainText('Ready-made pieces go home now; custom pieces wait for their date.')
 
   await page.getByRole('button', { name: '17:00', exact: true }).click()
-  await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
-  await page.getByRole('button', { name: 'Continue to payment', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.locator('label', { hasText: 'HereCash or card' }).click()
   await page.getByRole('radio', { name: 'Cash', exact: true }).locator('..').click()
   await page.getByRole('button', { name: /^Mark paid/ }).click()
 
-  await expect(page.getByRole('heading', { name: 'Sale recorded', exact: true })).toBeVisible()
+  await expect(page.getByText(/€98\.00 received · cash/)).toBeVisible()
   await expect(page.getByText(/Ready-made ornaments handed over now/)).toBeVisible()
   expect(sales).toHaveLength(1)
   expect(handedOverCalls).toHaveLength(1)
@@ -342,7 +342,7 @@ test('Rule 10: sale opened at 23:50 and continued at 00:05 Vienna switches Today
 
   await page.getByRole('button', { name: '14:00', exact: true }).click()
   await expect(page.getByText(/Sun,? 29 Nov · 12:00–13:00/).first()).toBeVisible()
-  await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect.poll(() => sales.length).toBe(1)
   expect(sales[0].items[0]).toMatchObject({ marketDayId: 'md-sun-r', paintDate: '2026-11-29', pickupHour: 14 })
 })
@@ -372,7 +372,7 @@ test('Rule 4 & 8: full today explains why and multi-custom shared pickup uses la
 
   // Unchecking / having shared pickup lets 15:00 plan the second item before 15:00; verify both items save with valid paint slots.
   await page.getByRole('button', { name: '15:00', exact: true }).click()
-  await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect.poll(() => sales.length).toBe(1)
   expect(sales[0].items).toHaveLength(2)
   expect(sales[0].items[0]).toMatchObject({ paintDate: '2026-11-29', paintStart: 13, paintEnd: 14, marketDayId: 'md-sun-r', pickupHour: 15 })
@@ -400,7 +400,7 @@ test('No stall market set up: Market day explains what to do instead of a silent
 
   await page.getByRole('radio', { name: 'Market day', exact: true }).locator('..').click()
   await expect(page.getByText('No market days are set up yet. Add the market and its days in Markets, or choose Post.').first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Create order & show QR' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled()
 })
 
 test('Market day without a chosen day offers the day picker instead of only asking for an hour', async ({ page }) => {
@@ -439,13 +439,8 @@ test('Post shipping in New sale: server range, finished-with-custom rule, addres
   await expect(page.locator('aside')).toContainText('€5.00')
   await expect(page.locator('aside')).toContainText('€103.00')
 
-  // Validate address form and fill valid Austrian address.
-  await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
-  await expect(page.getByText('Enter the street and house number.')).toBeVisible()
-  await page.getByLabel('Street and house number', { exact: true }).fill('Herrengasse 14')
-  await page.getByLabel('Staircase / door (optional)', { exact: true }).fill('Top 3')
-  await page.getByLabel('Postcode', { exact: true }).fill('8010')
-  await page.getByLabel('City', { exact: true }).fill('Graz')
+  // Step 2 never asks for the Post address (collected in customer details / customer form).
+  await expect(page.getByLabel('Street and house number', { exact: true })).toHaveCount(0)
 
   if (testInfo.project.name === 'ipadLandscape' || testInfo.project.name === 'staff-phone-360x640') {
     fs.mkdirSync(postShotsDir, { recursive: true })
@@ -454,11 +449,10 @@ test('Post shipping in New sale: server range, finished-with-custom rule, addres
   }
 
   await axe(page)
-  await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect.poll(() => sales.length).toBe(1)
   expect(sales[0].items).toHaveLength(2)
   expect(sales[0].items.every(item => item.deliveryKind === 'post')).toBe(true)
-  expect(sales[0].items[0].address).toEqual({ line1: 'Herrengasse 14', line2: 'Top 3', postalCode: '8010', city: 'Graz' })
 })
 
 test('Post shipping disabled after cutoff with clear notice', async ({ page }) => {
@@ -646,10 +640,7 @@ test('Restored legacy Vienna draft migrates to Post with kept address and submit
   await page.goto('/staff/sales/new')
   await expect(page.getByRole('radio', { name: 'Post (+€5)', exact: true })).toBeChecked()
   await expect(page.getByText('Post collection Tue 1 Dec · Arrives Thu 3 – Fri 4 Dec')).toBeVisible()
-  await expect(page.getByLabel('Street and house number', { exact: true })).toHaveValue('Neubaugasse 12')
-  await expect(page.getByLabel('Postcode', { exact: true })).toHaveValue('1070')
-  await expect(page.getByLabel('City', { exact: true })).toHaveValue('Wien')
-  await page.getByRole('button', { name: 'Create order & show QR', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect.poll(() => sales.length).toBe(1)
   expect(sales[0].items[0].deliveryKind).toBe('post')
   expect(sales[0].items[0].address).toEqual({ line1: 'Neubaugasse 12', postalCode: '1070', city: 'Wien' })
@@ -673,7 +664,7 @@ test('Restored draft from before sizes explains why Create is disabled', async (
   })
   await page.goto('/staff/sales/new')
   await expect(page.getByRole('alert').filter({ hasText: 'Choose Big or Medium for each personalised ornament' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Create order & show QR', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled()
 })
 
 test('Make room today is hidden when Gaby is painting at another market', async ({ page }) => {

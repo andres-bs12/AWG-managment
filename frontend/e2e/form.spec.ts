@@ -86,7 +86,7 @@ const nameTask = (page: Page) => checklist(page).filter({ has: page.locator('inp
 const contactTask = (page: Page) => page.locator('form [data-done]').filter({ has: page.locator('#form-name') })
 /** The closed line: the small ornament with its label ("Schon gewählt") and the facts below it. */
 const chosenLine = (page: Page, label = /^(Schon gewählt|Already chosen)$/) => page.locator('[data-form-chosen]').filter({ has: page.getByText(label) })
-const agreedBlock = (page: Page) => page.getByText('Schon vereinbart', { exact: true }).locator('..')
+const agreedBlock = (page: Page) => page.locator('form dl')
 
 for (const locale of ['de', 'en'] as const) {
   test(`mock QR happy path on one screen, exact saved details and axe (${locale})`, async ({ page }) => {
@@ -220,7 +220,7 @@ test('"Already agreed" shows the pickup or Post line, never a price, discount, t
   const agreed = agreedBlock(page)
   await expect(agreed).toBeVisible()
   await expect(agreed).toContainText('Rathausplatz')
-  await expect(agreed).toContainText(/Sa\.?,? 28\. Nov/)
+  await expect(agreed).toContainText(/Sa\.?,?\s+28\.\s+Nov/)
   await expect(agreed).toContainText('18:00')
   // It sits after the contact block, near the end of the form.
   expect(await agreed.evaluate(node => !!(document.getElementById('form-phone')!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
