@@ -18,7 +18,11 @@ worktree `send-link-ui`). Prototipo: https://claude.ai/artifact/RGabYCb9x1AUAx6n
 - [~] 3. Neon terminó la construcción (8 commits; lint, 185 Node, build y 151 E2E dirigidos en verde). Rama del
   backend fusionada en la de pantallas sin conflictos. La revisión de Claude del código de Neon va después del pulido,
   sobre la versión final (cuota semanal al 89 % hasta las 7:00).
-- [~] 4. En curso (Neon, `neon-ui-polish.log`): nuevo orden de los pasos 2 y 3, panel de pago y las 42 decisiones de UX.
+- [x] 4. Neon aplicó el nuevo orden de los pasos 2 y 3, el panel de pago y las 42 decisiones (6 commits `3c06923`..
+  `5e8bf50`; 186 Node, build, 69 E2E dirigidos). Fallo suelto de `sale-discount` (iPad horizontal) existe también sin
+  Neon (2 de 6): «Continue» con piezas listas muestra «Checking ready ornaments. Try again in a moment.» mientras se
+  recarga el stock. No es de Send link; queda como pendiente para el dueño.
+  En curso: suite E2E completa (`e2e-full-ui.log`). Revisión de Claude del código de Neon a partir de las 7:00.
 - [ ] 5. Revisión UX y de textos con Gemini (pantalla por pantalla, con las reglas del dueño); acordar y aplicar.
 - [ ] 6. Revisión de lógica con Gemini del backend desde `66437cb` y de la paridad del mock; corregir.
 - [ ] 7. Segunda pasada de Gemini solo sobre los arreglos.
