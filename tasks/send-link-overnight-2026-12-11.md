@@ -26,13 +26,8 @@ worktree `send-link-ui`). Prototipo: https://claude.ai/artifact/RGabYCb9x1AUAx6n
   (4 commits `03fb151`..`8c8b742`, incluido un arreglo real de Suggested: capacidad por día, hora de cierre y Gaby en
   el otro puesto) hasta agotar la cuota de Gemini (vuelve ~06:00). Imágenes de `/buy` renovadas tras compararlas.
   03:45: corriendo otra vez la suite completa (`e2e-full-ui2.log`). Claude en pausa hasta las 05:40 (límite de 5 h).
-- [~] 4b. Suite completa (04:02): 1450 bien, 10 mal, todas en `sale-discount` (venta solo de piezas listas: «Continue»
-  a veces no avanza con mucha carga). Falla igual sin el trabajo de Neon (3 de 60 con carga); probé mantener la lista
-  de stock anterior y empeoró (29 de 60), así que lo descarté. Queda como pendiente aparte, no es de Send link.
-  A las 07:00 (cuota semanal nueva): revisión de Claude del código de Neon con el brief
-  `claude-ui-review-brief.md` del scratchpad (incluye bloquear por adorno en la página de Customer details). Luego: revisión de Claude del diff de Neon
-  (`git diff 912901d..HEAD -- frontend/src`, pantalla por pantalla con el navegador a 390 y 1180 px); segunda pasada
-  de Gemini sobre `e977a94` cuando vuelva su cuota.
+- [x] 4b. Suite completa (04:02): 1450 bien, 10 mal, todas del fallo intermitente de `sale-discount` («Continue» con
+  piezas listas a veces no avanzaba). Arreglado después (ver 8).
 - [x] 4c. Revisión de Claude del código de Neon (agente, 07:00): 14 defectos arreglados en 8 commits (`227c01b`..
   `9e889bd`). Pendiente de probar en iPad real: «Send on WhatsApp» y «Copy link» abren/copian después de esperar
   al servidor y Safari podría bloquearlos. Suite completa en curso (`e2e-full-ui3.log`).
@@ -41,9 +36,59 @@ worktree `send-link-ui`). Prototipo: https://claude.ai/artifact/RGabYCb9x1AUAx6n
 - [x] 7. Segunda pasada de Gemini sobre los arreglos (1 bloqueo, 4 a corregir, 2 menores): arreglados en `2a61477`
   (454 pruebas). Bloqueo: el guardia de revisión miraba filas ya resueltas. También bloqueo por adorno en Customer
   details y paridad del mock. Panel de pago: con enlace abierto se puede registrar dinero en revisión (`5dc6dd8`).
-- [ ] 8. Fusionar la rama de pantallas en `feat/send-link-2026-12-10`, pruebas completas, push, CI y PR (sin fusionar).
-- [ ] 9. Informe de la mañana (abajo).
+- [x] 8. Rama de pantallas fusionada en `feat/send-link-2026-12-10` (`9aabf20`). Causa del fallo de `sale-discount`:
+  cada cambio de datos cancelaba la carga de precios en curso y, con cambios seguidos, los precios nunca llegaban
+  (arreglado en `2a97653` y `9aabf20`; 87 de 87 con carga). 454 backend, 189 Node, lint y build en verde. PR #36 abierto.
+- [x] 9. Informe de la mañana (abajo).
 
 ## Informe de la mañana
 
-(pendiente)
+**Estado.** PR [#36](https://github.com/andres-bs12/AWG-managment/pull/36) abierto contra `main`, sin fusionar ni
+desplegar. CI del commit `9aabf20`: backend y frontend en verde. E2E completo lanzado en CI para ese mismo commit
+(resultado en el PR). Producción no se tocó.
+
+**Qué cambió esta noche**
+- Tus tres pedidos de ayer:
+  - Sin el check verde en los campos válidos; basta el cambio de color.
+  - Paso 2 con la pintura primero: Suggested | Free slots, y la recogida o el envío por Post salen del hueco elegido.
+  - Con un enlace de pago abierto no se registra efectivo desde el panel. Solo se cobra al entregar o tras parar el
+    enlace. Los clientes del puesto no cambian.
+- Gemini Neon revisó la lógica dos veces y encontró 4 bloqueos y 9 cosas a corregir, todas arregladas con una prueba
+  cada una. Las más serias:
+  - Un paquete podía salir por Post sin dirección o con saldo pendiente.
+  - Tras empezar a pintar ya no se podía añadir la dirección, así que el pedido quedaba atascado.
+  - Un pago revisado bloqueaba para siempre los pagos siguientes.
+- UX y textos: Gemini propuso 46 cambios; acordé 42 y Neon los aplicó. Rechacé 4:
+  - chips para el día de recogida;
+  - un botón Stop rojo;
+  - «Schon gewählt»;
+  - plegar la nota del staff.
+- Revisé el código de Neon y arreglé 14 defectos. Entre ellos:
+  - «Link copied» salía aunque la copia fallara.
+  - Tras un depósito, `/pay` no mostraba lo ya pagado.
+  - Track decía «pagado» antes de que el servidor lo confirmara.
+  - Se ofrecía «Hand over, collect later» con un enlace abierto.
+  - Customer details se bloqueaba entero en vez de por adorno.
+  - Volver de Customer details dejaba New sale vacío.
+- El fallo intermitente de `sale-discount` estaba en la carga de precios de New sale: arreglado.
+- Las reglas nuevas están en `docs/reglas-aprendidas.md` (§6.1, puntos 16–20, y §7).
+
+**Preguntas para ti**
+1. En `/buy` sigue «Sicher bezahlen mit Stripe» bajo el botón de pago. La regla nueva solo la apliqué a Send link.
+   ¿Lo quito también en la tienda?
+2. Cuando empieza la pintura de un adorno, el staff ya no puede cambiar sus fotos ni su nombre del reverso, aunque sí
+   el contacto y la dirección. ¿Te parece bien, o Gaby necesita cambiar una foto ya empezada?
+3. En los datos de prueba, el tamaño mediano aparece agotado. Es solo el demo, pero confunde al probar.
+4. Tras un primer depósito, en un teléfono que no guardó el enlace, Track muestra «Noch keine Bestätigung» en vez de
+   «gracias». Es honesto pero frío. ¿Aceptable?
+
+**Para probar antes de desplegar**
+- Plan de pruebas: `tasks/send-link-test-plan-2026-12-11.md` (31 casos).
+- Prototipo: https://claude.ai/artifact/RGabYCb9x1AUAx6nhQSTbW.
+- En un iPad real: «Send on WhatsApp» y «Copy link» actúan después de que responde el servidor. Safari podría
+  bloquearlos. Aquí no hay simulador, así que no lo pude comprobar.
+- En Stripe, antes de desplegar:
+  - Payment methods: solo tarjeta, Apple Pay y Google Pay.
+  - Añadir al webhook `checkout.session.async_payment_failed`.
+
+**Limpieza.** Quedan 5 GB libres en el disco. Borré `test-results`, `playwright-report` y `dist`.

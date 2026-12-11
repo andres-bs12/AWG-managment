@@ -330,7 +330,7 @@ contrato HTTP en `docs/frontend-api-swap.md` («Send link»).
 - **Backend hecho** (Flyway **V26**: columnas `orders.online_payment_*`, `orders.confirmation_sent` y tabla `online_payment`): pedir/parar el pago
   (staff), `GET/POST /api/pay/{token}` (público), webhook que nunca borra el pedido, revisión en Needs attention (pagado
   dos veces, importe raro, pedido cancelado), 48 h sin pago → Needs attention, job de conciliación, un solo correo de
-  confirmación. Depósito nunca con Post. Guardado parcial del staff (`PUT /api/orders/{id}/customer-details`, hecho por
+  confirmación. Depósito también con Post (dueño, 10 dic): el saldo se cobra antes de darlo a Post. Guardado parcial del staff (`PUT /api/orders/{id}/customer-details`, hecho por
   Gemini 4 Carbon y corregido por Claude para no cambiar el envío del cliente). Capa de datos del frontend (contratos,
   HTTP, mock, textos de error) hecha. **Revisión de Gemini Neon:** «not safe to ship», 10 defectos reales (pago que
   llega mientras el staff cambia algo, campos escritos sin el lock compartido, revisión que dejaba pagar otra vez,
@@ -338,11 +338,15 @@ contrato HTTP en `docs/frontend-api-swap.md` («Send link»).
   Post con depósito); todos arreglados con una prueba cada uno, causas en `docs/reglas-aprendidas.md` §6.1.
   439 pruebas de backend en verde. Cambio visible: una sola confirmación por pedido (si el staff puso el correo en
   New sale, completar el formulario ya no manda una segunda).
-- **Pendiente:** prototipo interactivo para la aprobación del dueño (regla del 9 dic) y, tras su «aprobado», las pantallas:
-  paso 3 de New sale («Customer is here» / «Send link»), tarjeta en el detalle del pedido, formulario del staff, botón de
-  pago en el formulario QR, página `/pay/:token`, Track tras volver de Stripe, etiqueta en Agenda y Needs attention.
+- **Pantallas hechas (noche del 10 al 11 dic, PR #36 abierto, sin fusionar ni desplegar):** prototipo aprobado
+  (https://claude.ai/artifact/RGabYCb9x1AUAx6nhQSTbW). Paso 2 con la pintura primero (Suggested | Free slots; recogida o
+  Post salen del hueco). Paso 3 con dos preguntas: quién llena los datos y cómo paga. Tarjeta de pago online y página
+  Customer details del staff, `/pay`, Track honesto. Con un enlace abierto no se cobra efectivo desde el panel, solo
+  al entregar (`ONLINE_PAYMENT_OPEN`). Un paquete de Post no sale sin dirección ni con saldo. Tras empezar a pintar un
+  adorno, se bloquean sus fotos y textos, no los de los demás. Revisado por Gemini Neon (lógica ×2, UX) y por Claude.
+  Resumen y preguntas: `tasks/send-link-overnight-2026-12-11.md`; casos de prueba: `tasks/send-link-test-plan-2026-12-11.md`.
 - **Al desplegar:** V26 se aplica sola; Stripe está en live con una clave restringida a Checkout Sessions, que debería bastar
-  (crear, leer y expirar sesiones): confirmarlo con una compra real pequeña de un depósito. El webhook ya recibe `checkout.session.*`.
+  (crear, leer y expirar sesiones): confirmarlo con una compra real pequeña de un depósito. El webhook ya recibe `checkout.session.*`; falta añadir `checkout.session.async_payment_failed` y dejar en Payment methods solo tarjeta, Apple Pay y Google Pay.
 
 ## Estado y siguientes tareas
 
