@@ -114,11 +114,12 @@ class ShopPickupTests extends ApiTestSupport {
         assertThat(checkout.getResponse().getStatus()).isEqualTo(200);
         var order = orderRepository.findByCodeIgnoreCase(read(checkout, "$.orderCode")).orElseThrow();
         var item = order.getOrderItems().getFirst();
-        assertThat(item.getPaintStart().toLocalTime()).isEqualTo(LocalTime.NOON);
+        // Painted in the earliest slot: tomorrow, Wed 25 Nov, when the painting hours start.
+        assertThat(item.getPaintStart()).isEqualTo(LocalDate.parse(WED).atTime(10, 0));
 
         mvc.perform(post("/api/agenda/blocks/{id}/make-room", item.getId()).header("Authorization", bearer(token)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.moved[0].to.startHour").value(13.0));
+                .andExpect(jsonPath("$.moved[0].to.startHour").value(11.0));
         assertThat(item.getHandoffDate()).isEqualTo(LocalDate.parse(DEC_SAT));
         assertThat(item.getPickUpTime()).isEqualTo(LocalTime.of(15, 30));
     }
@@ -167,7 +168,8 @@ class ShopPickupTests extends ApiTestSupport {
     void checkoutDoesNotFallBackToPaintingOnThePickupDay() throws Exception {
         String staff = login();
         LocalDate pickup = LocalDate.parse(DEC_SAT);
-        for (LocalDate date = pickup.minusDays(7); date.isBefore(pickup); date = date.plusDays(1)) {
+        // Every painting day from tomorrow to the eve of the pickup is closed: the pickup day itself is no fallback.
+        for (LocalDate date = LocalDate.parse(WED); date.isBefore(pickup); date = date.plusDays(1)) {
             mvc.perform(patch("/api/painting-days/" + date).header("Authorization", bearer(staff))
                             .contentType(MediaType.APPLICATION_JSON).content("{\"open\":false}"))
                     .andExpect(status().isOk());
