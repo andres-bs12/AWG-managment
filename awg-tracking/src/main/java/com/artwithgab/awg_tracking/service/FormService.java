@@ -52,10 +52,11 @@ public class FormService {
 
     @Transactional(readOnly = true)
     public CustomerFormViewDto getForm(String token) {
-        return toView(find(token));
+        return toView(find(token), false);
     }
 
-    private CustomerFormViewDto toView(Order order) {
+    /** {@code staff}: the staff details form also gets the No e-mail / No phone flags; the public form never does. */
+    private CustomerFormViewDto toView(Order order, boolean staff) {
         CalendarIndex index = calendarService.snapshot();
         List<OrderItem> items = order.getOrderItems();
         if (items.isEmpty()) throw new ResourceNotFoundException("Form data missing");
@@ -70,7 +71,7 @@ public class FormService {
                 order.getCode(),
                 items.stream().anyMatch(OrderItem::isWithName),
                 order.isFormSubmitted(),
-                publicCustomer(order.getCustomer()),
+                publicCustomer(order.getCustomer(), staff),
                 mapper.customerItem(main, index),
                 needsAddress(order),
                 mapper.address(order.getDeliveryAddress()),
@@ -78,9 +79,10 @@ public class FormService {
                 order.getDiscount() == null ? java.math.BigDecimal.ZERO : order.getDiscount());
     }
 
-    private com.artwithgab.awg_tracking.dto.common.CustomerDto publicCustomer(Customer c) {
+    private com.artwithgab.awg_tracking.dto.common.CustomerDto publicCustomer(Customer c, boolean staff) {
         var dto = mapper.customer(c);
-        return new com.artwithgab.awg_tracking.dto.common.CustomerDto(dto.id(), c.publicName(), dto.phone(), dto.email(), dto.noEmail(), dto.noPhone());
+        return new com.artwithgab.awg_tracking.dto.common.CustomerDto(dto.id(), c.publicName(), dto.phone(), dto.email(),
+                staff && dto.noEmail(), staff && dto.noPhone());
     }
 
     private static boolean needsAddress(Order order) {
@@ -129,13 +131,16 @@ public class FormService {
     @Transactional
     public CustomerFormViewDto saveCustomerDetails(UUID orderId, StaffCustomerDetailsRequest payload, Map<String, MultipartFile> files) {
         Order order = requireActiveForm(orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found")));
-        requireEditable(order);
+        // Once painting has started, photos, back names and notes are fixed, but staff can still correct the contact
+        // and add the Post address (a parcel never leaves without one); everything is fixed once handed over.
+        boolean itemsLocked = !isEditable(order);
+        if (order.isUnconfirmedWeb() || order.isHandedOver() || (itemsLocked && files != null && !files.isEmpty())) requireEditable(order);
         if (payload == null) throw new BadRequestException("The request could not be read.");
         applyCustomer(order.getCustomer(), payload.customerName(), payload.phone(), payload.email());
         applyMissing(order.getCustomer(), payload);
         applyAddress(order, payload.address(), false);
-        applyItems(order, payload.items(), files == null ? Map.of() : files, false);
-        return toView(order);
+        if (!itemsLocked) applyItems(order, payload.items(), files == null ? Map.of() : files, false);
+        return toView(order, true);
     }
 
     private static void requireEditable(Order order) {

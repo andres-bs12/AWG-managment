@@ -178,6 +178,12 @@ Staff (bearer):
   handover or after stopping the request), except for online money under review (`onlinePaymentReview`), which it
   records and clears together with the request. A cancellation and a price that leaves nothing to pay (paid, or
   0 €) end the request too; `/payment-state` unpaid keeps it and closes the open page.
+- Post handover (`/handed-over` with a Post item not yet shipped): without an address → `409 POST_ADDRESS_MISSING`;
+  with money still owed and no `collectMethod` → `409 POST_BALANCE_DUE` (the iPad already asked for it). Needs
+  attention lists Post orders without an address from two days before painting (`OrderSummary.postAddressMissing`).
+- `PUT /api/orders/{id}/customer-details` after painting has started saves the contact and the Post address, ignores
+  item changes and refuses new photos (`409 FORM_LOCKED`); after handover it refuses everything. `GET /api/forms/{token}`
+  never carries `noEmail`/`noPhone` (always false there).
 - A card payment can land while staff act: every change to what is owed (payment state, price, request, stop,
   collect at handover, cancel) first closes the open Stripe page; if Stripe says it was paid meanwhile the change is
   refused with `409 ONLINE_PAYMENT_ARRIVED` and the webhook records the payment against the unchanged order. A delayed

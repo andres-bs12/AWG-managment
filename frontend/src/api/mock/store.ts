@@ -1781,19 +1781,38 @@ export function startPayment(token: string, locale: 'de' | 'en'): { checkoutUrl:
   else { order.paymentState = 'deposit'; order.amountPaid = received }
   order.paymentMethod = 'card'
   order.onlinePayment = null
+  const rows = state.items.filter(row => row.orderId === order.id)
+  if (staffDetailsComplete(order, rows)) rows.forEach(row => { row.formComplete = true })
   void locale
   emit()
   return { checkoutUrl: `/track/${encodeURIComponent(order.code)}?payment=done` }
+}
+
+/** Mirrors OnlinePaymentService.formComplete: photos, back names, name, contact (or its No mark) and the Post address. */
+function staffDetailsComplete(order: Order, rows: OrderItem[]): boolean {
+  const customer = state.customers.find(row => row.id === order.customerId)
+  if (!customer?.name?.trim() || customer.name.trim() === 'Walk-in') return false
+  if (!customer.phone?.trim() && !customer.noPhone) return false
+  if (!customer.email?.trim() && !customer.noEmail) return false
+  if (rows.some(row => row.kind === 'custom' && (!row.photos.length || (row.withName && !row.backName?.trim())))) return false
+  return !rows.some(row => row.delivery.kind === 'post') || hasPostAddress(rows)
 }
 
 /** Staff save what a remote customer already sent (mirrors FormService.saveCustomerDetails): nothing is required. */
 export function saveCustomerDetails(orderId: string, payload: StaffCustomerDetailsPayload): CustomerFormView {
   const order = requireOrder(orderId)
   const view = getForm(order.formToken)
-  if (!view.editable) throw sendLinkError('Painting has already started. Contact us to change the details.', 409, 'FORM_LOCKED')
   const customer = state.customers.find(row => row.id === order.customerId)
   const items = state.items.filter(row => row.orderId === order.id)
   if (!customer) throw new Error('Form data missing')
+  // Mirrors FormService.saveCustomerDetails: once painting has started, contact and the Post address can still be
+  // corrected, photos can't (a new photo is refused), and item changes are ignored; all is fixed once handed over.
+  const itemsLocked = !view.editable
+  const newPhoto = payload.items.some(incoming => {
+    const row = items.find(entry => entry.id === incoming.orderItemId)
+    return incoming.photos.some(photo => !row?.photos.some(existing => existing.id === photo.id))
+  })
+  if (order.handedOver || (itemsLocked && newPhoto)) throw sendLinkError('Painting has already started. Contact us to change the details.', 409, 'FORM_LOCKED')
   payload.items.forEach((incoming, index) => {
     const row = items.find(entry => entry.id === incoming.orderItemId)
     if (!row) throw sendLinkError('Select valid items from this order.', 400, 'VALIDATION', `items[${index}].orderItemId`)
@@ -1813,7 +1832,7 @@ export function saveCustomerDetails(orderId: string, payload: StaffCustomerDetai
       postalCode: address.postalCode.trim(), city: (address.city ?? '').trim() }
     items.filter(row => row.delivery.kind === 'post' || row.delivery.kind === 'vienna').forEach(row => { row.delivery.address = clean })
   }
-  for (const incoming of payload.items) {
+  for (const incoming of itemsLocked ? [] : payload.items) {
     const row = items.find(entry => entry.id === incoming.orderItemId)
     if (!row) continue
     row.petName = incoming.petName.trim()
@@ -1822,7 +1841,7 @@ export function saveCustomerDetails(orderId: string, payload: StaffCustomerDetai
     row.photos = incoming.photos
   }
   emit()
-  return getForm(order.formToken)
+  return getForm(order.formToken, true)
 }
 
 /** Staff change one ornament's handoff (mirrors `OrderService.changeItemHandoff`). The paint session is not touched. */
@@ -1984,13 +2003,17 @@ export function setItemStatus(orderId: string, itemId: string, status: Productio
   emit()
 }
 
-export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: string[], trackingNumber?: string | null) {
+export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: string[], trackingNumber?: string | null, collecting = false) {
   const order = requireOrder(orderId)
   if (order.status === 'CANCELLED') throw new Error('This order is cancelled.')
   const items = state.items.filter((i) => i.orderId === orderId)
   const selected = itemIds ? items.filter(i => itemIds.includes(i.id)) : items
   if (itemIds && (!itemIds.length || selected.length !== itemIds.length)) throw new Error('Select valid items from this order.')
   if (handedOver && selected.some(i => i.productionStatus !== 'finished')) throw new Error('Finish all ornaments before marking handed over')
+  // Mirrors OrderService.setHandedOver: a parcel never leaves without an address or with the rest unpaid.
+  const shipsNow = handedOver && selected.some(i => i.delivery.kind === 'post' && !i.handedOver)
+  if (shipsNow && !hasPostAddress(items)) throw sendLinkError('Add the Post address in Customer details before handing the parcel to Post.', 409, 'POST_ADDRESS_MISSING')
+  if (shipsNow && !collecting && paymentSummary(order).remaining > 0) throw sendLinkError('Collect the remaining balance before handing the parcel to Post.', 409, 'POST_BALANCE_DUE')
   if (trackingNumber !== undefined) {
     const clean = (trackingNumber ?? '').trim() || null
     if (clean && !TRACKING_NUMBER_REGEX.test(clean)) {
@@ -2004,6 +2027,18 @@ export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: st
   const complete = items.length > 0 && items.every(i => i.handedOver)
   if (complete !== order.handedOver) order.handedOverAt = complete ? new Date().toISOString() : undefined
   order.handedOver = complete
+  emit()
+}
+
+function hasPostAddress(items: OrderItem[]): boolean {
+  return items.some(i => i.delivery.kind === 'post' && Boolean(i.delivery.address?.line1?.trim() && i.delivery.address?.postalCode?.trim() && i.delivery.address?.city?.trim()))
+}
+
+/** Mirrors the collect step of OrderService.setHandedOver: paid at the stall, the Send link request ends. */
+export function collectAtHandover(orderId: string, method: PaymentMethod) {
+  const order = requireOrder(orderId)
+  order.onlinePayment = null
+  if (order.paymentState !== 'paid') { order.paymentState = 'paid'; order.amountPaid = order.total; order.paymentMethod = method }
   emit()
 }
 
@@ -2082,7 +2117,7 @@ export function getTrackByCode(code: string): TrackView {
   }
 }
 
-export function getForm(token: string): CustomerFormView {
+export function getForm(token: string, staff = false): CustomerFormView {
   const order = state.orders.find((o) => o.formToken === token)
   if (!order) throw new Error('This form link is not valid.')
   if (order.status === 'CANCELLED') throw Object.assign(new Error('This order was cancelled.'), { code: 'FORM_CANCELLED', status: 404 })
@@ -2128,7 +2163,7 @@ export function getForm(token: string): CustomerFormView {
     editable: !order.handedOver && items.filter(i => i.kind === 'custom').every((i) => i.productionStatus === 'not_started'),
     withName: items.some((i) => i.withName),
     alreadySubmitted: items.every((i) => i.formComplete),
-    customer,
+    customer: staff ? customer : { ...customer, noEmail: false, noPhone: false },
     item,
   }
 }
@@ -2169,6 +2204,9 @@ export function submitForm(token: string, payload: CustomerFormPayload): { order
   customer.name = payload.customerName.trim()
   customer.phone = payload.phone.trim()
   customer.email = payload.email.trim()
+  // Mirrors FormService: a value the customer typed clears the staff's No e-mail / No phone marks.
+  if (customer.phone) customer.noPhone = false
+  if (customer.email) customer.noEmail = false
   for (const incoming of payload.items) {
     const row = items.find((entry) => entry.id === incoming.orderItemId)
     if (!row) continue
@@ -2269,17 +2307,31 @@ function orderSummary(order: Order): import('../../domain/types').OrderSummary {
   const soldAtMarketName = state.markets.find(market => market.id === marketId)?.name ?? null
   return { id: order.id, code: order.code, customerName: bundle.customer.name, phone: bundle.customer.phone, createdAt: order.createdAt, paymentState: order.paymentState, checkoutStatus: order.checkoutStatus ?? (order.paymentReview ? 'review' : null), total: order.total, items: bundle.items.length, nextHandoffDate: dates[0] ?? null, handedOver: order.handedOver, source: order.source ?? 'stall', status: order.status ?? 'ACTIVE', amountPaid: paymentSummary(order).paid, soldAtMarketName, saleItems: [], needsReview: (Boolean(order.needsReview) && order.status !== 'CANCELLED') || Boolean(order.onlinePaymentReview),
     awaitingOnlinePayment: awaitingOnlinePayment(order), onlinePaymentRequestedAt: awaitingOnlinePayment(order) ? order.onlinePayment?.requestedAt ?? null : null,
-    onlinePaymentReview: Boolean(order.onlinePaymentReview), photosMissingPaintDate: photosMissingPaintDate(order) }
+    onlinePaymentReview: Boolean(order.onlinePaymentReview), photosMissingPaintDate: photosMissingPaintDate(order),
+    postAddressMissing: postAddressMissing(order) }
 }
 /** Mirrors OrderService.photosMissingPaintDate: first paint day of a personalised ornament without photos, not started. */
 function photosMissingPaintDate(order: Order): string | null {
-  if (order.status === 'CANCELLED') return null
+  if (order.status === 'CANCELLED' || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review') return null
   const dates = state.items.filter(item => item.orderId === order.id && item.kind === 'custom' && !item.photos.length
     && !item.handedOver && item.productionStatus === 'not_started')
     .map(item => state.blocks.find(block => block.orderItemId === item.id))
     .map(block => state.marketDays.find(day => day.id === block?.marketDayId)?.date)
     .filter((date): date is string => Boolean(date)).sort()
   return dates[0] ?? null
+}
+/** Mirrors OrderService.postAddressMissing: a parcel still to ship and no address on the order. */
+function postAddressMissing(order: Order): boolean {
+  if (order.status === 'CANCELLED' || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review') return false
+  const rows = state.items.filter(item => item.orderId === order.id)
+  return rows.some(item => item.delivery.kind === 'post' && !item.handedOver) && !hasPostAddress(rows)
+}
+/** First paint day of the order (mirrors the paintStart condition of the attention queries). */
+function firstPaintDate(order: Order): string | null {
+  return state.items.filter(item => item.orderId === order.id)
+    .map(item => state.blocks.find(block => block.orderItemId === item.id))
+    .map(block => state.marketDays.find(day => day.id === block?.marketDayId)?.date)
+    .filter((date): date is string => Boolean(date)).sort()[0] ?? null
 }
 /** Owner, 2026-12-10: two days before painting, an ornament without photos needs attention. */
 const PHOTOS_ATTENTION_DAYS = 2
@@ -2304,7 +2356,14 @@ export function listSales(filters: import('../../domain/types').SalesFilters): i
 export function attentionOrders() {
   for (const order of state.orders) refreshOnlinePayment(order)
   return state.orders.filter(order => order.onlinePaymentReview || (order.status !== 'CANCELLED' && (order.needsReview || order.paymentReview || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review'
-    || (awaitingOnlinePayment(order) && order.onlinePayment?.overdue) || photosDueSoon(order)))).map(orderSummary)
+    || (awaitingOnlinePayment(order) && order.onlinePayment?.overdue) || photosDueSoon(order) || addressDueSoon(order)))).map(orderSummary)
+}
+function addressDueSoon(order: Order): boolean {
+  const date = postAddressMissing(order) ? firstPaintDate(order) : null
+  if (!date) return false
+  const limit = new Date(`${todayDay().date}T00:00:00Z`)
+  limit.setUTCDate(limit.getUTCDate() + PHOTOS_ATTENTION_DAYS)
+  return date <= limit.toISOString().slice(0, 10)
 }
 function photosDueSoon(order: Order): boolean {
   if (order.checkoutStatus === 'pending' || order.checkoutStatus === 'review') return false

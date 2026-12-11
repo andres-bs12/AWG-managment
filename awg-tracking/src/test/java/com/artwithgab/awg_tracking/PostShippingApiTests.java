@@ -288,6 +288,42 @@ class PostShippingApiTests extends ApiTestSupport {
         assertEquals(201, res.getResponse().getStatus(), res.getResponse().getContentAsString());
     }
 
+    /** Neon, night review: a parcel never leaves without an address or with money owed; a missing address shows in Needs attention. */
+    @Test
+    void aParcelNeverLeavesWithoutAnAddressOrWithMoneyStillOwed() throws Exception {
+        String token = login();
+        var custom = customPost(WED, 10.0);
+        custom.remove("address");
+        String id = saleOk(token, custom);
+        var order = orders.findById(UUID.fromString(id)).orElseThrow();
+        order.postItems().forEach(item -> item.setProductionStatus(ProductionStatus.FINISHED));
+        orders.flush();
+
+        mvc.perform(get("/api/orders/attention").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$[?(@.id=='" + id + "')].postAddressMissing").value(true));
+        mvc.perform(patch("/api/orders/" + id + "/handed-over").header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true, "collectMethod", "cash"))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POST_ADDRESS_MISSING"));
+
+        mvc.perform(withIp(multipart(org.springframework.http.HttpMethod.PUT, "/api/orders/" + id + "/customer-details")
+                        .file(new org.springframework.mock.web.MockMultipartFile("payload", "payload", "application/json",
+                                json(Map.of("address", LINZ)).getBytes()))
+                        .header("Authorization", bearer(token))))
+                .andExpect(status().is2xxSuccessful());
+        mvc.perform(get("/api/orders/attention").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$[?(@.id=='" + id + "')]").isEmpty());
+
+        // Unpaid: the rest is collected before the parcel leaves, never skipped by a stale screen.
+        mvc.perform(patch("/api/orders/" + id + "/handed-over").header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POST_BALANCE_DUE"));
+        assertThat(order.isHandedOver()).isFalse();
+        mvc.perform(patch("/api/orders/" + id + "/handed-over").header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true, "collectMethod", "card"))))
+                .andExpect(status().isNoContent());
+        assertThat(order.isHandedOver()).isTrue();
+    }
+
     @Test
     void trackingIsValidatedStoredExposedClearedAndAnonymized() throws Exception {
         String token = login();
@@ -296,6 +332,9 @@ class PostShippingApiTests extends ApiTestSupport {
         assertThat(order.postItems()).allSatisfy(item -> assertThat(item.getHandoffDate()).isEqualTo(LocalDate.parse("2026-12-01")));
 
         order.postItems().getLast().setProductionStatus(ProductionStatus.FINISHED);
+        // A parcel never leaves with money owed.
+        order.setPaymentState(com.artwithgab.awg_tracking.enums.PaymentState.PAID);
+        order.setAmountPaid(order.getTotal());
 
         mvc.perform(patch("/api/orders/" + id + "/handed-over").header("Authorization", bearer(token))
                         .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true, "trackingNumber", "AT1234&invalid"))))

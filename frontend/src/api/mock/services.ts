@@ -7,7 +7,7 @@ import { viennaDate } from '../../lib/sales'
 import { paymentSummary } from '../../lib/paymentSummary'
 import { addUtcDays } from '../../lib/time'
 import { pickupTimes } from '../../lib/pickupTimes'
-import {
+import { collectAtHandover,
   searchOrders, attentionOrders, markOrderReviewed, listSales, statsSource,
   createMockCheckout, abandonMockCheckout, getShippingQuote, getShippingWindow, listCollectionDays, setCollectionDay, makeRoom, makeRoomForBlock,
   currentPrices, updatePrices, listInventory, updateInventory, paintingDay, updatePaintingDay, joinWaitlist, confirmWaitlist, unsubscribeWaitlist,
@@ -184,9 +184,10 @@ export const mockApi: Api = {
           throw Object.assign(new Error('This order is waiting for its online payment. Collect the payment or stop the online payment first.'),
             { status: 409, code: 'ONLINE_PAYMENT_PENDING' })
         }
-        // Hand-over validates first, so a refused hand-over leaves the payment untouched.
-        setHandedOver(orderId, handedOver, itemIds, trackingNumber)
-        if (handedOver && collectMethod) setPaymentState(orderId, 'paid', collectMethod)
+        // Hand-over validates first, so a refused hand-over leaves the payment untouched. Collecting here ends an open
+        // Send link request (it does not go through the payment panel, which refuses money while a link is open).
+        setHandedOver(orderId, handedOver, itemIds, trackingNumber, Boolean(handedOver && collectMethod))
+        if (handedOver && collectMethod) collectAtHandover(orderId, collectMethod)
       }),
   },
   payments: {

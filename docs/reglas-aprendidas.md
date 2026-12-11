@@ -215,6 +215,15 @@ pasaron. Causa de cada uno y regla que lo evita:
 y un test por cada celda de la tabla del punto 4. **Proceso:** el autor repasa esta lista antes de pedir la revisión
 cruzada; la revisión la hace otro modelo y, si dice «not safe to ship», hay segunda pasada solo sobre los arreglos.
 
+- **Lecciones de la revisión nocturna de Gemini (2026-12-11):**
+  16. Quitar un requisito al crear (dirección de Post opcional en New sale) obliga a revisar cada paso posterior que
+      lo daba por hecho: la entrega a Correos, la lista de envíos y el formulario bloqueado tras empezar a pintar
+      (sin camino para añadir la dirección, el pedido quedaba atascado). Toda regla que la UI ya aplica (cobrar el
+      resto antes de enviar) la aplica también el servidor.
+  17. Un bloqueo nuevo en un camino compartido (el panel de pago) rompe otros caminos que lo usaban por dentro: el mock
+      cobraba al entregar a través del panel. Buscar todas las llamadas antes de bloquear.
+  18. Un flag interno (`noEmail`) no sale en vistas públicas; la vista del staff y la pública se construyen aparte.
+
 ## 7. Staff
 
 - Inglés, formato de dinero inglés, botones grandes de 56 px, diálogos con una **X arriba a la derecha** (44 px), Escape y toque fuera para cerrar sin actuar; ya no hay botón «Not yet» (dueño, 2026-11-12: le hacía perder tiempo), sin texto repetido (fecha/subtítulo/colores junto a muestras).
