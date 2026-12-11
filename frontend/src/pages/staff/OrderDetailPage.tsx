@@ -372,6 +372,7 @@ function OrderDetail({ id }: { id: string }) {
           busy={busy}
           onSetState={(state, method, amount) => runAction(() => api.payments.setPaymentState(id, state, method, amount), state === 'paid' ? 'Marked as paid.' : state === 'deposit' ? 'Deposit recorded.' : 'Marked as unpaid.')}
           onRequestOnlinePayment={canRequestOnline ? () => setRequestOnlineOpen(true) : undefined}
+          hasPost={Boolean(postItem)}
         />
         {/* No «Order info» disclosure (owner, 2026-11-26): where it was sold is in the summary, how it was paid in Payment. */}
         {createdText ? <p className={styles.muted}>{createdText}</p> : null}

@@ -14,8 +14,10 @@ type Props = {
   busy: boolean
   onSetState: (state: PaymentState, method: PaymentMethod | null, amountPaid?: number) => Promise<boolean>
   onRequestOnlinePayment?: () => void
+  /** A Post parcel: money still owed is taken when it is handed to Post, not at a pickup. */
+  hasPost?: boolean
 }
-export function OrderPaymentPanel({ order, busy, onSetState, onRequestOnlinePayment }: Props) {
+export function OrderPaymentPanel({ order, busy, onSetState, onRequestOnlinePayment, hasPost = false }: Props) {
   const { paid, remaining } = paymentSummary(order)
   const [methodDraft, setMethod] = useState<PaymentMethod | null | undefined>(undefined)
   const method = methodDraft === undefined ? order.paymentMethod : methodDraft
@@ -56,7 +58,7 @@ export function OrderPaymentPanel({ order, busy, onSetState, onRequestOnlinePaym
     <div className={styles.heading}><h2 id="payment-heading">Payment</h2>{/* The state and how it was paid, together (owner, 2026-11-26): no separate «Paid by» line elsewhere. */}
       <span>{[remaining === 0 ? 'Paid' : order.paymentState === 'deposit' ? 'Deposit' : 'Unpaid', order.paymentState !== 'unpaid' && order.paymentMethod ? (order.paymentMethod === 'cash' ? 'Cash' : 'Card') : null].filter(Boolean).join(' · ')}</span></div>
     <dl className={styles.totals}>{discount > 0 && <><div><dt>List price</dt><dd>{formatEur(listPrice, 'en')}</dd></div><div><dt>Discount</dt><dd>−{formatEur(discount, 'en')}</dd></div></>}<div><dt>Total</dt><dd>{formatEur(order.total, 'en')}</dd></div><div><dt>Received</dt><dd>{formatEur(paid, 'en')}</dd></div>{remaining > 0 && <div className={styles.balance}><dt>Remaining</dt><dd>{formatEur(remaining, 'en')}</dd></div>}</dl>
-    {pending ? <InsetNote><p>Waiting for online payment. Check Stripe; staff cannot record a payment while Checkout is pending.</p></InsetNote> : order.onlinePayment && !order.onlinePaymentReview ? <p className={styles.muted}>Collect at pickup, or stop the online payment first.</p> : <>
+    {pending ? <InsetNote><p>Waiting for online payment. Check Stripe; staff cannot record a payment while Checkout is pending.</p></InsetNote> : order.onlinePayment && !order.onlinePaymentReview ? <p className={styles.muted}>{hasPost ? 'Collect when handing it to Post, or stop the online payment first.' : 'Collect at pickup, or stop the online payment first.'}</p> : <>
       {remaining > 0 && <div className={styles.collect}>
         {/* A deposit order can only become paid: a one-option choice would look like a selected button. */}
         {order.paymentState === 'unpaid' ? <SegmentedControl legend="Record payment" name="record-state" value={state} onChange={setState} options={[{ value: 'paid', label: 'Paid' }, { value: 'deposit', label: 'Deposit' }]} /> : null}

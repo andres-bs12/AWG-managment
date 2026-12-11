@@ -207,7 +207,7 @@ test('Customer type 4: WhatsApp partial → Post deposit, Order detail rules, Ag
   await page.getByRole('link', { name: 'Open order' }).click()
   await expect(page.getByText('Balance before shipping').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Online payment', exact: true })).toBeVisible()
-  await expect(page.getByText('Collect at pickup, or stop the online payment first.')).toBeVisible()
+  await expect(page.getByText('Collect when handing it to Post, or stop the online payment first.')).toBeVisible()
   await expect(page.getByText('Record payment after checking the money arrived.')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Correct payment' })).toHaveCount(0)
   await expect(page.getByText('Painting starts once the online payment is confirmed.')).toBeVisible()

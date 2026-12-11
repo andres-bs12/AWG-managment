@@ -156,11 +156,9 @@ export function OnlinePaymentDialog({
         <>
           <div>
             <p><strong>{needsForm ? 'Form, then payment' : 'Payment only'}</strong></p>
-            {needsForm ? (
-              <p>Missing: {missingDetailsText(missing, items)}.</p>
-            ) : !customer.email.trim() ? (
-              <p>Stripe asks for the e-mail.</p>
-            ) : null}
+            {needsForm ? <p>Missing: {missingDetailsText(missing, items)}.</p> : null}
+            {/* Same rule as New sale: whenever the order has no e-mail, also with No e-mail ticked. */}
+            {!customer.email.trim() ? <p>Stripe asks for the e-mail.</p> : null}
           </div>
           {error ? <p role="alert">{error}</p> : null}
           <Button tone="staff" size="lg" disabled={busy || !depositValid} onClick={() => void submit('whatsapp')}>

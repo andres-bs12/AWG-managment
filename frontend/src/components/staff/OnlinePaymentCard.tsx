@@ -193,7 +193,7 @@ export function OnlinePaymentCard({
 
       {stopOpen ? (
         <StaffDialog title="Stop online payment?" busy={stopping} onClose={() => setStopOpen(false)}>
-          <p>The link stops taking payment and painting is no longer blocked. The order stays unpaid.</p>
+          <p>{`The link stops taking payment and painting is no longer blocked. ${order.paymentState === 'unpaid' ? 'The order stays unpaid.' : 'What was already paid stays recorded.'}`}</p>
           <Button tone="staff" size="lg" disabled={stopping} onClick={() => void confirmStop()}>
             {stopping ? 'Stopping…' : 'Stop online payment'}
           </Button>
