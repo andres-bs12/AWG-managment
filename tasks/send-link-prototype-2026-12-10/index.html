@@ -319,6 +319,11 @@ h1,h2,h3,h4,p,dl,dd{margin:0}
 .sessionList{display:grid;gap:var(--space-2);margin:0;padding:0;list-style:none}
 .sessionList li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--staff-line);border-radius:var(--space-2)}
 .sessionList p{margin-top:var(--space-1);font-weight:400}
+.slotBox+.slotBox{margin-top:var(--space-4);padding-top:var(--space-4);border-top:1px solid var(--staff-line)}
+.readyLine{margin:0 0 var(--space-3)}
+.pmoved{margin:0 0 var(--space-3);padding:var(--space-2) var(--space-3);border-radius:var(--radius-small);background:var(--color-warning-surface);color:var(--color-warning)}
+.slotBox .hourHint{font-weight:400}
+.slotBox .postWindow{margin-top:0}
 .postWindow{margin-top:var(--space-3);padding:var(--space-3);border:1px solid var(--color-selected);border-radius:var(--radius-control);background:var(--color-selected-surface);font-weight:600}
 /* painting plan: which ornament, how its time was chosen, and the free slots from today to the last day that works */
 /* positioned, so the hidden legends stay inside the scrolling main area */
@@ -529,9 +534,7 @@ details.card>summary{min-height:44px;padding:var(--space-1) 0;font-weight:600;cu
 .pctl :is(input,textarea)::placeholder{color:var(--color-text-muted);opacity:1}
 .pctl input.up{text-transform:uppercase}
 .pctl input.up::placeholder{text-transform:none}
-.pctl input[data-valid=true]{border-color:var(--color-success);background:var(--color-success-surface);padding-inline-end:var(--space-7)}
-.pctl:has(input[data-valid=true])::after{content:'';position:absolute;inset-inline-end:var(--space-4);top:50%;width:var(--space-2);height:var(--space-4);border-inline-end:2px solid var(--color-success);border-bottom:2px solid var(--color-success);transform:translateY(-60%) rotate(45deg);pointer-events:none}
-.pctl input.postal[data-valid=true]{padding-inline-end:var(--space-3)}
+.pctl input[data-valid=true]{border-color:var(--color-success);background:var(--color-success-surface)}
 .pctl input:disabled{border-style:dashed;background:var(--color-disabled-surface);color:var(--color-disabled-text)}
 /* discreet on purpose (owner): a small line under the field, still a 44px touch target */
 .pcheck{display:flex;align-items:center;gap:var(--space-2);align-self:flex-start;min-height:var(--touch);margin-top:var(--space-1);color:var(--color-text-muted);font-size:.875rem;cursor:pointer}
@@ -707,24 +710,36 @@ const PIECES = [{ id: 'RS02', color: 'red', finish: 'S' }, { id: 'RM05', color: 
 const piece = id => PIECES.find(x => x.id === id);
 const DAYS = { fri: { en: 'Fri 11 Dec', de: 'Fr., 11. Dez.', short: 'Fri', cap: '2/2 paintings booked' }, sat: { en: 'Sat 12 Dec', de: 'Sa., 12. Dez.', short: 'Sat', cap: '0/2 paintings booked' }, sun: { en: 'Sun 13 Dec', de: 'So., 13. Dez.', short: 'Sun', cap: '0/2 paintings booked' } };
 const HOURS = [12, 13, 14, 15, 16, 17, 18, 19];
-/* Painting days from today to the last one before the Post collection (Tue 15 Dec): painting hours, booked sessions and web checkout holds. Sample data. */
+/* Painting days from today to the last one before the latest Post collection before Christmas (Fri 18 Dec): painting hours, booked sessions and web checkout holds. Sample data. */
 const PD = [
-  { k: 'thu', en: 'Thu 10 Dec', today: true, open: 10, close: 13, busy: [
+  { k: 'thu', en: 'Thu 10 Dec', d: 10, today: true, open: 10, close: 13, busy: [
     { code: 'AWG1DXF', c: 'red', sz: 'Big', ph: 'dog1', s: 10, e: 11, pay: 'paid', cust: 'Paul Steiner', ho: 'Pickup Fri 15:00' },
     { code: 'AWG6MKB', c: 'green', sz: 'Medium', ph: 'cat1', s: 11, e: 12, pay: 'deposit', cust: 'Mia Novak', ho: 'Pickup Sat 12:00' },
     { code: 'AWG2QYH', c: 'beige', sz: 'Big', s: 12, e: 13, pay: 'unpaid', cust: 'Eva Lang', ho: 'Post Tue 15 Dec' }] },
-  { k: 'fri', en: 'Fri 11 Dec', open: 10, close: 16, busy: [
+  { k: 'fri', en: 'Fri 11 Dec', d: 11, open: 10, close: 16, busy: [
     { code: 'AWG3MPX', c: 'beige', sz: 'Big', ph: 'cat2', s: 10, e: 11, pay: 'paid', cust: 'Lena Gruber', ho: 'Pickup Sun 14:00' },
     { held: true, s: 11, e: 12 }] },
-  { k: 'sat', en: 'Sat 12 Dec', open: 10, close: 14, busy: [
+  { k: 'sat', en: 'Sat 12 Dec', d: 12, open: 10, close: 14, busy: [
     { code: 'AWG5HNB', c: 'green', sz: 'Big', ph: 'cat1', s: 12, e: 13, pay: 'paid', cust: 'Jonas Berger', ho: 'Pickup Sat 17:00' },
     { code: 'AWG8TQR', c: 'red', sz: 'Medium', ph: 'dog1', s: 13, e: 14, pay: 'deposit', cust: 'Sara Wimmer', ho: 'Pickup Sun 12:00' }] },
-  { k: 'sun', en: 'Sun 13 Dec', open: 10, close: 13, busy: [
+  { k: 'sun', en: 'Sun 13 Dec', d: 13, open: 10, close: 13, busy: [
     { code: 'AWG4ZTM', c: 'red', sz: 'Big', ph: 'cat2', s: 10, e: 11, pay: 'paid', cust: 'Tom Bauer', ho: 'Pickup Sun 16:00' },
     { code: 'AWG6PLS', c: 'beige', sz: 'Medium', ph: 'dog1', s: 11, e: 12, pay: 'unpaid', cust: 'Nina Kraus', ho: 'Post Tue 15 Dec' },
     { held: true, s: 12, e: 13 }] },
-  { k: 'mon', en: 'Mon 14 Dec', open: 10, close: 13, busy: [
+  { k: 'mon', en: 'Mon 14 Dec', d: 14, open: 10, close: 13, busy: [
     { code: 'AWG9WEP', c: 'green', sz: 'Medium', ph: 'cat1', s: 10, e: 11, pay: 'deposit', cust: 'Leo Fuchs', ho: 'Post Tue 15 Dec' }] },
+  { k: 'tue', en: 'Tue 15 Dec', d: 15, open: 10, close: 13, busy: [
+    { code: 'AWG2MVC', c: 'beige', sz: 'Big', ph: 'cat2', s: 10, e: 11, pay: 'paid', cust: 'Ida Wolf', ho: 'Post Fri 18 Dec' },
+    { code: 'AWG7HTL', c: 'red', sz: 'Medium', ph: 'dog1', s: 11, e: 12, pay: 'deposit', cust: 'Max Brandl', ho: 'Post Fri 18 Dec' }] },
+  { k: 'wed', en: 'Wed 16 Dec', d: 16, open: 10, close: 12, busy: [] },
+  { k: 'thu17', en: 'Thu 17 Dec', d: 17, open: 10, close: 13, busy: [
+    { code: 'AWG3KQW', c: 'green', sz: 'Big', ph: 'cat1', s: 10, e: 11, pay: 'paid', cust: 'Ella Moser', ho: 'Post Fri 18 Dec' }] },
+];
+/* Post collections (Tue and Fri) and the estimated arrival; a parcel leaves on the first collection after its last painting day. */
+const COLL = [
+  { d: 11, en: 'Fri 11 Dec', arrEn: '14\u2013\u206015\u00a0Dec', arrDe: '14.\u2013\u206015.\u00a0Dez.' },
+  { d: 15, en: 'Tue 15 Dec', arrEn: '16\u2013\u206017\u00a0Dec', arrDe: '16.\u2013\u206017.\u00a0Dez.' },
+  { d: 18, en: 'Fri 18 Dec', arrEn: '21\u2013\u206022\u00a0Dec', arrDe: '21.\u2013\u206022.\u00a0Dez.' },
 ];
 const PAYL = { paid: 'Paid', deposit: 'Deposit paid', unpaid: 'Not paid' };
 const EPS = 1e-6;
@@ -732,8 +747,8 @@ const pdOf = k => PD.find(d => d.k === k);
 const pdIdx = k => PD.findIndex(d => d.k === k);
 const dayEn = k => pdOf(k)?.en || '';
 const capOf = k => { const d = pdOf(k); return `${d.busy.length}/${d.close - d.open} paintings booked`; };
-/* The last painting day that still works: the pickup day, or for Post the last day before the collection. */
-const lastPd = () => (S.post ? PD.length - 1 : pdIdx(S.pickDay));
+/* The last useful painting day: for Post the last day before the latest collection before Christmas, for a market pickup the last market day. */
+const lastPd = () => (S.post ? PD.reduce((n, d, i) => (d.d < COLL[COLL.length - 1].d ? i : n), 0) : pdIdx(Object.keys(DAYS).pop()));
 const overlaps = (a, b, list) => list.some(x => a < x.e - EPS && b > x.s + EPS);
 function firstFit(d, dur, taken, limit) {
   const end = Math.min(d.close, limit ?? Infinity);
@@ -741,34 +756,45 @@ function firstFit(d, dur, taken, limit) {
   return starts.find(t => t + dur <= end + EPS && !overlaps(t, t + dur, taken)) ?? null;
 }
 const takenOn = (k, placed, skip) => [...pdOf(k).busy, ...Object.entries(placed).filter(([id, p]) => p && p.day === k && id !== skip).map(([, p]) => p)];
-/* Where each custom ornament paints. A slot tapped in Free slots stays put; the others take the suggestion:
-   market pickup, the earliest time that ends before the pickup hour; Post, the latest day before the collection. */
-function plan(h = S.pickHour) {
+/* Where each custom ornament paints, decided before the pickup: a slot tapped in Free slots stays put, the others take the earliest safe free slot. */
+function plan() {
   const cs = S.cart.filter(c => c.kind === 'custom'), last = lastPd(), out = {};
-  const lim = k => (!S.post && k === S.pickDay ? h : null);
   cs.forEach(c => {
     if (c.pm !== 'free' || !c.fday) return;
-    const d = pdOf(c.fday), i = pdIdx(c.fday), e = c.fs + minsOf(c) / 60, l = lim(c.fday);
-    if (i >= 0 && i <= last && c.fs >= d.open - EPS && e <= d.close + EPS && !overlaps(c.fs, e, takenOn(c.fday, out)) && (l == null || e <= l + EPS)) out[c.id] = { day: c.fday, s: c.fs, e, free: true };
+    const d = pdOf(c.fday), i = pdIdx(c.fday), e = c.fs + minsOf(c) / 60;
+    if (i >= 0 && i <= last && c.fs >= d.open - EPS && e <= d.close + EPS && !overlaps(c.fs, e, takenOn(c.fday, out))) out[c.id] = { day: c.fday, s: c.fs, e, free: true };
   });
-  const days = S.post ? PD.slice(0, last + 1).reverse() : PD.slice(0, last + 1);
   cs.forEach(c => {
     if (out[c.id]) return;
     out[c.id] = null;
-    if (!S.post && h == null) return;
     const dur = minsOf(c) / 60;
-    for (const d of days) { const t = firstFit(d, dur, takenOn(d.k, out), lim(d.k)); if (t != null) { out[c.id] = { day: d.k, s: t, e: t + dur }; break; } }
+    for (const d of PD.slice(0, last + 1)) { const t = firstFit(d, dur, takenOn(d.k, out)); if (t != null) { out[c.id] = { day: d.k, s: t, e: t + dur }; break; } }
   });
   return out;
 }
-/* A pickup hour works when every ornament has time before it, and no slot chosen on the pickup day ends after it. */
-function hourOk(h) {
-  const p = plan(h), cs = S.cart.filter(c => c.kind === 'custom');
-  return cs.every(c => p[c.id] && !(c.pm === 'free' && c.fday === S.pickDay && c.fs + minsOf(c) / 60 > h + EPS));
+/* When the order is painted: the latest end of its painting slots. */
+function readyAt(its = items()) {
+  return its.filter(it => it.paint).reduce((m, it) => { const i = pdIdx(it.pday); return !m || i > m.i || (i === m.i && it.paint[1] > m.t) ? { i, day: it.pday, t: it.paint[1] } : m; }, null);
+}
+const postColl = (r = readyAt()) => (r ? COLL.find(c => c.d > PD[r.i].d) || null : null);
+const collOr = () => postColl() || COLL[1];
+/* A pickup works on a market day on or after the ready day, from the ready time on. */
+const pickupOk = (k, h, r) => Boolean(r) && h != null && (pdIdx(k) > r.i || (pdIdx(k) === r.i && h >= r.t - EPS));
+function firstPickup(r) {
+  for (const k of Object.keys(DAYS)) { const h = HOURS.find(x => pickupOk(k, x, r)); if (h != null) return { day: k, h }; }
+  return null;
+}
+/* Never keep an impossible pickup: preselect the first possible one, or move a pickup that no longer fits and say so. */
+function fixPickup() {
+  if (S.post || !S.cart.some(c => c.kind === 'custom')) return;
+  const r = readyAt(), f = firstPickup(r);
+  if (!f) return;
+  if (S.pickHour == null) { S.pickDay = f.day; S.pickHour = f.h; return; }
+  if (!pickupOk(S.pickDay, S.pickHour, r)) { S.pickDay = f.day; S.pickHour = f.h; S.pickMoved = `Pickup moved to ${DAYS[f.day].en} · ${hh(f.h)}`; }
 }
 /* Leaving the days that no longer work (a pickup moved earlier): those ornaments follow the suggestion again. */
 const prunePlan = () => S.cart.forEach(c => { if (c.fday && pdIdx(c.fday) > lastPd()) { c.fday = null; c.fs = null; } });
-const paintTxt = it => (it.paint ? `${dayEn(it.pday)} · ${hh(it.paint[0])}–${hh(it.paint[1])}` : 'No free time before handoff');
+const paintTxt = it => (it.paint ? `${dayEn(it.pday)} · ${hh(it.paint[0])}–${hh(it.paint[1])}` : 'No free slot left');
 const DURS = [['45', '45 min'], ['60', '1 h'], ['75', '1 h 15'], ['custom', 'Custom']];
 let cid = 0;
 const newCustom = (o = {}) => ({ id: 'c' + (++cid), kind: 'custom', size: null, color: 'red', finish: 'shiny', withName: false, dur: '60', mins: 60, note: '', pm: 'auto', fday: null, fs: null, ...o });
@@ -902,12 +928,12 @@ const T = {
     contact: 'Kontakt', yourName: 'Dein Name', email: 'E-Mail', phone: 'Telefon', namePh: 'z. B. Anna Huber', emailPh: 'name@beispiel.at', phonePh: '+43 660 1234567',
     address: 'Lieferadresse', street: 'Straße und Hausnummer', line2: 'Stiege, Tür, Stock (optional)', postal: 'Postleitzahl', city: 'Ort', streetPh: 'z. B. Hauptstraße 12', line2Ph: 'z. B. Stiege 2, Tür 5', postalPh: '1070', cityPh: 'Wien',
     note: 'Notiz für Gaby (optional)', noteFor: n => `Notiz für Gaby · Kugel ${n} (optional)`, notePh: 'z. B. Bitte die Farben wie auf dem Foto.', ornOf: (n, t) => `Kugel ${n} von ${t}`, orn: n => `Kugel ${n}`, ornOne: 'Deine Kugel', your: '',
-    agreed: 'Schon vereinbart', pickupLine: () => `Rathausplatz · ${DAYS[S.pickDay].de} · ab ${hh(pickHourOr())}`, postLine: 'Versand per Post · Zustellung voraussichtlich 16.–17. Dezember',
+    agreed: 'Schon vereinbart', pickupLine: () => `Rathausplatz · ${DAYS[S.pickDay].de} · ab ${hh(pickHourOr())}`, postLine: () => `Versand per Post · Zustellung voraussichtlich ${collOr().arrDe}`,
     depLine: (a, b) => `Anzahlung ${a} · Rest ${b} ${S.post ? 'vor dem Versand' : 'bei der Abholung'}`, goFull: a => `Weiter zur Zahlung · ${a}`, goDep: a => `Weiter zur Anzahlung · ${a}`, stripe: 'Sicher bezahlen mit Stripe',
     fix: 'Bitte prüfe die markierten Felder.', needPhoto: 'Füge mindestens ein Foto hinzu.', needBack: 'Gib den Namen für die Rückseite ein.', backLong: 'Der Name auf der Rückseite muss 1–5 Buchstaben haben. Bitte gib einen kürzeren Namen ein.',
     needName: 'Gib deinen Namen ein.', needEmail: 'Gib deine E-Mail-Adresse ein.', badEmail: 'Gib eine gültige E-Mail ein.', needPhone: 'Gib deine Telefonnummer ein.', badPhone: 'Gib eine Telefonnummer mit mindestens 6 Ziffern ein.',
     needStreet: 'Gib Straße und Hausnummer ein.', badPostal: 'Gib eine vierstellige österreichische Postleitzahl ein.', needCity: 'Gib den Ort ein.',
-    pickupL: 'Abholung', shipL: 'Versand', shipVal: 'Post · Ankunft 16.–⁠17. Dez.', when: 'Wann', whenPickup: () => `${DAYS[S.pickDay].de} · ab ${hh(pickHourOr())}`, finishedOrn: 'Fertige Kugel', atUntil: 'Ich bin bis 20:00 am Rathausplatz', postWhen: 'Versand per Post', postArrive: 'Zustellung voraussichtlich 16.–17. Dezember', deliveryTo: 'Lieferadresse',
+    pickupL: 'Abholung', shipL: 'Versand', shipVal: () => `Post · Ankunft ${collOr().arrDe}`, when: 'Wann', whenPickup: () => `${DAYS[S.pickDay].de} · ab ${hh(pickHourOr())}`, finishedOrn: 'Fertige Kugel', atUntil: 'Ich bin bis 20:00 am Rathausplatz', postWhen: 'Versand per Post', postArrive: () => `Zustellung voraussichtlich ${collOr().arrDe}`, deliveryTo: 'Lieferadresse',
     includes: 'Diese Bestellung enthält', postFee: 'Versand per Post', discount: 'Rabatt', totalL: 'Gesamtbetrag', depNow: 'Anzahlung jetzt', get restPickup() { return S.post ? 'Rest vor dem Versand' : 'Rest bei der Abholung'; },
     payBtn: a => payMode() === 'deposit' ? `Weiter zur Anzahlung · ${a}` : `Weiter zur Zahlung · ${a}`, chDetails: 'Fotos oder Angaben ändern', nothingDue: 'Hier ist online nichts mehr zu zahlen.', goTrack: 'Bestellung verfolgen',
     checking: 'Deine Zahlung wird geprüft', checkingBody: 'Das dauert meist nur ein paar Sekunden. Die Seite aktualisiert sich von selbst.',
@@ -926,12 +952,12 @@ const T = {
     contact: 'Contact', yourName: 'Your name', email: 'Email', phone: 'Phone', namePh: 'e.g. Anna Huber', emailPh: 'name@example.com', phonePh: '+43 660 1234567',
     address: 'Delivery address', street: 'Street and number', line2: 'Apartment, floor (optional)', postal: 'Postcode', city: 'City', streetPh: 'e.g. Hauptstraße 12', line2Ph: 'e.g. Stiege 2, Tür 5', postalPh: '1070', cityPh: 'Wien',
     note: 'Note for Gaby (optional)', noteFor: n => `Note for Gaby · Ornament ${n} (optional)`, notePh: 'e.g. Please keep the colours from the photo.', ornOf: (n, t) => `Ornament ${n} of ${t}`, orn: n => `Ornament ${n}`, ornOne: 'Your ornament', your: '',
-    agreed: 'Already agreed', pickupLine: () => `Rathausplatz · ${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}`, postLine: 'Shipping by post · Estimated delivery 16–17 December',
+    agreed: 'Already agreed', pickupLine: () => `Rathausplatz · ${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}`, postLine: () => `Shipping by post · Estimated delivery ${collOr().arrEn}`,
     depLine: (a, b) => `Deposit ${a} · ${b} left to pay ${S.post ? 'before shipping' : 'at pickup'}`, goFull: a => `Continue to payment · ${a}`, goDep: a => `Continue to deposit · ${a}`, stripe: 'Secure payment with Stripe',
     fix: 'Please check the highlighted fields.', needPhoto: 'Add at least one photo.', needBack: 'Enter the name for the back.', backLong: 'The name on the back must contain 1–5 letters. Please enter a shorter name.',
     needName: 'Enter your name.', needEmail: 'Enter your email address.', badEmail: 'Enter a valid email.', needPhone: 'Enter your phone number.', badPhone: 'Enter a phone number with at least 6 digits.',
     needStreet: 'Enter the street and house number.', badPostal: 'Enter a four-digit Austrian postcode.', needCity: 'Enter the city or town.',
-    pickupL: 'Pickup', shipL: 'Shipping', shipVal: 'Post · Arrives 16–⁠17 Dec', when: 'When', whenPickup: () => `${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}`, finishedOrn: 'Ready-made ornament', atUntil: 'I am at Rathausplatz until 20:00', postWhen: 'Shipping by post', postArrive: 'Estimated delivery 16–17 December', deliveryTo: 'Delivery address',
+    pickupL: 'Pickup', shipL: 'Shipping', shipVal: () => `Post · Arrives ${collOr().arrEn}`, when: 'When', whenPickup: () => `${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}`, finishedOrn: 'Ready-made ornament', atUntil: 'I am at Rathausplatz until 20:00', postWhen: 'Shipping by post', postArrive: () => `Estimated delivery ${collOr().arrEn}`, deliveryTo: 'Delivery address',
     includes: 'This order includes', postFee: 'Shipping by post', discount: 'Discount', totalL: 'Order total', depNow: 'Deposit now', get restPickup() { return S.post ? 'Left to pay before shipping' : 'Left to pay at pickup'; },
     payBtn: a => payMode() === 'deposit' ? `Continue to deposit · ${a}` : `Continue to payment · ${a}`, chDetails: 'Change photos or details', nothingDue: 'There is nothing left to pay online here.', goTrack: 'Track order',
     checking: 'Checking your payment', checkingBody: 'This usually takes a few seconds. The page updates by itself.',
@@ -970,14 +996,14 @@ function progress(labels, current, cls = '', name = 'Sale progress') {
   return `<nav class="progress ${cls}" aria-label="${name}"><ol>${labels.map((t, i) => `<li ${i < current ? 'data-done' : ''} ${i === current ? 'aria-current="step"' : ''}><span class="dot" aria-hidden="true">${i < current ? '✓' : i + 1}</span><span>${t}${i < current ? '<span class="vh"> (Completed)</span>' : ''}</span></li>`).join('')}</ol></nav>`;
 }
 const pickHourOr = () => (S.pickHour ?? 16);
-const handoffStaff = () => (S.post ? 'Post · Tue 15 Dec' : `Rathausplatz · ${DAYS[S.pickDay].en}${S.pickHour != null ? ' · ' + hh(S.pickHour) : ''}`);
+const handoffStaff = () => (S.post ? `Post · ${collOr().en}` : `Rathausplatz · ${DAYS[S.pickDay].en}${S.pickHour != null ? ' · ' + hh(S.pickHour) : ''}`);
 
 /* ---------- staff: new sale ---------- */
 function summary(docked) {
   const its = items(), fin = finished(), showHandoff = S.screen !== 10, noSize = its.some(it => !it.size);
   const paint = it => (it.paint ? `<p>Paint ${paintTxt(it)}</p>` : '');
   const rows = its.map((it, i) => `<li><div class="srow"><strong><span class="cdot" data-c="${it.color}" role="img" aria-label="${it.color} colour"></span>Custom ${i + 1}</strong><span>${it.size ? eurEn(it.cost) : 'Choose size'}</span></div>${showHandoff ? `<p>${handoffStaff()}</p>${paint(it)}` : ''}${it.size ? `<p>${it.size === 'big' ? 'Big 10 cm' : 'Medium 8 cm'}</p>` : ''}${it.withName ? `<p>Name on the back · +${eurEn(PRICE.name)}</p>` : ''}</li>`).join('');
-  const finRows = fin.map(c => { const pc = piece(c.pieceId); return `<li><div class="srow"><strong><span class="cdot" style="--c:${PC[pc.color].sw}" aria-hidden="true"></span>${pc.id}</strong><span>${eurEn(PRICES.finished)}</span></div>${showHandoff ? `<p>${c.handover === 'now' ? 'Deliver now' : c.handover === 'post' ? 'Post · Tue 15 Dec' : handoffStaff()}</p>` : ''}<p>${PC[pc.color].label} · ${pc.finish}</p></li>`; }).join('');
+  const finRows = fin.map(c => { const pc = piece(c.pieceId); return `<li><div class="srow"><strong><span class="cdot" style="--c:${PC[pc.color].sw}" aria-hidden="true"></span>${pc.id}</strong><span>${eurEn(PRICES.finished)}</span></div>${showHandoff ? `<p>${c.handover === 'now' ? 'Deliver now' : c.handover === 'post' ? `Post · ${collOr().en}` : handoffStaff()}</p>` : ''}<p>${PC[pc.color].label} · ${pc.finish}</p></li>`; }).join('');
   const fee = S.post ? `<div class="sfee"><span>Post shipping</span><span>${eurEn(PRICE.post)}</span></div>` : '';
   const disc = S.discount ? `<div class="sfee"><span>List price</span><span>${eurEn(listTotal())}</span></div><div class="sfee"><span>Discount</span><span>−${eurEn(S.discAmt)}</span></div>` : '';
   return `<aside class="sum" ${docked ? 'data-docked' : ''}><h2>Order summary</h2>${S.created ? `<p class="scode">${CODE}</p>` : ''}<ul class="slist">${rows}${finRows}</ul>${fee}${disc}<div class="stotal"><span>Total</span><strong data-total>${noSize ? 'Choose size' : eurEn(total())}</strong></div></aside>`;
@@ -1024,12 +1050,13 @@ function newSale() {
   const hereDone = S.choice === 'here' && S.status === 'manual';
   const done = linkDone || hereDone;
   const steps = ['Items', S.post ? 'Post' : 'Pickup', 'Customer & pay'];
-  let main = detailsCard('sale');
+  let main = '';
   if (!done) {
     main += `<fieldset class="choiceSet"><legend>How does the customer pay?</legend><div class="choices" ${S.choice ? 'data-chosen' : ''}>
 <label class="choice"><input type="radio" name="how" value="here" data-chg="how" ${S.choice === 'here' ? 'checked' : ''}><span class="cicon" data-k="here">${icon.cash}</span><span><strong>Here</strong><small>Cash or card</small></span></label>
 <label class="choice"><input type="radio" name="how" value="link" data-chg="how" ${S.choice === 'link' ? 'checked' : ''}><span class="cicon" data-k="link">${icon.send}</span><span><strong>Send link</strong><small>Online</small></span></label></div></fieldset>`;
   }
+  main += detailsCard('sale');
   if (S.choice === 'here') {
     if (formNeeded()) main += qrCard();
     if (hereDone) {
@@ -1131,55 +1158,56 @@ function priceState() {
   if (n >= list) return { ok: false, hint: `List price ${eurEn(list)}`, err: `Enter less than the list price (${eurEn(list)}).` };
   return { ok: true, value: n, hint: `List price ${eurEn(list)} · discount ${eurEn(Math.round((list - n) * 100) / 100)}`, err: '' };
 }
-const step2Ready = () => (S.post || S.pickHour != null) && items().every(it => it.paint) && priceState().ok;
+const step2Ready = () => items().every(it => it.paint) && (S.post ? Boolean(postColl()) : pickupOk(S.pickDay, S.pickHour, readyAt())) && priceState().ok;
 function pickupStep() {
-  if (!S.post && S.pickHour != null && !hourOk(S.pickHour)) S.pickHour = null;
-  const its = items(), fin = finished();
+  fixPickup();
+  const its = items(), fin = finished(), r = readyAt(its), coll = postColl(r);
   const title = its.length > 1 && !fin.length ? 'Whole order' : its.map((_, i) => `Custom ${i + 1}`).join(' · ');
   const chips = its.length > 1 ? `<ul class="dchips" aria-label="Selected ornaments">${its.map((it, i) => `<li><span class="swatchDot" data-c="${it.color}" aria-hidden="true"></span>Custom ${i + 1} · ${it.size === 'big' ? '10 cm' : '8 cm'}</li>`).join('')}</ul>` : '';
   let card = `<article class="card scard"><h3>${title}</h3>${chips}${sseg('Pickup or delivery', 'when', 'pMode', '', S.post ? 'post' : 'market', [{ v: 'market', l: 'Market day' }, { v: 'post', l: `Post (+€${PRICE.post})` }])}`;
-  if (S.post) card += '<p class="postWindow" role="status">Post collection Tue 15 Dec · Arrives Wed 16 – Thu 17 Dec</p>';
+  card += `<div class="slotBox"><h4 class="planTitle">Painting</h4>${paintPlan(its)}</div>`;
+  if (S.post) card += `<div class="slotBox"><h4 class="planTitle">Shipping</h4><p class="postWindow" role="status">${coll ? `Post collection ${coll.en} · Arrives ${coll.arrEn}` : 'No Post collection before Christmas'}</p></div>`;
   else {
-    card += `<button class="selectedDate" type="button" data-act="dayToggle" aria-expanded="${S.dayOpen}" aria-controls="dayPicker"><span class="calIcon">${calSvg}</span><span><strong>${DAYS[S.pickDay].en}</strong><small>${capOf(S.pickDay)}</small></span>${chevSvg(S.dayOpen)}</button>`;
-    if (S.dayOpen) card += `<div class="datePicker" id="dayPicker"><fieldset class="seg"><legend>Market day</legend><div class="dlist">${Object.entries(DAYS).map(([k, d]) => `<label class="segOpt"><input type="radio" name="pday" value="${k}" data-chg="pDay" ${S.pickDay === k ? 'checked' : ''}><span><strong>${d.en}</strong><small>${capOf(k)}</small></span></label>`).join('')}</div></fieldset></div>`;
-    const hint = S.pickHour == null ? 'Grey hours leave no time to paint before pickup.' : `Pickup ${hh(S.pickHour)} · paint ${its.filter(it => it.paint).sort((a, b) => pdIdx(a.pday) - pdIdx(b.pday) || a.paint[0] - b.paint[0]).map((it, n, all) => `${n && all[n - 1].pday === it.pday ? '' : dayEn(it.pday) + ' '}${hh(it.paint[0])}–${hh(it.paint[1])}`).join(', ')}`;
-    card += `<div class="pickupTime"><p class="plegend">Pickup hour</p><div class="phours">${HOURS.map(h => { const dis = !hourOk(h); return `<button class="btn sec" type="button" data-act="pHour" data-h="${h}" data-sel="${S.pickHour === h}" ${dis ? 'disabled' : ''} aria-describedby="hourHint">${hh(h)}</button>`; }).join('')}</div><p class="hourHint" id="hourHint" aria-live="polite">${hint}</p>${HOURS.some(hourOk) ? '' : '<p class="planPrompt">No painting time before any pickup hour on this day. Choose another day or <button class="textBtn" type="button" data-act="na">place it on the agenda</button>.</p>'}</div>`;
+    const days = Object.keys(DAYS).filter(k => HOURS.some(h => pickupOk(k, h, r)));
+    const grey = HOURS.some(h => !pickupOk(S.pickDay, h, r));
+    card += `<div class="slotBox"><h4 class="planTitle">Pickup</h4>${r ? `<p class="readyLine">Ready ${dayEn(r.day)} · from ${hh(r.t)}</p>` : ''}${S.pickMoved ? `<p class="pmoved" role="status">${S.pickMoved}</p>` : ''}`;
+    card += `<button class="selectedDate" type="button" data-act="dayToggle" aria-expanded="${S.dayOpen}" aria-controls="dayPicker"><span class="calIcon">${calSvg}</span><span><strong>${DAYS[S.pickDay].en}</strong><small>Rathausplatz</small></span>${chevSvg(S.dayOpen)}</button>`;
+    if (S.dayOpen) card += `<div class="datePicker" id="dayPicker"><fieldset class="seg"><legend>Market day</legend><div class="dlist">${days.map(k => `<label class="segOpt"><input type="radio" name="pday" value="${k}" data-chg="pDay" ${S.pickDay === k ? 'checked' : ''}><span><strong>${DAYS[k].en}</strong><small>Rathausplatz</small></span></label>`).join('')}</div></fieldset></div>`;
+    card += `<div class="pickupTime"><p class="plegend">Pickup hour</p><div class="phours">${HOURS.map(h => `<button class="btn sec" type="button" data-act="pHour" data-h="${h}" data-sel="${S.pickHour === h}" ${pickupOk(S.pickDay, h, r) ? '' : 'disabled'} aria-describedby="hourHint">${hh(h)}</button>`).join('')}</div><p class="hourHint" id="hourHint" aria-live="polite">${grey ? 'Grey hours are before it is ready.' : ''}</p></div></div>`;
   }
-  card += `<div class="slotBox"><h4 class="planTitle">Painting plan</h4>${paintPlan(its)}</div></article>`;
+  card += '</article>';
   const finCards = fin.map(c => { const pc = piece(c.pieceId); return `<article class="card scard"><div class="dpiece"><span class="dphoto">${pieceSvg(pc)}</span><div><h3>${pc.id}</h3><p class="pieceSpec"><span class="swatchDot" style="--c:${PC[pc.color].sw}" aria-hidden="true"></span>${PC[pc.color].label} · ${pc.finish}</p></div></div>${sseg('Handover', `ho-${c.id}`, 'fHand', c.id, c.handover, [{ v: 'now', l: 'Deliver now' }, { v: 'market', l: 'Market day', dis: S.post }, { v: 'post', l: 'Post', dis: !S.post }])}${c.handover === 'post' ? '<p class="hint muted">Ships in the same Post parcel.</p>' : ''}</article>`; }).join('');
   const main = card + finCards + priceCard()
     + actions(S.discount ? 'Total · discounted' : 'Total', eurEn(total()), `<button class="btn lg" type="button" id="step2Go" data-act="step2Go" ${step2Ready() ? '' : 'disabled'}>Continue</button><button class="btn ghost" type="button" data-act="go" data-to="10">Back to items</button>`);
-  return `<section>${saleHead(1)}<div class="ws"><div class="wsMain"><h2>${S.post ? 'Post shipping and paint' : 'Pickup and paint'}</h2>${main}</div>${summary(Boolean(S._actions))}</div></section>`;
+  return `<section>${saleHead(1)}<div class="ws"><div class="wsMain"><h2>${S.post ? 'Paint and Post shipping' : 'Paint and pickup'}</h2>${main}</div>${summary(Boolean(S._actions))}</div></section>`;
 }
 
-/* Painting plan: the chosen time on top; Suggested keeps the automatic time, Free slots lets staff tap another day. */
+/* Painting: the chosen time on top; Suggested is the earliest safe free slot, Free slots lets staff tap another day. */
 function paintPlan(its) {
   if (!its.some(it => it.id === S.cur)) S.cur = its[0].id;
   const cur = its.find(it => it.id === S.cur), mode = cur.pm === 'free' ? 'free' : 'auto';
   const chips = its.length > 1 ? `<fieldset class="seg pchips"><legend class="vh">Ornament to place</legend><div class="pchipRow">${its.map((it, i) => `<label class="pchip"><input type="radio" name="pcur" value="${it.id}" data-chg="pCur" ${it.id === cur.id ? 'checked' : ''}><span><strong>Custom ${i + 1}</strong>${it.paint ? ` · ${pdOf(it.pday).en.slice(0, 3)} ${hh(it.paint[0])}` : ''}</span></label>`).join('')}</div></fieldset>` : '';
-  const line = cur.paint ? paintTxt(cur) : !S.post && S.pickHour == null ? 'Choose the pickup hour' : 'No free time before handoff';
+  const line = paintTxt(cur);
   const change = mode === 'auto' && cur.paint ? '<button class="textBtn" type="button" data-act="na">Change</button>' : '';
   const pill = `<fieldset class="seg pmSeg"><legend class="vh">How the time is chosen</legend><div class="segRow">${[['auto', 'Suggested'], ['free', 'Free slots']].map(([v, l]) => `<label class="segOpt"><input type="radio" name="pm-${cur.id}" value="${v}" data-chg="pPlan" data-id="${cur.id}" ${mode === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>`;
   return `${chips}<div class="planSelected" id="planLine" role="status"><strong>${line}</strong>${change}</div>${pill}${mode === 'free' ? freeList(its, cur) : ''}`;
 }
-/* Free slots, from today to the last day that works for this ornament; the pickup day waits for the pickup hour. */
+/* Free slots, from today to the last useful painting day; the pickup is chosen after, from the slot. */
 function freeList(its, cur) {
   const p = plan(), others = { ...p }, dur = minsOf(cur) / 60;
   delete others[cur.id];
   const rows = PD.slice(0, lastPd() + 1).map(d => {
-    const pick = !S.post && d.k === S.pickDay, limit = pick ? S.pickHour : null;
-    const at = firstFit(d, dur, takenOn(d.k, others), limit), here = cur.pday === d.k;
-    if (pick && S.pickHour != null && at == null && !here) return '';
+    const at = firstFit(d, dur, takenOn(d.k, others));
     const ours = its.map((it, i) => ({ it, i })).filter(o => o.it.pday === d.k);
     const sessions = [...d.busy.filter(b => !b.held).map(b => ({ b, s: b.s })), ...ours.map(o => ({ o, s: o.it.paint[0] }))].sort((a, b) => a.s - b.s);
     const held = d.busy.filter(b => b.held).length;
     const taken = [...d.busy, ...ours.map(o => ({ s: o.it.paint[0], e: o.it.paint[1] }))].sort((a, b) => a.s - b.s);
-    const end = Math.min(d.close, limit ?? Infinity);
+    const end = d.close;
     let whole = 0, t = d.open;
     taken.forEach(x => { whole += Math.floor(Math.max(0, Math.min(x.s, end) - t) + EPS); t = Math.max(t, x.e); });
     whole += Math.floor(Math.max(0, end - t) + EPS);
     const free = Math.max(0, Math.min(d.close - d.open - taken.length, whole));
-    const tap = at != null && !(pick && S.pickHour == null);
+    const tap = at != null;
     const tiles = sessions.map(x => (x.b ? bookedTile(x.b) : oursTile(x.o, cur))).join('')
       + Array.from({ length: held }, () => '<span class="fsHeld">Web checkout</span>').join('')
       + Array.from({ length: free }, () => `<button class="fsFree" type="button" data-act="fsPick" data-k="${d.k}" ${tap ? '' : 'disabled'} aria-label="Free slot on ${d.en}">Free</button>`).join('');
@@ -1232,7 +1260,7 @@ ${it.withName ? pfield({ id: `pf-back-${i}`, label: l.back, hint: l.backHint, va
 <div class="fdetails"><div class="fitems">${parts}</div>
 <div class="fsect">${pfield({ id: 'pf-name', label: l.yourName, value: d.name, ph: l.namePh, auto: 'off' })}${pfield({ id: 'pf-email', label: l.email, value: d.email, ph: d.noEmail ? '' : l.emailPh, type: 'email', auto: 'off', err: e['pf-email'], disabled: d.noEmail, after: `<label class="pcheck"><input type="checkbox" data-chk="noEmail" ${d.noEmail ? 'checked' : ''}>No e-mail</label>` })}${pfield({ id: 'pf-phone', label: l.phone, value: d.phone, ph: d.noPhone ? '' : l.phonePh, type: 'tel', auto: 'off', err: e['pf-phone'], disabled: d.noPhone, after: `<label class="pcheck"><input type="checkbox" data-chk="noPhone" ${d.noPhone ? 'checked' : ''}>No phone</label>` })}${addr}</div>
 <div class="fsect">${notes}</div>
-<dl class="osum">${S.post ? '<div class="stack"><dt>Shipping</dt><dd>Post · Tue 15 Dec · arrives 16–17 Dec</dd></div>' : `<div class="stack"><dt>Pickup</dt><dd>Rathausplatz · ${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}</dd></div>`}</dl></div>
+<dl class="osum">${S.post ? `<div class="stack"><dt>Shipping</dt><dd>Post · ${collOr().en} · arrives ${collOr().arrEn}</dd></div>` : `<div class="stack"><dt>Pickup</dt><dd>Rathausplatz · ${DAYS[S.pickDay].en} · from ${hh(pickHourOr())}</dd></div>`}</dl></div>
 <div class="factions"><p class="muted" id="pfSaved" role="status" aria-live="polite">${S.pfSaved ? 'Saved' : ''}</p><button class="cbtn lg" type="submit">Done</button></div></form></section>`;
 }
 
@@ -1267,7 +1295,8 @@ function paymentPanel() {
   const state = rest === 0 ? 'Paid' : received > 0 ? 'Deposit' : 'Unpaid';
   const pm = S.pm;
   const amt = pm.state === 'deposit' ? depNum(pm.dep) : rest;
-  const collect = rest > 0 && received === 0 ? `<div class="collect"><p>Record payment after checking the money arrived.</p>${st === 'waiting' ? '<p class="muted">Recording a payment here stops the online payment.</p>' : ''}
+  // While the payment link is open, money is only taken at handover: recording it here could charge the customer twice.
+  const collect = rest > 0 && received === 0 && st !== 'waiting' ? `<div class="collect"><p>Record payment after checking the money arrived.</p>
 <fieldset class="seg"><legend>Record payment</legend><div class="segRow"><label class="segOpt"><input type="radio" name="pm-state" value="paid" data-chg="pmState" ${pm.state === 'paid' ? 'checked' : ''}>Paid</label><label class="segOpt"><input type="radio" name="pm-state" value="deposit" data-chg="pmState" ${pm.state === 'deposit' ? 'checked' : ''}>Deposit</label></div></fieldset>
 <fieldset class="seg"><legend>Method</legend><div class="segRow"><label class="segOpt"><input type="radio" name="pm-m" value="Cash" data-chg="pmMethod" ${pm.method === 'Cash' ? 'checked' : ''}>Cash</label><label class="segOpt"><input type="radio" name="pm-m" value="Card" data-chg="pmMethod" ${pm.method === 'Card' ? 'checked' : ''}>Card</label></div></fieldset>
 ${pm.state === 'deposit' ? depField('pm', pm.dep, 'pmdep', 'Deposit received (€)', 'Balance due') : ''}${pm.method ? '' : '<p class="muted">Choose cash or card to record a payment.</p>'}
@@ -1283,7 +1312,7 @@ function orderDetail() {
   return `<article class="od"><button class="btn ghost back" type="button" data-act="odBack"><span aria-hidden="true">‹</span> Back</button>
 <header class="hero"><div><h1>${CODE}</h1><p>${esc(D.name) || 'Customer details pending'}</p></div><span class="pill" ${held ? 'data-warn' : ''}>${held ? 'Awaiting payment' : 'To paint'}</span></header>
 ${held && S.overdue ? '<div class="inset" role="status"><p>No online payment for 2 days.</p></div>' : ''}
-<div class="overview"><div><span>${S.post ? 'Post shipping' : 'Pickup'}</span><div class="cellRow"><strong>${handoffStaff()}</strong></div>${S.post ? `<span class="arrival">Estimated arrival Wed 16 – Thu 17 Dec</span><span>${addr ? esc(addr) : 'Address pending'}</span>` : ''}</div>
+<div class="overview"><div><span>${S.post ? 'Post shipping' : 'Pickup'}</span><div class="cellRow"><strong>${handoffStaff()}</strong></div>${S.post ? `<span class="arrival">Estimated arrival ${collOr().arrEn}</span><span>${addr ? esc(addr) : 'Address pending'}</span>` : ''}</div>
 <div><span>Sold at</span><div class="cellRow"><strong>Rathausplatz</strong><button class="inl" type="button" data-act="na" aria-label="Change market">Change</button></div></div>
 <div><span>${rest > 0 ? 'Balance due' : 'Total · paid'}</span><div class="cellRow"><a href="#pay-h">${eurEn(rest > 0 ? rest : t)}</a><button class="inl" type="button" data-act="na" aria-label="Change price">Change</button></div></div></div>
 ${S.odNotice ? `<p class="notice" role="status">${S.odNotice}</p>` : ''}
@@ -1313,13 +1342,13 @@ function needsAttention() {
 function agenda() {
   const its = items(), waiting = S.status === 'waiting';
   const k = pdOf(S.agDay) ? S.agDay : (its.find(it => it.pday)?.pday || 'fri'), d = pdOf(k);
-  const ours = its.map((it, i) => ({ it, i })).filter(o => o.it.pday === k).map(({ it, i }) => ({ ours: true, i, title: `${CODE} · ${it.size === 'big' ? '10 cm' : '8 cm'}`, s: it.paint[0], e: it.paint[1], tag: waiting ? 'await' : 'todo', cust: D.name, ho: S.post ? 'Post Tue 15 Dec' : `Pickup ${DAYS[S.pickDay].short} ${hh(pickHourOr())}`, photo: D.items[i].photos[0], color: it.color }));
+  const ours = its.map((it, i) => ({ it, i })).filter(o => o.it.pday === k).map(({ it, i }) => ({ ours: true, i, title: `${CODE} · ${it.size === 'big' ? '10 cm' : '8 cm'}`, s: it.paint[0], e: it.paint[1], tag: waiting ? 'await' : 'todo', cust: D.name, ho: S.post ? `Post ${collOr().en}` : `Pickup ${DAYS[S.pickDay].short} ${hh(pickHourOr())}`, photo: D.items[i].photos[0], color: it.color }));
   const theirs = d.busy.map(b => (b.held ? { held: true, s: b.s, e: b.e } : { title: `${b.code} · ${b.sz === 'Big' ? '10 cm' : '8 cm'}`, s: b.s, e: b.e, tag: 'todo', cust: b.cust, ho: b.ho, photo: b.ph ? { svg: b.ph } : null, color: b.c }));
   const slots = [...ours, ...theirs].sort((a, b) => a.s - b.s);
   const H = 80, start = d.open, endH = Math.max(d.close, Math.ceil(Math.max(d.open + 1, ...slots.map(sl => sl.e)))), hrs = [];
   for (let h = start; h < endH; h++) hrs.push(h);
   const left = PD.reduce((n, x) => n + x.busy.filter(b => !b.held).length, 0) + its.length;
-  const BOX = { thu: 2, fri: 1, sat: 4, sun: 3, mon: 0 };
+  const BOX = { thu: 2, fri: 1, sat: 4, sun: 3, mon: 0, tue: 1, wed: 0, thu17: 0 };
   const chips = PD.map(x => { const b = x.busy.filter(y => !y.held).length + its.filter(it => it.pday === x.k).length, n = BOX[x.k]; return `<button class="day" type="button" data-sel="${x.k === k}" aria-pressed="${x.k === k}" ${x.today ? 'aria-current="date"' : ''} data-act="agDay" data-k="${x.k}" aria-label="${x.en}, ${b} to paint, ${n} pickups or deliveries"><strong>${x.en}</strong><span class="counts">${b ? `<span>${icon.brush}${b}</span>` : '<span></span>'}${n ? `<span>${icon.box}${n}</span>` : ''}</span></button>`; }).join('');
   const cards = slots.map(sl => {
     if (sl.held) return `<div class="slot held" style="top:${(sl.s - start) * H}px;height:${(sl.e - sl.s) * H - 4}px"><span class="cardText"><strong>Web checkout</strong></span></div>`;
@@ -1394,12 +1423,12 @@ ${withPay && dep ? `<dl class="rpay"><div class="now"><dt>${l.depNow}</dt><dd>${
 function handoffRow(withAddr) {
   const l = L(), addr = withAddr && S.post && hasAddr(D) ? `${D.address.line1}${D.address.line2 ? ', ' + D.address.line2 : ''}, ${D.address.postal} ${D.address.city}` : '';
   const keep = v => v.split(' · ').map(p => p.replace(/ /g, '\u00a0')).join(' · '); // break only between parts
-  return `<div class="stack"><dt>${S.post ? l.shipL : l.pickupL}</dt><dd>${keep(S.post ? l.shipVal : l.pickupLine())}${addr ? `<span class="extra">${esc(addr)}</span>` : ''}</dd></div>`;
+  return `<div class="stack"><dt>${S.post ? l.shipL : l.pickupL}</dt><dd>${keep(S.post ? l.shipVal() : l.pickupLine())}${addr ? `<span class="extra">${esc(addr)}</span>` : ''}</dd></div>`;
 }
 function whenFacts(withAddr = true) {
   const l = L();
   const addr = withAddr && hasAddr(D) ? `${D.address.line1}${D.address.line2 ? ', ' + D.address.line2 : ''}, ${D.address.postal} ${D.address.city}` : '';
-  return S.post ? `<div><dt>${l.when}</dt><dd>${l.postWhen}<span class="extra">${l.postArrive}</span>${addr ? `<span class="extra">${esc(addr)}</span>` : ''}</dd></div>` : `<div><dt>${l.when}</dt><dd>${l.whenPickup()}<span class="extra">${l.atUntil}</span></dd></div>`;
+  return S.post ? `<div><dt>${l.when}</dt><dd>${l.postWhen}<span class="extra">${l.postArrive()}</span>${addr ? `<span class="extra">${esc(addr)}</span>` : ''}</dd></div>` : `<div><dt>${l.when}</dt><dd>${l.whenPickup()}<span class="extra">${l.atUntil}</span></dd></div>`;
 }
 function payPage() {
   const l = L();
@@ -1438,6 +1467,7 @@ function placeActions() {
   if (dock) root.innerHTML = bar; else slot.innerHTML = bar;
 }
 function render(keep) {
+  if (S.screen !== 10) fixPickup();
   const pub = [6, 7, 8].includes(S.screen), html = document.documentElement;
   html.classList.toggle('staffMode', !pub); html.classList.toggle('publicMode', pub);
   html.lang = pub ? S.lang : 'en';
@@ -1460,13 +1490,13 @@ function syncBar() {
 }
 function go(n, opts = {}) {
   timers.forEach(clearTimeout); timers = [];
+  if (n !== 11) S.pickMoved = '';
   S.from = S.screen; S.screen = n; S.copied = false; S.fcopied = false; S.help = false; S.err1 = ''; S.dayOpen = false;
   // Jumping past step 1 needs at least one custom ornament; past step 2 the order exists and has a pickup time.
   if (n !== 10 && !items().length) S.cart = [...S.cart.filter(c => c.kind === 'finished' && c.pieceId), ...presetCart(1)];
   if (n !== 10) S.cart = S.cart.map(c => (c.kind === 'custom' && !c.size ? { ...c, size: 'big' } : c)).filter(c => c.kind === 'custom' || c.pieceId);
   if (![10, 11].includes(n)) {
-    S.created = true; if (!S.post && S.pickHour == null) S.pickHour = 16;
-    if (!S.post && items().some(it => !it.paint)) { S.pickDay = 'sat'; S.pickHour = 16; prunePlan(); }
+    S.created = true;
   }
   if (n === 5) S.agDay = opts.agDay || null;
   if (n !== 2) S.notice = '';
@@ -1578,13 +1608,13 @@ const A = {
   fsPick: el => {
     const c = cartItem(S.cur), k = el.dataset.k, others = plan();
     delete others[c.id];
-    const t = firstFit(pdOf(k), minsOf(c) / 60, takenOn(k, others), !S.post && k === S.pickDay ? S.pickHour : null);
+    const t = firstFit(pdOf(k), minsOf(c) / 60, takenOn(k, others));
     if (t == null) return;
     Object.assign(c, { pm: 'free', fday: k, fs: t }); S.focus = '#fsCur'; render(true);
   },
   agDay: el => { S.agDay = el.dataset.k; S.focus = `[data-act=agDay][data-k=${el.dataset.k}]`; render(true); },
   toAgenda: el => go(5, { agDay: el.dataset.k }),
-  pHour: el => { S.pickHour = +el.dataset.h; S.focus = `[data-act=pHour][data-h="${el.dataset.h}"]`; render(true); },
+  pHour: el => { S.pickHour = +el.dataset.h; S.pickMoved = ''; S.focus = `[data-act=pHour][data-h="${el.dataset.h}"]`; render(true); },
   step2Go: () => { if (step2Ready()) go(1); },
   discOpen: () => { S.priceOpen = true; S.priceText = ''; S.focus = '#salePrice'; render(true); },
   discClose: () => { S.priceOpen = false; S.priceText = ''; S.discount = false; S.focus = '[data-act=discOpen]'; render(true); },
@@ -1654,10 +1684,10 @@ const C = {
   cName: el => { const c = cartItem(el.dataset.id); c.withName = el.checked; if (c.withName && c.dur === '60') { c.dur = '75'; c.mins = 75; } S.focus = `[data-chg=cName][data-id=${c.id}]`; render(true); },
   pickColor: el => { const c = cartItem(el.dataset.id); c.fc = el.value; $(`#pres-${c.id}`).innerHTML = pieceResults(c); },
   pickFinish: el => { const c = cartItem(el.dataset.id); c.ff = el.value; $(`#pres-${c.id}`).innerHTML = pieceResults(c); },
-  pMode: el => { S.post = el.value === 'post'; prunePlan(); S.cart.forEach(c => { if (c.kind === 'finished' && ((S.post && c.handover === 'market') || (!S.post && c.handover === 'post'))) c.handover = 'now'; }); render(true); },
+  pMode: el => { S.post = el.value === 'post'; prunePlan(); S.pickMoved = ''; S.cart.forEach(c => { if (c.kind === 'finished' && ((S.post && c.handover === 'market') || (!S.post && c.handover === 'post'))) c.handover = 'now'; }); render(true); },
   pCur: el => { S.cur = el.value; render(true); },
   pPlan: el => { const c = cartItem(el.dataset.id); Object.assign(c, el.value === 'free' ? { pm: 'free' } : { pm: 'auto', fday: null, fs: null }); render(true); },
-  pDay: el => { S.pickDay = el.value; S.pickHour = null; S.dayOpen = false; prunePlan(); S.focus = '[data-act=dayToggle]'; render(true); },
+  pDay: el => { const r = readyAt(); S.pickDay = el.value; if (!pickupOk(S.pickDay, S.pickHour, r)) S.pickHour = HOURS.find(h => pickupOk(S.pickDay, h, r)) ?? null; S.pickMoved = ''; S.dayOpen = false; S.focus = '[data-act=dayToggle]'; render(true); },
   fHand: el => { cartItem(el.dataset.id).handover = el.value; render(true); },
   how: el => { S.choice = el.value; S.screen = el.value === 'link' ? 2 : 1; render(true); },
   hpState: el => { S.hp.state = el.value; if (el.value === 'deposit' && !depOk(S.hp.dep)) S.hp.dep = half().toFixed(2); render(true); },
@@ -1764,9 +1794,9 @@ function proto(x) {
   if (k === 'cases') { const p = $('#xcases'); p.hidden = !p.hidden; x.setAttribute('aria-expanded', String(!p.hidden)); return; }
   if (k === 'reset') { S = { ...DEFAULTS, cart: [] }; D = preset('nothing'); return go(10); }
   if (k === 'pay') S.pay = v;
-  if (k === 'post') { S.post = v === '1'; prunePlan(); if (!S.post && S.pickHour == null && ![10, 11].includes(S.screen)) S.pickHour = 16; S.cart.forEach(c => { if (c.kind === 'finished' && ((S.post && c.handover === 'market') || (!S.post && c.handover === 'post'))) c.handover = 'now'; }); }
+  if (k === 'post') { S.post = v === '1'; prunePlan(); S.cart.forEach(c => { if (c.kind === 'finished' && ((S.post && c.handover === 'market') || (!S.post && c.handover === 'post'))) c.handover = 'now'; }); }
   if (k === 'data') { S.data = v; D = preset(v); if (S.screen === 3) S.draft = D; }
-  if (k === 'items') S.cart = [...finished(), ...presetCart(+v)];
+  if (k === 'items') { S.cart = [...finished(), ...presetCart(+v)]; S.pickHour = null; S.pickMoved = ''; }
   if (k === 'disc') { S.discount = v === '1'; S.discAmt = 5; S.priceOpen = S.discount; S.priceText = S.discount ? String(listTotal() - 5).replace('.', ',') : ''; }
   if (k === 'over') S.overdue = v === '1';
   if (k === 'stripe') S.stripeOk = v === '1';
