@@ -37,3 +37,21 @@
    - **Fix:** Wrap the `<dl>` in `<section aria-label="Totals">` (or add a visually hidden heading), move focus to a persistent control (such as the Payment select or Filters toggle) inside `clearFilters()`, and optionally add `border` fallback for `forced-colors: active`.
 
 SAFE TO SHIP
+
+## Pass 2 (after the fixes)
+
+All 7 items from the first pass are resolved or soundly justified (including #2: per CSS Grid 12.5–12.7, track 1's infinite limit clamps to 0 before Maximize Tracks, so track 2 claims up to its `max-content` width first and track 1 takes the remainder without overflowing). No blockers or regressions found in the new changes (`saleDue`, `/staff/search`, Clear focus, column alignment, or tests). Two minor items remain:
+
+1. **MINOR** — `awg-tracking/src/main/java/com/artwithgab/awg_tracking/service/OrderService.java` (lines 932–937) and `frontend/src/lib/sales.ts` (lines 54–59)
+   - **Scenario:** `saleDue()` now returns `0` for `paymentState === 'paid'` to guard against legacy records where `amountPaid < total` (tested with `total: 50, amountPaid: 0`). However, both `OrderService.listSales` and `filterSales` still add `max(0, total - amountPaid)` to `received.due` for `PAID` orders. If any such legacy record exists in production, filtering by `Payment = Paid` will display a non-zero `Due` in the totals strip above rows that all read `Paid`, and the All-view `Due` total will be higher than the `Payment = Due` filter's `Due` total.
+   - **Fix:** Confirm no live `PAID` orders have `amount_paid < total` (or backfill `amount_paid` on those rows) so `card + cash + other + due == total` stays consistent with `saleDue()` and the `Due` filter.
+
+2. **MINOR** — `awg-tracking/src/main/java/com/artwithgab/awg_tracking/service/OrderService.java` (lines 932–944)
+   - **Scenario:** When `state` is `cancelled`, `pending`, or `review`, `listSales` still executes a second unpaged `orderRepository.findAll(filters)` that loads every matching order across all pages into memory, only to skip every single row via `if (order.isCancelled() || order.isUnconfirmedWeb()) continue;` and return all zeros. As cancelled/abandoned checkouts accumulate over time, this query does wasted full-table/index work on every page load of those filters.
+   - **Fix:** Guard the totals loop with `if (!Set.of("cancelled", "pending", "review").contains(state))` and return zero `Received` directly without running the second `findAll`.
+
+SAFE TO SHIP
+
+## What was done
+
+Pass 1: findings 1, 3, 4, 5, 6 and the focus part of 7 fixed before the commit; 2 is not a defect (measured at 320 px; Gemini agreed in pass 2). Pass 2: finding 1 checked against production with a read-only count on 2026-12-12 (0 paid orders with less or more received than their total); finding 2 left as is (a few dozen orders).

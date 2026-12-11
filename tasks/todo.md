@@ -1,5 +1,11 @@
 # Tareas AWG
 
+## Sábado 12 dic (lo primero)
+
+- [x] **Desplegado el 12 dic 00:27 (`e516a02`)** por orden del dueño: Sales sin cancelados, con «Total · n sales», filtros Due y Cancelled y botón Clear (PR #41). Detalle en AGENTS.md.
+- [ ] **Dueño:** aprobar la mezcla del PR #41 en `main` (producción ya corre ese commit).
+- [ ] **Dueño:** 4 pedidos cancelados conservan dinero recibido (Sales → Payment «Cancelled», filas «Cancelled · €x paid»): comprobar si falta algún reembolso.
+
 ## Viernes 11 dic (lo primero)
 
 - [x] **Mezclado y desplegado el 11 dic 23:12 (`346bd07`)** por orden del dueño: PR #37 (correos), #39 (Track y pie), #38 (huecos por cantidad) y #40 (la tienda web pinta en el hueco más temprano). Detalle en AGENTS.md.
