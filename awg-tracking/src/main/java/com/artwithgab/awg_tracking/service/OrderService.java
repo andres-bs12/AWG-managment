@@ -368,9 +368,16 @@ public class OrderService {
             order.setCheckoutStatus(com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED);
         }
         received(order, state, amountPaid); // validate before anything reaches Stripe
+        // Owner, 2026-12-11: with a payment link open, staff never record cash or card from the payment panel (the
+        // customer could pay twice). The money is taken at handover ("collect and hand over"), or staff stop the
+        // online payment first. Recording money that already arrived online and is under review stays allowed.
+        if (state != PaymentState.UNPAID && order.isAwaitingOnlinePayment() && !order.isOnlinePaymentReview()) {
+            throw new ConflictException("The customer has a payment link open. Take the money at handover, or stop the online payment first.")
+                    .code("ONLINE_PAYMENT_OPEN");
+        }
         boolean confirmationOwed = false;
         if (state != PaymentState.UNPAID) {
-            // A payment recorded at the stall ends the Send link request; a held confirmation goes out with it.
+            // Online money checked in Stripe ends the Send link request; a held confirmation goes out with it.
             confirmationOwed = onlinePayments.clearRequest(order);
             // Staff checked the online payment in Stripe and recorded it by hand.
             order.setOnlinePaymentReview(false);

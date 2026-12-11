@@ -1654,11 +1654,16 @@ export function setPaymentState(orderId: string, paymentState: PaymentState, met
   if (order.checkoutStatus === 'pending') throw Object.assign(new Error('Check this payment in Stripe first; Checkout is still pending.'), { code: 'PAYMENT_PENDING' })
   const amount = paymentState === 'paid' ? order.total : paymentState === 'unpaid' ? 0 : amountPaid ?? Math.round(order.total * 50) / 100
   if (!Number.isFinite(amount) || (paymentState === 'deposit' && (amount <= 0 || amount >= order.total))) throw new Error('Deposit must be greater than zero and less than the total.')
+  // Owner, 2026-12-11: with a payment link open, money is taken at handover or after stopping the link, never from the
+  // payment panel (mirrors OrderService.updatePaymentState). Online money under review may still be recorded.
+  if (paymentState !== 'unpaid' && awaitingOnlinePayment(order) && !order.onlinePaymentReview) {
+    throw sendLinkError('The customer has a payment link open. Take the money at handover, or stop the online payment first.', 409, 'ONLINE_PAYMENT_OPEN')
+  }
   if (order.checkoutStatus === 'review' || order.paymentReview) { order.checkoutStatus = 'confirmed'; order.paymentReview = false }
   order.amountPaid = amount
   order.paymentState = paymentState
   if (method !== undefined) order.paymentMethod = method
-  // A payment recorded at the stall ends the Send link request and the review (mirrors OrderService.updatePaymentState).
+  // Online money checked in Stripe ends the Send link request and the review (mirrors OrderService.updatePaymentState).
   if (paymentState !== 'unpaid') { order.onlinePayment = null; order.onlinePaymentReview = false }
   else refreshOnlinePayment(order)
   emit()

@@ -74,9 +74,11 @@ Cada caso: qué haces → qué debe pasar. Marca `[x]` al probarlo. Si algo fall
   → La tarjeta desaparece y el enlace del cliente dice que no hay pago abierto. El diálogo lo vuelve a pedir.
 - [ ] **D3 · Entregar sin cobrar.** «Mark picked up» con el pago online abierto.
   → Pide cobrar; «cobrar y entregar» cobra y cierra la petición.
-- [ ] **D4 · Cobro en efectivo con el enlace abierto.** Paid · Cash.
-  → La petición termina. 💳 Si el cliente paga igual después, el pedido aparece en Needs attention para revisar en
-  Stripe; «Mark reviewed» lo quita.
+- [ ] **D4 · Efectivo con el enlace abierto.** Abre el pedido con el enlace enviado y sin pagar.
+  → El panel Payment solo muestra los importes: no hay «Mark paid», «Deposit» ni «Correct payment». Para cobrar antes
+  de la entrega, primero «Stop online payment» y entonces vuelve «Record payment». Al entregar, «Mark picked up» pide
+  Cash/Card y cobra y entrega a la vez. 💳 Si el cliente paga online igual después, el pedido aparece en Needs
+  attention para revisar en Stripe; «Mark reviewed» lo quita.
 - [ ] **D5 · Cancelar.** Cancela un pedido con enlace enviado.
   → El enlace del cliente dice que el pedido está cancelado. 💳 Si ya había pagado online, el aviso recuerda devolverlo
   en Stripe.

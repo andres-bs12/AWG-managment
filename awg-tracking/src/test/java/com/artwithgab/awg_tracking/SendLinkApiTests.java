@@ -327,25 +327,45 @@ class SendLinkApiTests extends ApiTestSupport {
         order(token, id).andExpect(jsonPath("$.onlinePaymentReview").value(false));
     }
 
+    /** Owner, 2026-12-11: with a link open, cash is never recorded from the payment panel, only collected at handover. */
     @Test
-    void aPaymentRecordedAtTheStallEndsTheRequestAndALatePaymentGoesToReview() throws Exception {
+    void withALinkOpenCashIsOnlyTakenAtHandoverAndALatePaymentGoesToReview() throws Exception {
         String token = login();
         String id = customSale(token);
         requestOk(token, id, "full", null);
         startOk(formToken(token, id));
         String session = openSession(id).getStripeSessionId();
 
-        mvc.perform(patch("/api/orders/" + id + "/payment-state").header("Authorization", bearer(token))
-                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("state", "paid", "method", "cash"))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.onlinePayment").doesNotExist());
+        org.mockito.Mockito.clearInvocations(stripe);
+        assertCode(staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "paid", "method", "cash")), 409, "ONLINE_PAYMENT_OPEN");
+        assertCode(staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "deposit", "method", "card", "amountPaid", 20)), 409, "ONLINE_PAYMENT_OPEN");
+        verify(stripe, org.mockito.Mockito.never()).expireOrReconcile(anyString());
+        order(token, id).andExpect(jsonPath("$.paymentState").value("unpaid")).andExpect(jsonPath("$.onlinePayment.mode").value("full"));
+
+        // Handing over, the customer pays cash instead: collected there, and the request ends.
+        finishItem(id);
+        staff(token, patch("/api/orders/" + id + "/handed-over"), Map.of("handedOver", true, "collectMethod", "cash"));
         verify(stripe, atLeastOnce()).expireOrReconcile(session);
         assertThat(payments.findByStripeSessionId(session).orElseThrow().getStatus()).isEqualTo(OnlinePaymentStatus.EXPIRED);
+        order(token, id).andExpect(jsonPath("$.paymentState").value("paid")).andExpect(jsonPath("$.onlinePayment").doesNotExist());
 
         // The customer paid on the Stripe page in the same minute: paid twice, staff refunds one.
         webhook("checkout.session.completed", session, "paid", 5000);
         assertThat(payments.findByStripeSessionId(session).orElseThrow().getStatus()).isEqualTo(OnlinePaymentStatus.REVIEW);
         order(token, id).andExpect(jsonPath("$.paymentMethod").value("cash"))
                 .andExpect(jsonPath("$.onlinePaymentReview").value(true));
+    }
+
+    /** To take money before handover, staff stop the online payment first: one deliberate step, then the panel works. */
+    @Test
+    void stoppingTheLinkFirstLetsStaffRecordAPaymentBeforeHandover() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "deposit", null);
+        staff(token, delete("/api/orders/" + id + "/online-payment"), Map.of());
+        MvcResult paid = staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "deposit", "method", "cash", "amountPaid", 20));
+        assertThat(paid.getResponse().getStatus()).as(paid.getResponse().getContentAsString()).isEqualTo(200);
+        order(token, id).andExpect(jsonPath("$.paymentState").value("deposit")).andExpect(jsonPath("$.onlinePayment").doesNotExist());
     }
 
     @Test
@@ -518,7 +538,7 @@ class SendLinkApiTests extends ApiTestSupport {
         when(stripe.expireOrReconcile(session)).thenReturn("complete");
         finishItem(id);
 
-        assertCode(staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "paid", "method", "cash")), 409, "ONLINE_PAYMENT_ARRIVED");
+        assertCode(staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "paid", "method", "cash")), 409, "ONLINE_PAYMENT_OPEN");
         assertCode(staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "unpaid")), 409, "ONLINE_PAYMENT_ARRIVED");
         assertCode(staff(token, delete("/api/orders/" + id + "/online-payment"), Map.of()), 409, "ONLINE_PAYMENT_ARRIVED");
         assertCode(request(token, id, "deposit", null), 409, "ONLINE_PAYMENT_ARRIVED");
@@ -738,9 +758,10 @@ class SendLinkApiTests extends ApiTestSupport {
         mvc.perform(get("/api/pay/" + form)).andExpect(jsonPath("$.state").value("processing"));
         assertCode(start(form), 409, "ONLINE_PAYMENT_PROCESSING");
 
-        // The customer pays cash at the stall meanwhile; the bank payment then arrives: kept for review, never lost.
-        MvcResult cash = staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "paid", "method", "cash"));
-        assertThat(cash.getResponse().getStatus()).as(cash.getResponse().getContentAsString()).isEqualTo(200);
+        // The customer pays cash at pickup meanwhile; the bank payment then arrives: kept for review, never lost.
+        finishItem(id);
+        MvcResult cash = staff(token, patch("/api/orders/" + id + "/handed-over"), Map.of("handedOver", true, "collectMethod", "cash"));
+        assertThat(cash.getResponse().getStatus()).as(cash.getResponse().getContentAsString()).isBetween(200, 299);
         webhook("checkout.session.async_payment_succeeded", session, "paid", 5000, Map.of("status", "complete"));
         order(token, id).andExpect(jsonPath("$.paymentState").value("paid")).andExpect(jsonPath("$.onlinePaymentReview").value(true));
     }
@@ -853,9 +874,9 @@ class SendLinkApiTests extends ApiTestSupport {
         String session = openSession(id).getStripeSessionId();
         when(stripe.expireOrReconcile(session)).thenThrow(new StripeClient.PaymentProviderException());
 
-        MvcResult res = staff(token, patch("/api/orders/" + id + "/payment-state"), Map.of("state", "paid", "method", "cash"));
+        MvcResult res = staff(token, patch("/api/orders/" + id + "/price"), Map.of("chargedTotal", 40));
         assertThat(res.getResponse().getStatus()).isEqualTo(502);
-        order(token, id).andExpect(jsonPath("$.paymentState").value("unpaid")).andExpect(jsonPath("$.onlinePayment.mode").value("full"));
+        order(token, id).andExpect(jsonPath("$.total").value(50.0)).andExpect(jsonPath("$.onlinePayment.mode").value("full"));
 
         // The pay page never opens a second page while the first cannot be closed.
         when(stripe.retrieveSession(session)).thenReturn(session("expired", "unpaid"));

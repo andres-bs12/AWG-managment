@@ -173,9 +173,11 @@ Staff (bearer):
   `photosMissingPaintDate` (first paint day of a personalised ornament still without photos, not started). Needs
   attention lists it from two days before that day (a customer who took the QR home).
 - Hold: starting a painting → `409 ONLINE_PAYMENT_PENDING` (one already under way may finish); handover without
-  `collectMethod` → `409 ONLINE_PAYMENT_PENDING`; with it, the request ends. A payment recorded with
-  `/payment-state` (paid or deposit, which also clears `onlinePaymentReview`), a cancellation and a price that leaves
-  nothing to pay (paid, or 0 €) end the request too.
+  `collectMethod` → `409 ONLINE_PAYMENT_PENDING`; with it, the request ends. While a request is open, `/payment-state`
+  paid or deposit → `409 ONLINE_PAYMENT_OPEN` (owner, 2026-12-11: the customer could pay twice; money is taken at
+  handover or after stopping the request), except for online money under review (`onlinePaymentReview`), which it
+  records and clears together with the request. A cancellation and a price that leaves nothing to pay (paid, or
+  0 €) end the request too; `/payment-state` unpaid keeps it and closes the open page.
 - A card payment can land while staff act: every change to what is owed (payment state, price, request, stop,
   collect at handover, cancel) first closes the open Stripe page; if Stripe says it was paid meanwhile the change is
   refused with `409 ONLINE_PAYMENT_ARRIVED` and the webhook records the payment against the unchanged order. A delayed

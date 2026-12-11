@@ -230,6 +230,10 @@ cruzada; la revisión la hace otro modelo y, si dice «not safe to ship», hay s
   correo inventado (llegaría a un desconocido o rebotaría y dañaría el envío).
 - **Dar las dos formas de elegir cuando el dueño quiere rapidez** («leave me both options»): lo automático por defecto y
   lo manual al lado con una pastilla («Suggested | Free slots»), con la elección visible siempre arriba.
+- **Con un enlace de pago abierto no se registra dinero desde el panel de pago** (dueño, 2026-12-11: «si es por Stripe
+  con el link no podría yo hacer record payment con cash»): el cliente podría pagar dos veces. Se cobra solo al
+  entregar («Mark picked up» → Cash/Card, cobra y entrega a la vez) o tras «Stop online payment». El servidor lo
+  rechaza con `ONLINE_PAYMENT_OPEN`; solo se acepta registrar dinero que ya llegó online y está en revisión.
 - **No inventar restricciones de negocio:** «Post solo paga completo» le quitó al staff el depósito que el dueño sí
   quería. Una regla que quita una opción al staff la decide el dueño, no el agente.
 - **Pedido entregado = solo lo útil (dueño, 2026-11-26).** En el detalle de un pedido ya entregado (`order.handedOver`) no se muestran controles que ya no aplican: ni «Production», ni «No reference photo», ni «Adjust production status», ni el bloque «Handover» de cada adorno, ni «Cancel order» deshabilitado. Un personalizado conserva solo «View reference». **Una acción aparece una sola vez por pantalla:** «Undo handover» vive solo abajo del todo, discreto y en rojo (donde iría «Cancel order»), porque solo sirve para corregir errores. El panel Pickup no se repite: el resumen de arriba ya dice «Picked up» con mercado, día y hora. No hay desplegable «Order info» (el canal va en «Sold at», con «Web shop» para la web; la forma de pago en la cabecera de Payment, «Paid · Cash»), el resumen tiene una celda «Sold at» separada por línea con «Change» a la derecha (sin panel abajo), igual que la celda del total para cambiar el precio, las tarjetas no dejan huecos vacíos, «Customer form» desaparece al entregar y «Correct payment» es un botón, no un desplegable.
@@ -245,6 +249,11 @@ Añadir aquí, con fecha, cada corrección nueva del dueño hasta integrarla en 
   seguía diciendo «Form, then payment» con todo lleno) y cambiando de ficha u opción (un script que toca el elemento
   equivocado no prueba nada). Las listas de fechas van en orden y cada hora con su día. Ninguna frase explicativa bajo
   un título («Everything is optional. It saves as you type…»).
+- 2026-12-11 (dueño, paso 2 de New sale: «Choose the pickup hour no tiene sentido estar abajo, parece una opción del
+  producto, no una decisión técnica»): **la pantalla sigue el orden real del trabajo.** En el puesto se elige primero el
+  hueco de pintura (Free slots) y de ahí sale cuándo está listo y cuándo se recoge o se envía; la recogida va después y
+  solo ofrece lo posible. Un dato que depende de otra decisión nunca va abajo como si fuera una opción más del
+  producto. Y la primera pregunta del paso 3 es cómo paga el cliente; los datos del cliente van debajo.
 
 - 2026-11-12 (v3.1): Statistics en móvil: texto que se salía de los tiles y página demasiado larga → filtro por secciones y resumen compacto (§2).
 - 2026-11-12 (v3.1): diálogos de staff se cierran con X, Escape o toque fuera; «Not yet» eliminado.

@@ -37,6 +37,7 @@ const messages: Record<string, [string, string]> = {
   ONLINE_PAYMENT_ARRIVED: ['A card payment for this order just came in. Reload the order in a minute.', 'Gerade ist eine Kartenzahlung eingegangen. Lade die Bestellung in einer Minute neu.'],
   ONLINE_PAYMENT_REVIEW: ['A payment for this order is being checked. Please write to us.', 'Eine Zahlung für diese Bestellung wird geprüft. Bitte schreib uns.'],
   ONLINE_PAYMENT_PROCESSING: ['Your payment is being processed.', 'Deine Zahlung wird bearbeitet.'],
+  ONLINE_PAYMENT_OPEN: ['The customer has a payment link open. Take the money at handover, or stop the online payment first.', 'Die Online-Zahlung steht noch aus.'],
   ONLINE_PAYMENT_PENDING: ['Waiting for the online payment. Record the payment or stop the online payment first.', 'Die Online-Zahlung steht noch aus.'],
   ONLINE_DEPOSIT_PAID: ['A deposit is already recorded. Ask for the rest with Full.', 'Eine Anzahlung ist schon eingetragen.'],
   WEB_ORDER: ['Web shop orders are paid in the shop.', 'Bestellungen aus dem Webshop werden im Shop bezahlt.'],
