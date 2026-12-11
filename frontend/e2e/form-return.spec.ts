@@ -152,8 +152,9 @@ for (const locale of ['de', 'en'] as const) {
     await expect(page.getByText(copy.missing)).toHaveCount(0)
     const change = page.getByRole('link', { name: copy.change })
     await expect(change).toBeVisible()
-    expect((await change.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     await page.locator('section[aria-live]').evaluate(card => Promise.all(card.getAnimations().map(animation => animation.finished)))
+    // Rounded: at a fractional page offset the browser reports 43.9999 for a 44px box.
+    expect(Math.round((await change.boundingBox())!.height)).toBeGreaterThanOrEqual(44)
     await axe(page); await noOverflow(page)
     // Three actions now share the row: each label stays on one line and inside the column, on desktop too
     // (owner, 2026-12-11: side by side in the 384px column every label broke in two).
@@ -164,7 +165,7 @@ for (const locale of ['de', 'en'] as const) {
       return [...row.querySelectorAll('a, button')].map(action => {
         const text = document.createRange(); text.selectNodeContents(action)
         const own = action.getBoundingClientRect()
-        return { lines: new Set([...text.getClientRects()].map(rect => Math.round(rect.top))).size, inside: own.left >= column.left && own.right <= column.right, tall: own.height >= 44 }
+        return { lines: new Set([...text.getClientRects()].map(rect => Math.round(rect.top))).size, inside: own.left >= column.left && own.right <= column.right, tall: Math.round(own.height) >= 44 }
       })
     })
     expect(actions).toEqual(Array(3).fill({ lines: 1, inside: true, tall: true }))

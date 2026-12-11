@@ -164,8 +164,28 @@ a.another:focus-visible { outline: none; box-shadow: var(--focus); }
 }
 /* Focused once for screen readers after the save; it is not an interactive control. */
 .savedBanner:focus { outline: none; box-shadow: none; }
-.codeRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.copyStatus { flex-basis: 100%; color: var(--color-text-muted); font-size: var(--type-hint-size); }
+/* The code, then a quiet copy icon (owner, 2026-12-11: the bordered text button read as a main action). The 8px gap
+   keeps the icon's focus ring off the code. The status follows on the same line where it fits and moves under the
+   code where it does not; the code and the icon never move. */
+.codeRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
+.copyBtn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  transition: background var(--dur-press) var(--ease-press);
+}
+.copyIcon { width: var(--size-icon); height: var(--size-icon); }
+@media (hover: hover) { .copyBtn:hover { background: var(--color-selection-hover); } }
+.copyBtn:active { background: var(--color-selection-hover); }
+@media (prefers-reduced-motion: reduce) { .copyBtn { transition: none; } }
+.copyStatus { min-width: 0; color: var(--color-text-muted); font-size: var(--type-hint-size); }
 .copyStatus:empty { display: none; }
 .payLoader { display: flex; justify-content: center; gap: var(--space-2); margin-top: var(--space-5); }
 .payLoader i { width: var(--space-3); height: var(--space-3); border-radius: var(--radius-circle); background: var(--color-primary); animation: payPulse 1.2s ease-in-out infinite; }
