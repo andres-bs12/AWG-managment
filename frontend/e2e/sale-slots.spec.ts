@@ -186,6 +186,12 @@ test('a slot can be added on a day and taken back while it is free', async ({ pa
   await monday.getByRole('button', { name: 'Remove the added slot on Mon 30 Nov' }).click()
   await expect(freeIn(monday)).toHaveCount(before)
   await expect(monday.getByRole('button', { name: /^Remove the added slot/ })).toHaveCount(0)
+  // Two taps that land before the screen has locked add one slot, not two half-recorded ones.
+  await monday.getByRole('button', { name: 'Add a slot on Mon 30 Nov' }).evaluate((el: HTMLElement) => { el.click(); el.click() })
+  await expect(freeIn(monday)).toHaveCount(before + 1)
+  await monday.getByRole('button', { name: 'Remove the added slot on Mon 30 Nov' }).evaluate((el: HTMLElement) => { el.click(); el.click() })
+  await expect(freeIn(monday)).toHaveCount(before)
+  await expect(monday.getByRole('button', { name: /^Remove the added slot/ })).toHaveCount(0)
   // Two added slots go back one at a time, never both with one tap.
   await monday.getByRole('button', { name: 'Add a slot on Mon 30 Nov' }).click()
   await expect(freeIn(monday)).toHaveCount(before + 1)

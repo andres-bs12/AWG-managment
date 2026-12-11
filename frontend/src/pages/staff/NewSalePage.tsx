@@ -2335,6 +2335,14 @@ function DeliveryCard({
     return rule.open ? `${rule.booked}/${rule.maxPaintings} paintings booked` : 'Painting closed'
   }
 
+  // Asked for, but this pickup has no hour to choose: the question must not pop up later for something else.
+  const hourAskShown = hourAsk && item.delivery.mode === 'market' && Boolean(ready && pickupDay && hours.length)
+  useEffect(() => {
+    if (!hourAsk || hourAskShown) return
+    const timer = window.setTimeout(() => setHourAsk(false), 400)
+    return () => window.clearTimeout(timer)
+  }, [hourAsk, hourAskShown])
+
   /** A tapped free slot: on to the next ornament still without one, or to the pickup hour when it was the last. */
   function pickSlotHere(itemId: string, slot: { date: string; startHour: number; endHour: number }) {
     onPickFreeSlot(itemId, slot)
@@ -2531,7 +2539,7 @@ function DeliveryCard({
                           name={`plan-ornament-${item.id}`}
                           value={row.id}
                           checked={row.id === cur.id}
-                          onChange={() => setActivePaintId(row.id)}
+                          onChange={() => { setHourAsk(false); setActivePaintId(row.id) }}
                         />
                         <span>
                           <strong>Custom {customIdx + 1}</strong>
@@ -2752,7 +2760,7 @@ function DeliveryCard({
         </div>
       ) : null}
 
-      {hourAsk && item.delivery.mode === 'market' && ready && pickupDay && hours.length ? (
+      {hourAskShown && pickupDay ? (
         <StaffDialog
           title={`Pickup ${formatStaffShortDate(pickupDay.date)}${showMarketOnSelected && pickupMarketName ? ` · ${pickupMarketName}` : ''}`}
           onClose={() => setHourAsk(false)}

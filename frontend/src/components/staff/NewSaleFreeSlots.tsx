@@ -62,7 +62,7 @@ type Subject = { kind: 'booked'; row: LeftToPaintRow } | { kind: 'ours'; item: D
 type Pending = { pointerId: number; x: number; y: number; subject: Subject; element: HTMLElement; timer?: number }
 type Undo = { row: LeftToPaintRow; from: Span; pickupHour: number | null }
 /** The hours a day had before a slot was added to it here. */
-type HoursBefore = { openHour: number; closeHour: number; closed: boolean }
+type HoursBefore = { openHour: number; closeHour: number; closed: boolean; capacity: number }
 
 /** What scrolls the list: the staff page scrolls inside itself, not the window. */
 function scrollParent(element: HTMLElement | null): HTMLElement {
@@ -129,6 +129,9 @@ export function NewSaleFreeSlots({
   // Slots added here can be taken back one by one while they are free: the hours the day had before each one.
   const [added, setAdded] = useState<ReadonlyMap<string, readonly HoursBefore[]>>(new Map())
   const [drag, setDrag] = useState<{ subject: Subject; x: number; y: number; over: string | null } | null>(null)
+  // A slot was added or taken back: nothing else starts until the list shows it, or the next tap would act on old numbers.
+  const [awaitingList, setAwaitingList] = useState(false)
+  const sawLoading = useRef(false)
   const pending = useRef<Pending | null>(null)
   const dragging = useRef<{ pointerId: number; subject: Subject; x: number; y: number; frame: number } | null>(null)
   // The click that ends a drag must not open the ornament's card.
@@ -172,12 +175,15 @@ export function NewSaleFreeSlots({
   const moving = movingId ? rows.find(row => row.itemId === movingId) ?? null : null
   // Painted, handed over or cancelled meanwhile: nothing is left open about an ornament that is gone from the list.
   if (cardId && !loading && days.length && !cardRow) setCardId(null)
-  if (movingId && !loading && days.length && !moving) setMovingId(null)
+  // ...and nothing waits for a slot once it can no longer move (its painting started meanwhile).
+  if (movingId && !loading && days.length && (!moving || !canMoveToAnotherDay(moving, today))) setMovingId(null)
   // A question is about the ornament as it was when asked: moved, re-timed or started meanwhile, it is asked again.
   const askRow = ask ? rows.find(row => row.itemId === ask.row.itemId) ?? null : null
   if (ask && !saving && !loading && days.length && (!askRow || askRow.paintDate !== ask.row.paintDate
     || askRow.startHour !== ask.row.startHour || askRow.endHour !== ask.row.endHour || askRow.pickupHour !== ask.row.pickupHour
-    || askRow.handoffDate !== ask.row.handoffDate || askRow.productionStatus !== ask.row.productionStatus)) {
+    || askRow.handoffDate !== ask.row.handoffDate || askRow.productionStatus !== ask.row.productionStatus
+    || askRow.deliveryKind !== ask.row.deliveryKind || (askRow.handoffMarketDayId ?? null) !== (ask.row.handoffMarketDayId ?? null)
+    || !canMoveToAnotherDay(askRow, today))) {
     if (ask.fromDrag) setMovingId(null)
     setAsk(null)
     setPickError('This ornament changed. Try again.')
@@ -187,7 +193,15 @@ export function NewSaleFreeSlots({
   if (moving?.paintDate) keepDates.add(moving.paintDate)
   const safeDays = safeFreeSlotDays(days, { today, deliveryKind: currentItem.deliveryMode, lastMarketDate, lastPostPaintDate, keepDates })
   const { days: visibleDays, more } = shownDays(safeDays, shown, keepDates, DAYS_STEP)
-  const locked = busyKey !== null || saving
+  const locked = busyKey !== null || saving || awaitingList
+  useEffect(() => {
+    if (!awaitingList) { sawLoading.current = false; return }
+    if (loading) { sawLoading.current = true; return }
+    if (sawLoading.current) { setAwaitingList(false); return }
+    // The list never reloaded (the refresh failed to start): do not stay locked.
+    const timer = window.setTimeout(() => setAwaitingList(false), 4000)
+    return () => window.clearTimeout(timer)
+  }, [awaitingList, loading])
   const hasList = safeDays.length > 0
   useEffect(() => {
     const wrap = wrapRef.current
@@ -246,8 +260,9 @@ export function NewSaleFreeSlots({
     try {
       await api.paintingDays.update(day.date, true, { openHour: hours.openHour, closeHour: hours.closeHour })
       if (!live.current.mounted) return
-      setAdded(prev => new Map(prev).set(day.date, [...(prev.get(day.date) ?? []), { openHour: day.openHour, closeHour: day.closeHour, closed: day.closed }]))
-      onRefresh?.()
+      setAdded(prev => new Map(prev).set(day.date, [...(prev.get(day.date) ?? []),
+        { openHour: day.openHour, closeHour: day.closeHour, closed: day.closed, capacity: day.closed ? 0 : day.capacity }]))
+      if (onRefresh) { setAwaitingList(true); onRefresh() }
     } catch (err) {
       if (live.current.mounted) setPickError(message(err, 'Could not add a slot.'))
     } finally {
@@ -275,7 +290,7 @@ export function NewSaleFreeSlots({
         else next.delete(day.date)
         return next
       })
-      onRefresh?.()
+      if (onRefresh) { setAwaitingList(true); onRefresh() }
     } catch (err) {
       if (live.current.mounted) setPickError(message(err, 'Could not remove the slot.'))
     } finally {
@@ -561,7 +576,9 @@ export function NewSaleFreeSlots({
           const label = formatStaffShortDate(day.date)
           // While an ornament moves these stay in place, switched off: nothing may jump under the finger.
           const canAdd = moreSlotsHours(day, nowHour) !== null
-          const canRemove = Boolean(added.get(day.date)?.length) && board.free > 0
+          // Taken back only while the hours from before still hold everything placed on the day.
+          const before = added.get(day.date)?.at(-1)
+          const canRemove = Boolean(before) && board.free > 0 && before!.capacity >= board.tiles.length - board.free
           return (
             <li key={day.date} className={styles.day} data-today={day.today ? 'true' : undefined} data-full={board.full ? 'true' : undefined}>
               <div className={styles.label}>
