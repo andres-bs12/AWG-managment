@@ -26,7 +26,10 @@ worktree `send-link-ui`). Prototipo: https://claude.ai/artifact/RGabYCb9x1AUAx6n
   (4 commits `03fb151`..`8c8b742`, incluido un arreglo real de Suggested: capacidad por día, hora de cierre y Gaby en
   el otro puesto) hasta agotar la cuota de Gemini (vuelve ~06:00). Imágenes de `/buy` renovadas tras compararlas.
   03:45: corriendo otra vez la suite completa (`e2e-full-ui2.log`). Claude en pausa hasta las 05:40 (límite de 5 h).
-- [ ] 4b. Al reanudar: leer `e2e-full-ui2.log` y arreglar lo que falle; revisión de Claude del diff de Neon
+- [~] 4b. Suite completa (04:02): 1450 bien, 10 mal, todas en `sale-discount` (venta solo de piezas listas: «Continue»
+  a veces no avanza con mucha carga). Falla igual sin el trabajo de Neon (3 de 60 con carga); probé mantener la lista
+  de stock anterior y empeoró (29 de 60), así que lo descarté. Queda como pendiente aparte, no es de Send link.
+  Falta: revisión de Claude del diff de Neon
   (`git diff 912901d..HEAD -- frontend/src`, pantalla por pantalla con el navegador a 390 y 1180 px); segunda pasada
   de Gemini sobre `e977a94` cuando vuelva su cuota.
 - [ ] 5. Revisión UX y de textos con Gemini (pantalla por pantalla, con las reglas del dueño); acordar y aplicar.
