@@ -15,9 +15,10 @@ worktree `send-link-ui`). Prototipo: https://claude.ai/artifact/RGabYCb9x1AUAx6n
   panel de pago sin acciones de dinero con el enlace abierto (versión 1796948842-3403, revisada a 1180 y 390 px).
   CI verde en `4eb395e`. En curso con Gemini: revisión de lógica (`neon-night-logic.md`) y de UX y textos
   (`neon-night-ux.md`) en el scratchpad.
-- [ ] 3. Revisar lo que construyó Neon (6 commits en `feat/send-link-ui-2026-12-10`) contra el prototipo y las reglas;
-  lint, Node, build y E2E dirigidos.
-- [ ] 4. Llevar a las pantallas reales el nuevo orden de los pasos 2 y 3 y el panel de pago.
+- [~] 3. Neon terminó la construcción (8 commits; lint, 185 Node, build y 151 E2E dirigidos en verde). Rama del
+  backend fusionada en la de pantallas sin conflictos. La revisión de Claude del código de Neon va después del pulido,
+  sobre la versión final (cuota semanal al 89 % hasta las 7:00).
+- [~] 4. En curso (Neon, `neon-ui-polish.log`): nuevo orden de los pasos 2 y 3, panel de pago y las 42 decisiones de UX.
 - [ ] 5. Revisión UX y de textos con Gemini (pantalla por pantalla, con las reglas del dueño); acordar y aplicar.
 - [ ] 6. Revisión de lógica con Gemini del backend desde `66437cb` y de la paridad del mock; corregir.
 - [ ] 7. Segunda pasada de Gemini solo sobre los arreglos.
