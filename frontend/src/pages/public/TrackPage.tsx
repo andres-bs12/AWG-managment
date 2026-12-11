@@ -31,7 +31,7 @@ const PAYMENT_POLL_MAX = 8
 const PAYMENT_POLL_MS = 1500
 
 type Phase = 'idle' | 'checking' | 'loading' | 'leaving' | 'done'
-type PaymentReturnPhase = 'none' | 'polling' | 'late' | 'confirmed' | 'cancelled'
+type PaymentReturnPhase = 'none' | 'polling' | 'late' | 'processing' | 'confirmed' | 'cancelled'
 
 export function TrackPage() {
   const { t, locale } = useLocale()
@@ -104,10 +104,18 @@ export function TrackPage() {
         const payView = token ? await api.pay.view(token).catch(() => null) : null
         if (cancelled) return
         if (token && payView) setPayInfo({ code: data.code, token, view: payView })
+        // Only the server's word counts: paid, or a deposit with this link's request closed. A deposit recorded before
+        // (paying the rest) proves nothing on its own, so without the link's view the page keeps checking.
         const confirmed = data.paymentState === 'paid'
-          || (data.paymentState === 'deposit' && (!payView || payView.state === 'none' || payView.state === 'settled'))
+          || (data.paymentState === 'deposit' && (payView?.state === 'none' || payView?.state === 'settled'))
         if (confirmed) {
           setPayPhase('confirmed')
+          setPhase('done')
+          return
+        }
+        // A bank payment (e.g. SEPA) can take days: say so instead of "check again in a few minutes".
+        if (payView?.state === 'processing') {
+          setPayPhase('processing')
           setPhase('done')
           return
         }
@@ -293,8 +301,9 @@ export function TrackPage() {
         ? <p ref={savedNotice} tabIndex={-1} className={styles.savedBanner} role="status">{t('formSavedBanner')}</p>
         : null
 
-  if (codeParam && (payPhase === 'polling' || payPhase === 'late')) {
-    const late = payPhase === 'late'
+  if (codeParam && (payPhase === 'polling' || payPhase === 'late' || payPhase === 'processing')) {
+    const processing = payPhase === 'processing'
+    const late = payPhase === 'late' || processing
     const lateCode = loaded?.code ?? codeParam.toUpperCase()
     return (
       <div className={styles.page}>
@@ -303,17 +312,19 @@ export function TrackPage() {
             <PaintingOrnament label={t('artPainting')} />
           </div>
           <div className={styles.details}>
-            <h1 className={styles.title}>{late ? t('payLateTitle') : t('payChecking')}</h1>
-            <p className={styles.sub}>{late ? t('payLateBody') : t('payCheckingBody')}</p>
+            <h1 className={styles.title}>{processing ? t('payProcessing') : late ? t('payLateTitle') : t('payChecking')}</h1>
+            {processing ? null : <p className={styles.sub}>{late ? t('payLateBody') : t('payCheckingBody')}</p>}
             {late ? (
               <>
                 <p className={styles.lateCode}>
                   <span>{t('trackCode')}</span>
                   <strong className={styles.code}>{lateCode}</strong>
                 </p>
-                <Button size="lg" fullWidth className={styles.openBtn} onClick={() => setPayPollKey(n => n + 1)}>
-                  {t('payRecheck')}
-                </Button>
+                {processing ? null : (
+                  <Button size="lg" fullWidth className={styles.openBtn} onClick={() => setPayPollKey(n => n + 1)}>
+                    {t('payRecheck')}
+                  </Button>
+                )}
                 <section className={styles.contact} aria-labelledby="track-late-contact">
                   <h2 id="track-late-contact" className={styles.contactTitle}>{t('trackContact')}</h2>
                   <div className={styles.contactActions}>

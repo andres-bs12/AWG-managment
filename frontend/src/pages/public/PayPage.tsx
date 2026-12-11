@@ -258,6 +258,10 @@ function CustomerPay({ token }: { token: string }) {
             total={pay.total}
             shipping={shippingFee}
             discount={discount}
+            // Paying the rest after a deposit: the lines must add up to what the button charges.
+            paymentState={pay.amountPaid > 0.005 ? 'deposit' : undefined}
+            amountPaid={pay.amountPaid > 0.005 ? pay.amountPaid : undefined}
+            isPost={isPost}
           />
         ) : null}
 

@@ -43,6 +43,9 @@ function fromView(view: CustomerFormView): FormDraft {
   }
 }
 
+/** Answers of `POST /api/pay/{token}` that mean the payment itself changed, not that the request failed. */
+const PAY_STATE_CODES = new Set(['ONLINE_PAYMENT_DONE', 'ONLINE_PAYMENT_NOT_REQUESTED', 'ONLINE_PAYMENT_CHANGED', 'ONLINE_PAYMENT_REVIEW', 'ONLINE_PAYMENT_PROCESSING'])
+
 function keepParts(line: string): string {
   return line.split(' · ').map(part => part.replace(/ /g, '\u00a0')).join(' · ')
 }
@@ -236,10 +239,12 @@ function CustomerForm({ token }: { token: string }) {
   async function submit() {
     if (sendingRef.current || uploads.current.size || showErrors(validate())) return
     sendingRef.current = true; setSending(true); setIssue(null); setServerField(null)
+    let saved = false
     try {
       const result = await api.forms.submitForm(token, { address: view?.needsAddress ? draft.address : undefined, customerName: draft.customerName, phone: draft.phone, email: draft.email, locale,
         items: draft.items.map(({ orderItemId, petName, backName, note, photos }) => ({ orderItemId, petName: formItems.find(source => source.id === orderItemId)?.withName && backName.trim() ? petNameFromBack(backName) : petName, backName, note, photos })),
       }, { rememberToken: !staffHandoff })
+      saved = true
       if (payDue) {
         try { sessionStorage.setItem(`awg-pay-return:${result.orderCode.toUpperCase()}`, `/form/${encodeURIComponent(token)}`) } catch { /* ignore */ }
         const { checkoutUrl } = await api.pay.start(token, locale)
@@ -259,6 +264,14 @@ function CustomerForm({ token }: { token: string }) {
       // The stall iPad keeps ?staff=1 on Track too, so its redirect is not counted as a customer visit.
       void navigate(`/track/${encodeURIComponent(result.orderCode)}${staffHandoff ? '?staff=1' : ''}`, { replace: true, state: { formSaved: true } })
     } catch (error) {
+      // Saved, but the payment changed meanwhile (paid, stopped, amount changed, under review, on its way): the pay
+      // page shows that state honestly instead of a button that would save and fail again.
+      const code = (error as { code?: string } | null)?.code
+      if (saved && code && PAY_STATE_CODES.has(code)) {
+        try { sessionStorage.removeItem(formDraftKey(token)) } catch { setStorageError(true) }
+        void navigate(`/pay/${encodeURIComponent(token)}${staffHandoff ? '?staff=1' : ''}`, { replace: true })
+        return
+      }
       const terminal = terminalFor(error)
       if (terminal) {
         // The same as on opening: a closed form is no longer waiting, a dead link is not offered again.
@@ -348,6 +361,13 @@ function CustomerForm({ token }: { token: string }) {
                   <dt>{t('formSummaryTotal')}</dt>
                   <dd>{money(payView.total)}</dd>
                 </div>
+                {/* Paying the rest after a deposit: the rows add up to what the button charges. */}
+                {payView.amountPaid > 0.005 ? (
+                  <div className={styles.summaryMoney}>
+                    <dt>{t('receiptPaid')}</dt>
+                    <dd>{money(payView.amountPaid)}</dd>
+                  </div>
+                ) : null}
                 {payView.mode === 'deposit' && payView.balanceAfter > 0 ? (
                   <div className={styles.summaryMoney}>
                     <dt>{t(isPostOrder ? 'payBalanceShipping' : 'payBalancePickup')}</dt>
