@@ -491,6 +491,31 @@ test('Customer /pay/:token states, receipt finish, and Track open payment CTA', 
   await page.goto(`/pay/${token}`)
   await expect(page).toHaveURL(new RegExp(`/track/${code}`))
 
+  // 5b. The rest after a deposit (Post asks it in "full" before shipping): the lines add up to what the button charges.
+  await page.evaluate(orderId => {
+    const key = Object.keys(localStorage).find(k => k.startsWith('awg-mock-store'))!
+    const raw = JSON.parse(localStorage.getItem(key) || '{}')
+    const ord = raw.orders?.find((o: { id: string }) => o.id === orderId)
+    if (ord) {
+      ord.total = 40
+      ord.paymentState = 'deposit'
+      ord.amountPaid = 20
+      ord.paymentMethod = 'card'
+      ord.onlinePayment = { mode: 'full', amountDue: 20, deposit: null, requestedAt: new Date().toISOString(), overdue: false, depositValid: true }
+    }
+    localStorage.setItem(key, JSON.stringify(raw))
+  }, id)
+  await page.goto(`/pay/${token}`)
+  await expect(page.getByText('Bezahlt', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Weiter zur Zahlung · (€\s*20,00|20,00\s*€)/ })).toBeVisible()
+
+  // Back from Stripe on a phone without this link: a deposit recorded earlier proves nothing, never "angekommen".
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('awg-form-token:')) localStorage.removeItem(k) })
+  await page.goto(`/track/${code}?payment=done`)
+  await expect(page.getByRole('heading', { name: 'Zahlung wird geprüft…' })).toBeVisible()
+  await page.waitForTimeout(2000)
+  await expect(page.getByText('Danke, deine Zahlung ist angekommen!')).toHaveCount(0)
+
   // 6. State: settled → "Diese Bestellung ist bereits bezahlt." + Track button.
   await page.evaluate(orderId => {
     const key = Object.keys(localStorage).find(k => k.startsWith('awg-mock-store'))!
@@ -514,6 +539,63 @@ test('Customer /pay/:token states, receipt finish, and Track open payment CTA', 
   await page.goto(`/pay/${token}`)
   await expect(page.getByText('Diese Bestellung wurde storniert.')).toBeVisible()
   await expect(page.locator('main')).not.toContainText(/Stand|QR/i)
+})
+
+test('Review fixes: details from the done step return to the order, per-ornament lock, no "collect later" with a link open', async ({ page }) => {
+  await loginMockStaff(page)
+  await createCustomSaleToStep3(page, { count: 2 })
+
+  // Customer details opened from the done step (which is not kept) returns to the order, never to an empty New sale.
+  await page.locator('label', { hasText: 'HereCash or card' }).click()
+  await page.locator('label', { hasText: /^Unpaid$/ }).click()
+  await page.getByRole('button', { name: 'Leave unpaid' }).click()
+  await expect(page.getByText(/Saved as unpaid · AWG/)).toBeVisible()
+  await page.getByRole('button', { name: 'Add details and photos' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: /Customer details · AWG/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(page).toHaveURL(/\/staff\/orders\/[^/]+$/)
+  await expect(page.getByRole('heading', { name: 'Customer details', exact: true })).toBeVisible()
+
+  // Painting starts on ornament 1 only: ornament 2 keeps taking photos and notes (the server locks per ornament).
+  await page.getByRole('button', { name: 'Painting', exact: true }).first().click()
+  await expect(page.getByText(/Painting/).first()).toBeVisible()
+  await page.getByRole('button', { name: /details and photos/ }).click()
+  const first = page.locator('form section', { has: page.getByRole('heading', { name: /Ornament 1\s+of\s+2/ }) })
+  const second = page.locator('form section', { has: page.getByRole('heading', { name: /Ornament 2\s+of\s+2/ }) })
+  await expect(first.getByText('Painting has started: photos and the name on the back are fixed.')).toBeVisible()
+  await expect(second.getByText('Painting has started: photos and the name on the back are fixed.')).toHaveCount(0)
+  await expect(page.getByLabel('Note for Gaby · Ornament 1')).toBeDisabled()
+  await expect(page.getByLabel('Note for Gaby · Ornament 2')).toBeEnabled()
+  await second.locator('input[type="file"]').setInputFiles(photo)
+  await expect(second.getByText('1 of 6 photos')).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+
+  // A saved e-mail cannot be blanked (the server keeps it): say so instead of "Saved".
+  await page.getByLabel('E-mail', { exact: true }).fill('lena@example.at')
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+  await page.getByLabel('E-mail', { exact: true }).fill('')
+  await expect(page.getByText('Type the new e-mail, or tick No e-mail.')).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toHaveCount(0)
+  await page.getByLabel('E-mail', { exact: true }).fill('lena@example.at')
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
+
+  // Both ornaments ready, then a payment link: the handover can only collect, never "collect later".
+  await expect(page.getByRole('heading', { name: 'Customer details', exact: true })).toBeVisible()
+  for (let i = 0; i < 2; i++) {
+    page.once('dialog', dialog => void dialog.accept())
+    await page.getByRole('button', { name: 'Ready', exact: true }).nth(i).click()
+    const confirm = page.getByRole('dialog').getByRole('button', { name: /Mark.*ready/i })
+    if (await confirm.isVisible().catch(() => false)) await confirm.click()
+  }
+  await expect(page.getByText('2/2 completed')).toBeVisible()
+  await page.getByRole('button', { name: 'Request online payment' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Copy link' }).click()
+  await expect(page.getByRole('heading', { name: 'Online payment', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Mark picked up' }).click()
+  const handover = page.getByRole('dialog', { name: 'Hand over' })
+  await expect(handover.getByRole('button', { name: /^Collect .* & hand over$/ })).toBeVisible()
+  await expect(handover.getByRole('button', { name: 'Hand over, collect later' })).toHaveCount(0)
 })
 
 test('Needs attention lists overdue online payment, Check payment in Stripe, No photos, and No Post address (opens Customer details)', async ({ page }) => {
