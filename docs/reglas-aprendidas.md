@@ -264,6 +264,19 @@ cruzada; la revisión la hace otro modelo y, si dice «not safe to ship», hay s
 
 Añadir aquí, con fecha, cada corrección nueva del dueño hasta integrarla en la sección de arriba.
 
+- 2026-12-11 (dueño, código del pedido en Track): **una acción pequeña junto a un dato es un icono discreto, no un
+  botón con borde.** «Code kopieren» era un botón secundario grande al lado del código y parecía una acción principal;
+  ahora es un icono de copiar sin borde con área táctil de 44 px, que conserva su nombre (`aria-label` y `title`). El
+  anillo de foco de un icono pegado a un texto necesita su hueco (8 px aquí; con 0 el anillo tapaba el último carácter).
+- 2026-12-11 (dueño, pie público): **el pie son dos líneas centradas en cualquier ancho**: la nota arriba y debajo una
+  sola línea con Impressum, AGB, Datenschutz e Instagram. Antes, en escritorio, todo iba en una fila. **Un cambio de
+  altura en el pie se paga en Home**: las reservas de `HomePage.module.css` cuentan el pie, así que se vuelve a medir
+  Home en una rejilla de tamaños (también apaisado bajo y 560–719 px) comparando el scroll de antes y de después.
+- 2026-12-11 (dueño, acciones al final de Track en escritorio, «horrible»: tres acciones en una columna de 384 px y
+  cada etiqueta partida en dos líneas): **ninguna etiqueta de acción se parte en mitad de su frase.** Una fila de
+  acciones lleva `white-space: nowrap` en cada acción y `flex-wrap`, así salta por acciones enteras; al añadir una
+  acción a una fila existente se mide la fila con la etiqueta más larga en DE y EN. En Track: botón en la primera línea
+  y los dos enlaces discretos juntos en la segunda. La prueba `form-return` cuenta las líneas de cada acción.
 - 2026-12-10/11 (Send link, revisión del prototipo con el dueño; reglas integradas en §1, §5 y §7): además, **un
   prototipo para el dueño empieza donde empieza el flujo real** («desde los ítems») y se parece a la app real; sus
   datos de ejemplo ejercitan la función (la primera versión de «Free slots» no tenía ningún hueco libre que tocar); se

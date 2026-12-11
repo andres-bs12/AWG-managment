@@ -33,6 +33,16 @@ const PAYMENT_POLL_MS = 1500
 type Phase = 'idle' | 'checking' | 'loading' | 'leaving' | 'done'
 type PaymentReturnPhase = 'none' | 'polling' | 'late' | 'processing' | 'confirmed' | 'cancelled'
 
+/** Two overlapping sheets, in the line style of the other public icons (24px grid, 1.9 stroke, round corners). */
+function CopyIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="8.5" y="8.5" width="12" height="12" rx="2.6" />
+      <path d="M15.5 8.5V6.1a2.6 2.6 0 0 0-2.6-2.6H6.1a2.6 2.6 0 0 0-2.6 2.6v6.8a2.6 2.6 0 0 0 2.6 2.6h2.4" />
+    </svg>
+  )
+}
+
 export function TrackPage() {
   const { t, locale } = useLocale()
   const { code: codeParam } = useParams()
@@ -395,7 +405,9 @@ export function TrackPage() {
               <div>
                 <dt>{t('trackCode')}</dt>
                 <dd className={styles.codeRow}><span className={styles.code}>{view.code}</span>
-                  <Button variant="secondary" onClick={() => { void navigator.clipboard.writeText(view.code).then(() => setCopyMessage('copiedCode')).catch(() => setCopyMessage('copyFailed')) }}>{t('copyCode')}</Button>
+                  <button type="button" className={styles.copyBtn} aria-label={t('copyCode')} title={t('copyCode')} onClick={() => { void navigator.clipboard.writeText(view.code).then(() => setCopyMessage('copiedCode')).catch(() => setCopyMessage('copyFailed')) }}>
+                    <CopyIcon className={styles.copyIcon} />
+                  </button>
                   <span role="status" className={styles.copyStatus}>{copyMessage && t(copyMessage)}</span></dd>
               </div>
               {status !== 'cancelled' && <div>
@@ -441,10 +453,13 @@ export function TrackPage() {
               <ButtonLink to="/" variant="secondary">
                 {t('backHome')}
               </ButtonLink>
-              {form?.sent ? <Link className={styles.another} to={`/form/${encodeURIComponent(form.token)}`}>{t('trackFormChange')}</Link> : null}
-              <button type="button" className={styles.another} onClick={event => { dialogOpener.current = event.currentTarget; setDialogOpen(true) }}>
-                {t('trackAnother')}
-              </button>
+              {/* The quiet actions wrap as one group: with the form link they take the row under the button. */}
+              <div className={styles.quietActions}>
+                {form?.sent ? <Link className={styles.another} to={`/form/${encodeURIComponent(form.token)}`}>{t('trackFormChange')}</Link> : null}
+                <button type="button" className={styles.another} onClick={event => { dialogOpener.current = event.currentTarget; setDialogOpen(true) }}>
+                  {t('trackAnother')}
+                </button>
+              </div>
             </div>
           </div>
         </section>
