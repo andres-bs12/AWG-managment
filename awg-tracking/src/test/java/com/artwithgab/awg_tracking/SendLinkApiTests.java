@@ -599,6 +599,23 @@ class SendLinkApiTests extends ApiTestSupport {
                 .andExpect(jsonPath("$.onlinePayment").doesNotExist());
     }
 
+    /** Gemini, second night pass: once staff resolved a review, a later payment of the same request settles normally. */
+    @Test
+    void aPaymentAfterAResolvedReviewIsRecorded() throws Exception {
+        String token = login();
+        String id = customSale(token);
+        requestOk(token, id, "full", null);
+        String form = formToken(token, id);
+        startOk(form);
+        webhook("checkout.session.completed", openSession(id).getStripeSessionId(), "paid", 100);
+        order(token, id).andExpect(jsonPath("$.onlinePaymentReview").value(true));
+        mvc.perform(post("/api/orders/" + id + "/reviewed").header("Authorization", bearer(token))).andExpect(status().isOk());
+
+        startOk(form);
+        webhook("checkout.session.completed", openSession(id).getStripeSessionId(), "paid", 5000);
+        order(token, id).andExpect(jsonPath("$.paymentState").value("paid")).andExpect(jsonPath("$.onlinePaymentReview").value(false));
+    }
+
     /** A correction to unpaid changes what is owed: the open page closes. An impossible deposit never reaches Stripe. */
     @Test
     void correctingThePaymentClosesTheOpenPageAndBadInputNeverReachesStripe() throws Exception {
