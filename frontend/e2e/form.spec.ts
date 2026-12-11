@@ -271,9 +271,10 @@ test('the checklist marks turn done as the photo, the name and the contact are f
   await page.locator('#form-name').fill('Test Customer')
   await expect(contactTask(page)).toHaveAttribute('data-done', 'true')
   await expect.poll(() => green(page.locator('#form-name'))).toEqual(SUCCESS)
-  // A small tick sits inside the valid field, and turning valid does not change the field's size.
-  expect(await page.locator('#form-name').evaluate(node => getComputedStyle(node.closest('[data-field-control]')!, '::after').content)).toBe('""')
-  expect(await back.evaluate(node => getComputedStyle(node.closest('[data-field-control]')!, '::after').content)).toBe('""')
+  // Owner, 2026-12-11: no tick inside a valid field (customers tapped it); the colour alone says it, and turning
+  // valid does not change the field's size.
+  expect(await page.locator('#form-name').evaluate(node => getComputedStyle(node.closest('[data-field-control]')!, '::after').content)).toBe('none')
+  expect(await back.evaluate(node => getComputedStyle(node.closest('[data-field-control]')!, '::after').content)).toBe('none')
   const sized = async (field: Locator) => { const box = (await field.boundingBox())!; return [Math.round(box.width), Math.round(box.height)] }
   const validSize = await sized(page.locator('#form-name'))
   await page.locator('#form-name').fill('')

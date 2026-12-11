@@ -98,6 +98,8 @@ export type OrderSummary = {
   onlinePaymentReview?: boolean
   /** First paint day of a personalised ornament still without photos (not started); in Needs attention 2 days before. */
   photosMissingPaintDate?: string | null
+  /** A Post parcel is still to ship and the order has no address yet. */
+  postAddressMissing?: boolean
 }
 
 export type OnlinePaymentMode = 'full' | 'deposit'

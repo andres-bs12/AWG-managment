@@ -78,12 +78,19 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, org.springf
     List<Order> findByOnlinePaymentReviewTrueOrderByCreatedAtDesc();
 
     /** Active orders with a personalised ornament, not started and still without photos, painting before {@code before}. */
-    @Query("select distinct o from Order o left join fetch o.customer join o.orderItems i where o.status <> 'CANCELLED'"
+    @Query("select distinct o from Order o left join fetch o.customer join o.orderItems i where o.status <> 'CANCELLED' and o.anonymizedAt is null"
             + " and (o.checkoutStatus is null or o.checkoutStatus = com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED)"
             + " and i.itemKind = com.artwithgab.awg_tracking.enums.ItemKind.CUSTOM and i.photos is empty and i.handedOver = false"
             + " and (i.productionStatus is null or i.productionStatus = com.artwithgab.awg_tracking.enums.ProductionStatus.NOT_STARTED)"
             + " and i.paintStart < :before")
     List<Order> findWithoutPhotosPaintingBefore(@org.springframework.data.repository.query.Param("before") java.time.LocalDateTime before);
+
+    /** Active Post orders still without an address, with a parcel not shipped whose painting starts before {@code before}. */
+    @Query("select distinct o from Order o left join fetch o.customer join o.orderItems i where o.status <> 'CANCELLED' and o.anonymizedAt is null"
+            + " and (o.checkoutStatus is null or o.checkoutStatus = com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED)"
+            + " and (o.deliveryAddress.line1 is null or o.deliveryAddress.postalCode is null or o.deliveryAddress.city is null)"
+            + " and i.deliveryKind = com.artwithgab.awg_tracking.enums.DeliveryKind.POST and i.handedOver = false and i.paintStart < :before")
+    List<Order> findPostWithoutAddressPaintingBefore(@org.springframework.data.repository.query.Param("before") java.time.LocalDateTime before);
 
     /** Send link payments requested before {@code before} and still not made. */
     @Query("select o from Order o join fetch o.customer where o.status <> 'CANCELLED' and o.onlinePaymentMode is not null"

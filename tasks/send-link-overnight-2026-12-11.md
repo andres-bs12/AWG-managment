@@ -1,0 +1,29 @@
+# Send link: trabajo de la noche del 10 al 11 de diciembre de 2026
+
+Pedido del dueño antes de dormir: revisar a fondo la lógica y la UX de Send link con agentes (Gemini Neon como
+revisor de otro modelo), pulir la experiencia al nivel de Apple/Airbnb, quitar palabras que no tengan sentido y
+preguntarse en cada pantalla si esa información hace falta en ese momento. Límites: sin desplegar, sin fusionar en
+`main`, sin tocar producción. Terminar en «PR abierto y CI en verde».
+
+Ramas: `feat/send-link-2026-12-10` (backend, worktree `send-link-1210`) y `feat/send-link-ui-2026-12-10` (pantallas,
+worktree `send-link-ui`). Prototipo: https://claude.ai/artifact/RGabYCb9x1AUAx6nhQSTbW.
+
+## Pasos
+
+- [x] 1. Con un enlace de pago abierto no se registra efectivo desde el panel (`4eb395e`, 452 pruebas de backend).
+- [x] 2. Prototipo: paso 2 con la pintura primero y la recogida derivada; paso 3 con «Here | Send link» primero;
+  panel de pago sin acciones de dinero con el enlace abierto (versión 1796948842-3403, revisada a 1180 y 390 px).
+  CI verde en `4eb395e`. En curso con Gemini: revisión de lógica (`neon-night-logic.md`) y de UX y textos
+  (`neon-night-ux.md`) en el scratchpad.
+- [ ] 3. Revisar lo que construyó Neon (6 commits en `feat/send-link-ui-2026-12-10`) contra el prototipo y las reglas;
+  lint, Node, build y E2E dirigidos.
+- [ ] 4. Llevar a las pantallas reales el nuevo orden de los pasos 2 y 3 y el panel de pago.
+- [ ] 5. Revisión UX y de textos con Gemini (pantalla por pantalla, con las reglas del dueño); acordar y aplicar.
+- [ ] 6. Revisión de lógica con Gemini del backend desde `66437cb` y de la paridad del mock; corregir.
+- [ ] 7. Segunda pasada de Gemini solo sobre los arreglos.
+- [ ] 8. Fusionar la rama de pantallas en `feat/send-link-2026-12-10`, pruebas completas, push, CI y PR (sin fusionar).
+- [ ] 9. Informe de la mañana (abajo).
+
+## Informe de la mañana
+
+(pendiente)

@@ -368,9 +368,16 @@ public class OrderService {
             order.setCheckoutStatus(com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED);
         }
         received(order, state, amountPaid); // validate before anything reaches Stripe
+        // Owner, 2026-12-11: with a payment link open, staff never record cash or card from the payment panel (the
+        // customer could pay twice). The money is taken at handover ("collect and hand over"), or staff stop the
+        // online payment first. Recording money that already arrived online and is under review stays allowed.
+        if (state != PaymentState.UNPAID && order.isAwaitingOnlinePayment() && !order.isOnlinePaymentReview()) {
+            throw new ConflictException("The customer has a payment link open. Take the money at handover, or stop the online payment first.")
+                    .code("ONLINE_PAYMENT_OPEN");
+        }
         boolean confirmationOwed = false;
         if (state != PaymentState.UNPAID) {
-            // A payment recorded at the stall ends the Send link request; a held confirmation goes out with it.
+            // Online money checked in Stripe ends the Send link request; a held confirmation goes out with it.
             confirmationOwed = onlinePayments.clearRequest(order);
             // Staff checked the online payment in Stripe and recorded it by hand.
             order.setOnlinePaymentReview(false);
@@ -516,6 +523,12 @@ public class OrderService {
         if (handedOver && selected.stream().anyMatch(i -> i.getProductionStatus() != ProductionStatus.FINISHED)) {
             throw new ConflictException("Finish all ornaments before marking handed over");
         }
+        // Since 2026-12-10 a Post sale may start without an address (Customer details or the QR form add it later):
+        // a parcel never leaves without one.
+        boolean shipsNow = handedOver && selected.stream().anyMatch(i -> i.getDeliveryKind() == DeliveryKind.POST && !i.isHandedOver());
+        if (shipsNow && !hasShippingAddress(order)) {
+            throw new ConflictException("Add the Post address in Customer details before handing the parcel to Post.").code("POST_ADDRESS_MISSING");
+        }
         if (trackingNumber != null) {
             if (items.stream().noneMatch(i -> i.getDeliveryKind() == DeliveryKind.POST)) {
                 throw new BadRequestException("This order has no Post shipment.").code("VALIDATION").field("trackingNumber");
@@ -530,6 +543,11 @@ public class OrderService {
         if (handedOver && collectMethod == null && order.isAwaitingOnlinePayment()) {
             throw new ConflictException("This order is waiting for its online payment. Collect the payment or stop the online payment first.")
                     .code("ONLINE_PAYMENT_PENDING");
+        }
+        // The rest of a Post order is paid before the parcel leaves (the iPad asks for it; a stale screen or another
+        // device must not skip it, e.g. after an online deposit).
+        if (shipsNow && collectMethod == null && order.balanceDue().signum() > 0) {
+            throw new ConflictException("Collect the remaining balance before handing the parcel to Post.").code("POST_BALANCE_DUE");
         }
         if (handedOver && collectMethod != null) {
             if (order.isAwaitingPayment() || order.isPaymentReview() || order.isOnlinePaymentReview()) {
@@ -905,7 +923,8 @@ public class OrderService {
     /**
      * Orders staff must look at: new paid web orders to review, web checkouts still waiting for Stripe or paid with a
      * mismatching amount, Send link payments to check in Stripe, Send link payments not made within 48 hours, and
-     * personalised ornaments still without photos two days before painting (a customer who took the QR home).
+     * personalised ornaments still without photos two days before painting (a customer who took the QR home), and
+     * Post orders still without an address from the same day on (the address is no longer asked in New sale).
      */
     @Transactional(readOnly = true)
     public List<OrderSummaryDto> needingAttention() {
@@ -916,7 +935,8 @@ public class OrderService {
                         orderRepository.findByCheckoutStatusIn(List.of(CheckoutStatus.PENDING, CheckoutStatus.REVIEW)),
                         orderRepository.findByOnlinePaymentReviewTrueOrderByCreatedAtDesc(),
                         orderRepository.findOverdueOnlinePayments(overdueBefore),
-                        orderRepository.findWithoutPhotosPaintingBefore(paintsBefore))
+                        orderRepository.findWithoutPhotosPaintingBefore(paintsBefore),
+                        orderRepository.findPostWithoutAddressPaintingBefore(paintsBefore))
                 .flatMap(List::stream)
                 .filter(o -> seen.add(o.getId()))
                 .map(OrderService::summary).toList();
@@ -956,15 +976,21 @@ public class OrderService {
                 web ? "web" : "stall", o.getStatus(),
                 o.getAmountPaid() == null ? BigDecimal.ZERO : o.getAmountPaid(), soldAtMarketName, saleItems, o.needsReview(),
                 o.isAwaitingOnlinePayment(), o.isAwaitingOnlinePayment() && o.getOnlinePaymentRequestedAt() != null
-                        ? o.getOnlinePaymentRequestedAt().toString() : null, o.isOnlinePaymentReview(), photosMissingPaintDate(o));
+                        ? o.getOnlinePaymentRequestedAt().toString() : null, o.isOnlinePaymentReview(), photosMissingPaintDate(o), postAddressMissing(o));
     }
 
     /** Owner, 2026-12-10: an ornament still without photos this many days before painting needs attention. */
     static final int PHOTOS_ATTENTION_DAYS = 2;
 
     /** First paint day of a personalised ornament that still has no photos and is not started; null if none. */
+    /** A Post parcel of an active order is still to ship and the order has no address yet. */
+    static boolean postAddressMissing(Order o) {
+        if (o.isCancelled() || o.isUnconfirmedWeb() || o.getAnonymizedAt() != null || hasShippingAddress(o)) return false;
+        return o.getOrderItems().stream().anyMatch(i -> i.getDeliveryKind() == DeliveryKind.POST && !i.isHandedOver());
+    }
+
     static String photosMissingPaintDate(Order o) {
-        if (o.isCancelled()) return null;
+        if (o.isCancelled() || o.isUnconfirmedWeb() || o.getAnonymizedAt() != null) return null;
         return o.getOrderItems().stream()
                 .filter(i -> i.getItemKind() == ItemKind.CUSTOM && i.getPhotos().isEmpty() && !i.isHandedOver()
                         && (i.getProductionStatus() == null || i.getProductionStatus() == ProductionStatus.NOT_STARTED)
@@ -973,6 +999,15 @@ public class OrderService {
     }
 
     // ─── Helpers ────────────────────────────────────────────────────────────
+
+    static boolean hasShippingAddress(Order order) {
+        Address a = order.getDeliveryAddress();
+        return a != null && !isBlank(a.getLine1()) && !isBlank(a.getPostalCode()) && !isBlank(a.getCity());
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
 
     static Address toAddress(AddressDto dto) {
         return new Address(dto.line1().trim(), dto.line2() == null || dto.line2().isBlank() ? null : dto.line2().trim(),

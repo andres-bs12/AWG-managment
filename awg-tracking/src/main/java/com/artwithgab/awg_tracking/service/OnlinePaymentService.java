@@ -368,7 +368,12 @@ public class OnlinePaymentService {
         long expectedCents = p.getAmount().movePointRight(2).longValueExact();
         boolean amountOk = session.path("amount_total").asLong(-1) == expectedCents
                 && "eur".equalsIgnoreCase(session.path("currency").asString(""));
-        boolean stillOwed = order.isAwaitingOnlinePayment() && p.getAmount().compareTo(order.onlineAmountDue()) == 0;
+        // Neon, night review: a second page paid while money of another payment waits for review is reviewed too,
+        // never recorded on top of money nobody has checked yet (late money of this same payment is still settled).
+        boolean otherMoneyInReview = payments.findByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.REVIEW).stream()
+                .anyMatch(other -> !other.getId().equals(p.getId()) && other.getPaidAt() != null);
+        boolean stillOwed = order.isAwaitingOnlinePayment() && !otherMoneyInReview
+                && p.getAmount().compareTo(order.onlineAmountDue()) == 0;
         if (!amountOk || !stillOwed) {
             review(p, "amountOk=" + amountOk + " stillOwed=" + stillOwed + " cancelled=" + order.isCancelled());
             return;
@@ -424,6 +429,16 @@ public class OnlinePaymentService {
         p.setStatus(OnlinePaymentStatus.REVIEW);
         order.setOnlinePaymentReview(true);
         log.error("Send link payment of order {} needs review: {}", order.getCode(), reason);
+        // Another page still open could charge the customer again before staff check: closed (best effort; the
+        // reconcile job retries, and a page paid meanwhile is reviewed as well).
+        for (OnlinePayment other : payments.findByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.OPEN)) {
+            if (other == p) continue;
+            try {
+                closeAndRecord(other);
+            } catch (RuntimeException e) {
+                log.warn("Could not close another Send link session of order {}; the reconcile job retries", order.getCode());
+            }
+        }
         events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.ONLINE_PAYMENT_REVIEW));
     }
 

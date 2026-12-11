@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -395,16 +396,24 @@ class StaffCustomerDetailsApiTests extends ApiTestSupport {
             assertEquals("PAYMENT_PENDING", this.<String>read(pendingRes, "$.code"));
         }
 
-        // Painting started -> 409 FORM_LOCKED.
+        // Painting started: the contact (and a Post address) can still be corrected, photos can't (409 FORM_LOCKED)
+        // and item changes are ignored.
         Created started = createOrder(staff, customItem(false, TUE, 11.0, 12.0, "market", sat, 14.0));
         mvc.perform(patch("/api/orders/" + started.orderId() + "/items/" + started.itemId() + "/status")
                         .header("Authorization", bearer(staff))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("status", "in_progress"))))
                 .andExpect(status().isNoContent());
-        MvcResult onStarted = saveDetails(staff, started.orderId(), Map.of("customerName", "Maria Muster"));
-        assertEquals(409, onStarted.getResponse().getStatus());
-        assertEquals("FORM_LOCKED", this.<String>read(onStarted, "$.code"));
+        MvcResult onStarted = saveDetails(staff, started.orderId(), Map.of("customerName", "Maria Muster",
+                "items", List.of(Map.of("orderItemId", started.itemId(), "petName", "Bella", "note", "changed", "photos", List.of()))));
+        assertEquals(200, onStarted.getResponse().getStatus(), onStarted.getResponse().getContentAsString());
+        assertEquals("Maria Muster", orders.findById(UUID.fromString(started.orderId())).orElseThrow().getCustomer().getName());
+        assertThat(orders.findById(UUID.fromString(started.orderId())).orElseThrow().getOrderItems().getFirst().getNote()).isNotEqualTo("changed");
+        MvcResult photoOnStarted = saveDetails(staff, started.orderId(), Map.of("items", List.of(Map.of("orderItemId", started.itemId(),
+                        "petName", "Bella", "photos", List.of(Map.of("id", "p1", "name", "bella.jpg"))))),
+                new MockMultipartFile("photo-p1", "bella.jpg", "image/jpeg", JPEG));
+        assertEquals(409, photoOnStarted.getResponse().getStatus());
+        assertEquals("FORM_LOCKED", this.<String>read(photoOnStarted, "$.code"));
 
         // Handed over -> 409 FORM_LOCKED.
         Created finishedOnly = createOrder(staff, finishedItem());

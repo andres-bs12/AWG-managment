@@ -38,6 +38,7 @@ class NotificationServiceTests {
     @Autowired OrderService orders;
     @Autowired com.artwithgab.awg_tracking.repository.MarketOrnamentRepository marketStock;
     @Autowired TransactionTemplate transactions;
+    @Autowired com.artwithgab.awg_tracking.repository.OrderRepository storedOrders;
     @Autowired com.artwithgab.awg_tracking.repository.InvoiceRepository invoices;
     @Autowired com.artwithgab.awg_tracking.repository.InvoiceCounterRepository counters;
     @MockitoBean JavaMailSender mail;
@@ -112,6 +113,13 @@ class NotificationServiceTests {
         String subject = "Deine Bestellung ist unterwegs · " + order.code();
         var firstPost = List.of(UUID.fromString(order.itemIds().get(1)));
         var lastPost = List.of(UUID.fromString(order.itemIds().get(2)));
+        // Paid beforehand without a mail of its own (a parcel never leaves with money owed): only the shipping mails count here.
+        transactions.executeWithoutResult(tx -> {
+            var stored = storedOrders.findById(id).orElseThrow();
+            stored.setPaymentState(com.artwithgab.awg_tracking.enums.PaymentState.PAID);
+            stored.setAmountPaid(stored.getTotal());
+            stored.setPaymentMethod(com.artwithgab.awg_tracking.enums.PaymentMethod.CASH);
+        });
         orders.setHandedOver(id, true, firstPost, trackingNumber);
         verify(mail, after(300).never()).send(org.mockito.ArgumentMatchers.<jakarta.mail.internet.MimeMessage>argThat(m -> subject.equals(subjectOf(m))));
 
