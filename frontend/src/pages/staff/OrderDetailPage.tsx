@@ -105,7 +105,7 @@ function OrderDetail({ id }: { id: string }) {
   }
 
   const itemStatus = useItemStatus(bundle, (itemId, status, message) => runAction(() => api.orders.setItemStatus(id, itemId, status), message), busy)
-  const handover = useHandover(async () => { setBundle(await api.orders.getOrderBundle(id)); setNotice('Handover updated.') }, setActionError)
+  const handover = useHandover(async () => { setBundle(await api.orders.getOrderBundle(id)); setNotice('Handover updated.') }, setActionError, async () => { setNotice(''); setBundle(await api.orders.getOrderBundle(id)) })
 
   if (!bundle) return <section className={styles.page}><StaffBackLink />{loadError ? <><p role="alert">{loadError}</p><Button tone="staff" onClick={() => setRetry(value => value + 1)}>Try again</Button></> : <p role="status">Loading order…</p>}</section>
 
@@ -152,7 +152,9 @@ function OrderDetail({ id }: { id: string }) {
   // Unconfirmed online payments hold their slot but are not ready for painting or delivery yet.
   const webPaymentHeld = !order.handedOver && (order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || Boolean(order.paymentReview))
   const awaitingOnline = !order.handedOver && Boolean(order.onlinePayment)
-  const onlinePaintHeld = awaitingOnline && !order.onlinePayment?.processing
+  // The server holds painting for as long as the request is open, also while a bank payment is on its way
+  // (ONLINE_PAYMENT_PENDING): never offer production buttons it refuses.
+  const onlinePaintHeld = awaitingOnline
   const paymentHeld = webPaymentHeld || Boolean(order.onlinePaymentReview)
   const production = order.onlinePaymentReview
     ? 'Payment review'

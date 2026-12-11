@@ -137,7 +137,7 @@ export function DeliveriesPage() {
   }, [version, reload])
 
   const todayDate = days.find(day => day.marketDay.isToday)?.marketDay.date ?? clock.date
-  const handover = useHandover(change => { setHandoverStatus(`${change.code} · ${change.itemIds.length} ${change.itemIds.length === 1 ? 'ornament' : 'ornaments'} ${change.target ? 'handed over' : 'handover undone'}.`); setReload(n => n + 1) }, setHandoffError)
+  const handover = useHandover(change => { setHandoverStatus(`${change.code} · ${change.itemIds.length} ${change.itemIds.length === 1 ? 'ornament' : 'ornaments'} ${change.target ? 'handed over' : 'handover undone'}.`); setReload(n => n + 1) }, setHandoffError, () => setReload(n => n + 1))
   function toggle(row: DatedDelivery, target: boolean) {
     setHandoverStatus('')
     const matchingIds = filtered.filter(item => item.orderId === row.orderId).map(item => item.itemId)

@@ -17,7 +17,11 @@ import styles from './CompleteOrderDialog.module.css'
 
 type Bundle = Awaited<ReturnType<typeof api.orders.getOrderBundle>>
 type Pending = { bundle: Bundle; target: boolean; itemId?: string }
-export function useHandover(onChanged: (change: { orderId: string; code: string; target: boolean; itemIds: string[] }) => Promise<unknown> | void, onError: (message: string) => void) {
+/**
+ * `onRefresh` re-reads the screen when the server refused the handover because something changed meanwhile (a card
+ * payment just arrived): nothing was handed over, so `onChanged` (which reports a handover) must not run.
+ */
+export function useHandover(onChanged: (change: { orderId: string; code: string; target: boolean; itemIds: string[] }) => Promise<unknown> | void, onError: (message: string) => void, onRefresh?: () => Promise<unknown> | void) {
   const location = useLocation()
   const lock = useRef(false)
   const [busy, setBusy] = useState(false)
@@ -69,8 +73,8 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       const text = apiError(err, 'en', 'Could not update handover.').text
       if (code === 'ONLINE_PAYMENT_ARRIVED') {
         setPending(null)
+        try { await onRefresh?.() } catch { /* the message below still tells staff to reload */ }
         onError(text)
-        await onChanged({ orderId: pending.bundle.order.id, code: pending.bundle.order.code, target: pending.target, itemIds: ids })
       } else if (code === 'POST_ADDRESS_MISSING') {
         setAddressMissing(true)
         setError(text)
@@ -131,6 +135,9 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
     (!pending.target || (item.productionStatus === 'finished' && (item.delivery.kind !== 'post' || allPostFinished))),
   ) ?? []
   const balance = pending && pending.target ? paymentSummary(pending.bundle.order).remaining : 0
+  // While the customer's payment link is open the server only hands over together with collecting the rest
+  // (ONLINE_PAYMENT_PENDING otherwise): "collect later" would be refused.
+  const onlineOpen = Boolean(pending?.target && pending.bundle.order.onlinePayment)
   const items = pending?.bundle.items ?? []
   const isAllPostParcel = Boolean(pending?.target && postItems.length > 0 && postItems.length === items.length)
   const label = (item: Bundle['items'][number]) => ornamentLabel({ kind: item.kind, backName: item.backName || item.petName })
@@ -189,7 +196,7 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
           Add address
         </ButtonLink>
       ) : null}
-      {balance > 0 && !hasSelectedPost && <Button tone="staff" variant="secondary" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>Hand over, collect later</Button>}
+      {balance > 0 && !hasSelectedPost && !onlineOpen && <Button tone="staff" variant="secondary" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>Hand over, collect later</Button>}
       {balance > 0
         ? <Button tone="staff" disabled={busy || !method || !count || trackingInvalid} onClick={() => void perform(selected, true)}>{`Collect ${formatEur(balance, 'en')} & ${hasSelectedPost ? 'hand to Post' : 'hand over'}`}</Button>
         : <Button tone="staff" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>{pending.target ? (hasSelectedPost ? 'Handed to Post' : (items.length > 1 ? `Hand over ${noun}` : 'Hand over')) : (items.length > 1 ? `Undo ${noun}` : 'Undo handover')}</Button>}
