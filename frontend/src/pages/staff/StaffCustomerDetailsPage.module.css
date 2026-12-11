@@ -75,6 +75,12 @@
   border-top: 1px solid var(--staff-line);
 }
 
+/* A ready-made-only order has no ornament block: Contact opens the card without a divider. */
+.details > .section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
 .section {
   display: grid;
   gap: var(--space-5);

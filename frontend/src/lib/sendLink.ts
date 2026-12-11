@@ -22,6 +22,22 @@ export function realCustomerName(name: string | null | undefined): string {
   return trimmed && trimmed !== WALK_IN_NAME ? trimmed : ''
 }
 
+/**
+ * Staff Customer details, per ornament like the server: once an ornament's painting has started (or it was handed
+ * over) its photos, back name and note are fixed (a new photo is refused, other changes ignored).
+ */
+export function itemDetailsLocked(item: Pick<OrderItem, 'kind' | 'productionStatus' | 'handedOver'>): boolean {
+  return Boolean(item.handedOver) || (item.kind === 'custom' && item.productionStatus !== 'not_started')
+}
+
+/** Address fields as typed: nothing, a full Austrian address the server takes, or something in between it ignores. */
+export function addressEntry(address?: Address | null): 'empty' | 'complete' | 'partial' {
+  if (!address) return 'empty'
+  const any = [address.line1, address.line2 ?? '', address.postalCode, address.city].some(part => part.trim())
+  if (!any) return 'empty'
+  return hasValidAddress(address) ? 'complete' : 'partial'
+}
+
 export function hasValidAddress(address?: Address | null): boolean {
   if (!address) return false
   return Boolean(address.line1.trim() && AUSTRIAN_POSTAL_RE.test(address.postalCode.trim()) && address.city.trim())

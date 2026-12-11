@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
+  addressEntry,
   balanceLabel,
   buildWhatsAppUrl,
   customerLinkKind,
@@ -15,6 +16,7 @@ import {
   hasAnyCustomerDetails,
   isSafeCheckoutUrl,
   isValidDeposit,
+  itemDetailsLocked,
   missingDetails,
   missingDetailsText,
   onlinePaymentOverdue,
@@ -254,4 +256,22 @@ test('onlinePaymentOverdue: only a request 48 hours old or more is "No online pa
   assert.equal(onlinePaymentOverdue('2026-12-09T11:00:00', now), true)
   assert.equal(onlinePaymentOverdue('2026-12-10T11:00:00', now), false)
   assert.equal(onlinePaymentOverdue('not a date', now), false)
+})
+
+test('itemDetailsLocked locks per ornament like the server: started or handed over, never a ready-made one waiting', () => {
+  assert.equal(itemDetailsLocked({ kind: 'custom', productionStatus: 'not_started', handedOver: false }), false)
+  assert.equal(itemDetailsLocked({ kind: 'custom', productionStatus: 'in_progress', handedOver: false }), true)
+  assert.equal(itemDetailsLocked({ kind: 'custom', productionStatus: 'finished', handedOver: false }), true)
+  assert.equal(itemDetailsLocked({ kind: 'finished', productionStatus: 'finished', handedOver: false }), false)
+  assert.equal(itemDetailsLocked({ kind: 'finished', productionStatus: 'finished', handedOver: true }), true)
+  assert.equal(itemDetailsLocked({ kind: 'custom', productionStatus: 'not_started', handedOver: undefined }), false)
+})
+
+test('addressEntry tells a half-typed address (not sent) from an empty or complete one', () => {
+  assert.equal(addressEntry(null), 'empty')
+  assert.equal(addressEntry({ line1: ' ', line2: '', postalCode: '', city: '' }), 'empty')
+  assert.equal(addressEntry({ line1: 'Hauptstraße 12', line2: '', postalCode: '', city: '' }), 'partial')
+  assert.equal(addressEntry({ line1: 'Hauptstraße 12', line2: '', postalCode: '101', city: 'Wien' }), 'partial')
+  assert.equal(addressEntry({ line1: '', line2: 'Tür 5', postalCode: '', city: '' }), 'partial')
+  assert.equal(addressEntry(validAddress), 'complete')
 })
