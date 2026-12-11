@@ -245,6 +245,10 @@ function CustomerForm({ token }: { token: string }) {
         items: draft.items.map(({ orderItemId, petName, backName, note, photos }) => ({ orderItemId, petName: formItems.find(source => source.id === orderItemId)?.withName && backName.trim() ? petNameFromBack(backName) : petName, backName, note, photos })),
       }, { rememberToken: !staffHandoff })
       saved = true
+      // The server keeps everything on this form now, photos included, so the draft kept for a reload goes at once,
+      // whatever page comes next. Left behind on the way to the payment page, it listed no saved photo (they were
+      // still local when it was written) and hid them when the customer came back from Stripe without paying.
+      try { sessionStorage.removeItem(formDraftKey(token)) } catch { setStorageError(true) }
       if (payDue) {
         try { sessionStorage.setItem(`awg-pay-return:${result.orderCode.toUpperCase()}`, `/form/${encodeURIComponent(token)}`) } catch { /* ignore */ }
         const { checkoutUrl } = await api.pay.start(token, locale)
@@ -259,7 +263,6 @@ function CustomerForm({ token }: { token: string }) {
         }
         return
       }
-      try { sessionStorage.removeItem(formDraftKey(token)) } catch { setStorageError(true) }
       // The Track page already shows the order state: go there and confirm the save once.
       // The stall iPad keeps ?staff=1 on Track too, so its redirect is not counted as a customer visit.
       void navigate(`/track/${encodeURIComponent(result.orderCode)}${staffHandoff ? '?staff=1' : ''}`, { replace: true, state: { formSaved: true } })

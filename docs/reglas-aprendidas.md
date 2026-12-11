@@ -228,6 +228,14 @@ cruzada; la revisión la hace otro modelo y, si dice «not safe to ship», hay s
       pintar uno no impide subir la foto del otro), y nunca se ignora un cambio en silencio si la pantalla lo permite.
   20. Una condición sobre «filas en revisión» mira también si el pedido sigue marcado: las filas resueltas se quedan
       en la base para siempre.
+- **Lecciones de la prueba con Stripe real (sandbox, 2026-12-11):**
+  21. Un borrador local se borra en cuanto el servidor guarda el formulario, sea cual sea la página siguiente. El
+      camino «guardar y pagar» salía a Stripe sin borrarlo; el borrador se había escrito con las fotos aún locales
+      (sin ninguna guardada) y, al volver de Stripe sin pagar, tapaba las fotos del servidor: «0 von 6 Fotos».
+  22. El mock no sale del sitio: todo flujo que va a otra página y vuelve (Stripe, WhatsApp) se prueba una vez contra
+      el proveedor real en modo prueba antes de desplegar. 1463 pruebas en verde no vieron el punto 21. Para Stripe:
+      backend local con la clave `sk_test_` del sandbox, `stripe listen --forward-to` y Playwright en un navegador
+      sin sesión de staff (un navegador con `awg-staff-token` no guarda el enlace del cliente y Track no confirma).
 
 ## 7. Staff
 

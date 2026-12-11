@@ -384,6 +384,9 @@ test('Customer /form/:token with 2 ornaments & payment open: plural lead, number
   await page.locator('#form-phone').fill('+43 660 1234567')
   await payBtn.click()
   await expect(page).toHaveURL(/\/track\/AWG.*\?payment=done/)
+  // The saved form leaves no draft behind on the way to the payment page: a customer who comes back from Stripe
+  // without paying reads the saved form, photos included (a stale draft showed "0 von 6 Fotos").
+  expect(await page.evaluate(key => sessionStorage.getItem(key), `awg-form-draft:${token}`)).toBeNull()
   await expect(page.getByText('Danke, deine Zahlung ist angekommen!')).toBeVisible()
   await expect(page.locator('dt', { hasText: /^Bezahlt$/ })).toBeVisible()
   await expect(page.locator('dt', { hasText: /^Rest bei der Abholung$/ })).toBeVisible()
