@@ -85,6 +85,8 @@ export function OnlinePaymentDialog({
           phone: customer.phone,
           linkUrl,
           purpose: needsForm ? 'form_and_pay' : 'pay',
+          mode,
+          hasPhotos: !missing.includes('photos'),
         })
         window.open(waUrl, '_blank', 'noopener,noreferrer')
         await onDone('Online payment requested.')
@@ -115,7 +117,7 @@ export function OnlinePaymentDialog({
     >
       {canDeposit ? (
         <SegmentedControl
-          legend="Online payment"
+          legend={kind === 'amount' ? 'Amount' : 'Online payment'}
           name="dlg-online-mode"
           value={mode}
           onChange={next => {
@@ -156,7 +158,7 @@ export function OnlinePaymentDialog({
             <p><strong>{needsForm ? 'Form, then payment' : 'Payment only'}</strong></p>
             {needsForm ? (
               <p>Missing: {missingDetailsText(missing, items)}.</p>
-            ) : missing.includes('email') ? (
+            ) : !customer.email.trim() ? (
               <p>Stripe asks for the e-mail.</p>
             ) : null}
           </div>

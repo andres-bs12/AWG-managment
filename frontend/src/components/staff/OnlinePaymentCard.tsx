@@ -69,7 +69,7 @@ export function OnlinePaymentCard({
   const sentLabel = online.requestedAt ? formatSentTime(online.requestedAt) : ''
 
   const statusText = online.processing
-    ? 'Bank payment on its way'
+    ? 'Processing'
     : !online.depositValid
       ? 'Amount changed'
       : online.overdue
@@ -81,6 +81,8 @@ export function OnlinePaymentCard({
       phone: customer.phone,
       linkUrl,
       purpose: needsForm ? 'form_and_pay' : 'pay',
+      mode: online.mode,
+      hasPhotos: !missing.includes('photos'),
     })
     window.open(url, '_blank', 'noopener,noreferrer')
   }

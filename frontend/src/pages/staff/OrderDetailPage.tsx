@@ -27,6 +27,7 @@ import { apiError } from '../../lib/apiError'
 import { viennaDate } from '../../lib/sales'
 import { formatDateLabel } from '../../lib/time'
 import { handoffArrivalLabel, handoffLabel } from '../../lib/handoff'
+import { balanceLabel } from '../../lib/sendLink'
 import { formatEur } from '../../lib/money'
 import { paymentSummary } from '../../lib/paymentSummary'
 import { colorLabel, finishLabel } from '../../lib/stats'
@@ -260,7 +261,7 @@ function OrderDetail({ id }: { id: string }) {
       {stallSale ? <SoldAtCell order={order} days={days} markets={markets} busy={busy}
         onSave={marketDayId => runAction(() => api.orders.setSaleMarket(id, marketDayId), 'Market changed.')} />
       : <div><span>Sold at</span><div className={styles.cellRow}><strong>Web shop</strong></div></div>}
-      <div><span>{remaining > 0 ? 'Balance due' : 'Total · paid'}</span>
+      <div><span>{remaining > 0 ? balanceLabel(Boolean(postItem)) : 'Total · paid'}</span>
         {/* Value on the left, its «Change» on the right: the same row in every cell of the summary. */}
         <div className={styles.cellRow}><a href="#payment-heading">{formatEur(remaining > 0 ? remaining : order.total, 'en')}</a>
           {stallSale ? <button type="button" className={styles.inlineCopy} aria-label="Change price" disabled={busy} onClick={() => setPriceOpen(true)}>Change</button> : null}</div>

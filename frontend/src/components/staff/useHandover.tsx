@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { PaymentMethod } from '../../domain/types'
 import { apiError } from '../../lib/apiError'
@@ -6,6 +7,7 @@ import { formatEur } from '../../lib/money'
 import { paymentSummary } from '../../lib/paymentSummary'
 import { TRACKING_NUMBER_REGEX } from '../../lib/postShipping'
 import { Button } from '../ui/Button'
+import { ButtonLink } from '../ui/ButtonLink'
 import { Field } from '../ui/Field'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { StaffDialog } from './StaffDialog'
@@ -16,6 +18,7 @@ import styles from './CompleteOrderDialog.module.css'
 type Bundle = Awaited<ReturnType<typeof api.orders.getOrderBundle>>
 type Pending = { bundle: Bundle; target: boolean; itemId?: string }
 export function useHandover(onChanged: (change: { orderId: string; code: string; target: boolean; itemIds: string[] }) => Promise<unknown> | void, onError: (message: string) => void) {
+  const location = useLocation()
   const lock = useRef(false)
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
@@ -23,9 +26,11 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
   const [method, setMethod] = useState<PaymentMethod | null>(null)
   const [tracking, setTracking] = useState('')
   const [error, setError] = useState('')
+  const [addressMissing, setAddressMissing] = useState(false)
   const trigger = useRef<HTMLElement | null>(null)
   function dismiss() {
     setPending(null)
+    setAddressMissing(false)
     const target = trigger.current
     requestAnimationFrame(() => { if (target?.isConnected) target.focus() })
   }
@@ -52,7 +57,7 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       setError('Enter 8–40 letters or digits for the tracking number.')
       return
     }
-    lock.current = true; setBusy(true); setError('')
+    lock.current = true; setBusy(true); setError(''); setAddressMissing(false)
     try {
       const sendTracking = hasSelectedPost && cleanTracking ? cleanTracking : undefined
       // One call: payment and handover land together, so the customer gets a single e-mail.
@@ -66,6 +71,16 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
         setPending(null)
         onError(text)
         await onChanged({ orderId: pending.bundle.order.id, code: pending.bundle.order.code, target: pending.target, itemIds: ids })
+      } else if (code === 'POST_ADDRESS_MISSING') {
+        setAddressMissing(true)
+        setError(text)
+      } else if (code === 'POST_BALANCE_DUE') {
+        try {
+          const fresh = await api.orders.getOrderBundle(pending.bundle.order.id)
+          setPending(current => current ? { ...current, bundle: fresh } : current)
+          if (!method && fresh.order.paymentMethod) setMethod(fresh.order.paymentMethod)
+        } catch { /* keep current dialog state with the error */ }
+        setError(text)
       } else {
         setError(text)
       }
@@ -107,6 +122,7 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       setMethod(bundle.order.paymentMethod ?? null)
       setTracking(initialTracking ?? bundle.order.trackingNumber ?? '')
       setError('')
+      setAddressMissing(false)
     } catch (err) { onError(err instanceof Error ? err.message : 'Could not check order.') }
     finally { lock.current = false; setBusy(false) }
   }
@@ -163,6 +179,17 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
     </div>}
     {error && <p role="alert">{error}</p>}
     <div className={styles.actions}>
+      {addressMissing ? (
+        <ButtonLink
+          to={`/staff/orders/${pending.bundle.order.id}/details`}
+          state={{ from: `${location.pathname}${location.search}` }}
+          tone="staff"
+          variant="secondary"
+          onClick={dismiss}
+        >
+          Add address
+        </ButtonLink>
+      ) : null}
       {balance > 0 && !hasSelectedPost && <Button tone="staff" variant="secondary" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>Hand over, collect later</Button>}
       {balance > 0
         ? <Button tone="staff" disabled={busy || !method || !count || trackingInvalid} onClick={() => void perform(selected, true)}>{`Collect ${formatEur(balance, 'en')} & ${hasSelectedPost ? 'hand to Post' : 'hand over'}`}</Button>

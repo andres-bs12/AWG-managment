@@ -655,6 +655,15 @@
     max-width: min(25%, var(--space-7));
     max-height: min(100%, var(--space-7));
   }
+
+  .cardText:has(.statusTag[data-status='awaiting']) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-1);
+  }
+
+  .cardText .statusTag[data-status='awaiting'] {
+    justify-self: start;
+  }
 }
 
 .slot[data-selected='true'] {

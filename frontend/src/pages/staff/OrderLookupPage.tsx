@@ -17,11 +17,11 @@ const PAYMENT_LABEL: Record<string, string> = { unpaid: 'Unpaid', deposit: 'Depo
 
 function attentionReasons(row: OrderSummary): string[] {
   const reasons: string[] = []
-  if (row.onlinePaymentReview) reasons.push('Online payment — check Stripe')
+  if (row.onlinePaymentReview || row.checkoutStatus === 'review') reasons.push('Check payment in Stripe')
   if (row.awaitingOnlinePayment) reasons.push('No online payment · 2 days')
   if (row.photosMissingPaintDate) reasons.push(`No photos · paints ${formatStaffShortDate(row.photosMissingPaintDate)}`)
+  if (row.postAddressMissing) reasons.push('No Post address')
   if (row.needsReview) reasons.push('New web order — mark reviewed')
-  if (row.checkoutStatus === 'review') reasons.push('Payment review — check Stripe')
   if (row.checkoutStatus === 'pending') reasons.push('Waiting for online payment')
   return reasons
 }
@@ -56,7 +56,7 @@ export function OrderLookupPage({ attention = false }: { attention?: boolean }) 
   return <section className={styles.page}>
     <StaffBackLink to="/staff/agenda" label="Agenda" />
     <h1>{attention ? 'Needs attention' : 'Search orders'}</h1>
-    {attention ? <div className={styles.explain}><p>Orders that need a quick check.</p><ul><li><strong>New web order:</strong> paid online. Check the photos and the pickup or Post details, then tap <strong>Mark reviewed</strong>.</li><li><strong>No online payment · 2 days:</strong> payment link sent more than 48 hours ago and still unpaid.</li><li><strong>Online payment / Payment review:</strong> check the payment in Stripe, then resolve it on the order.</li><li><strong>No photos:</strong> painting comes up in two days and reference photos are still missing.</li></ul></div> : <Field label="Code, customer name or phone" htmlFor="order-query" hint={rows.length ? undefined : 'Enter at least two characters; phone search needs three digits.'}><input id="order-query" type="search" autoComplete="off" value={query} onChange={event => setParams({ q: event.target.value }, { replace: true })} /></Field>}
+    {attention ? <div className={styles.explain}><p>Orders that need a quick check.</p><ul><li><strong>New web order:</strong> paid online. Check the photos and the pickup or Post details, then tap <strong>Mark reviewed</strong>.</li><li><strong>No online payment · 2 days:</strong> payment link sent more than 48 hours ago and still unpaid.</li><li><strong>Check payment in Stripe:</strong> check the payment in Stripe, then resolve it on the order.</li><li><strong>No photos:</strong> painting comes up in two days and reference photos are still missing.</li><li><strong>No Post address:</strong> a Post parcel is still missing its shipping address.</li></ul></div> : <Field label="Code, customer name or phone" htmlFor="order-query" hint={rows.length ? undefined : 'Enter at least two characters; phone search needs three digits.'}><input id="order-query" type="search" autoComplete="off" value={query} onChange={event => setParams({ q: event.target.value }, { replace: true })} /></Field>}
     {busy && <p role="status">Searching orders…</p>}
     {error && <div role="alert"><p>{error}</p><Button tone="staff" onClick={() => setRetry(n => n + 1)}>Retry</Button></div>}
     {!busy && !error && !rows.length && (attention || query.trim().length >= 2) && <p role="status">{attention ? 'No orders need attention.' : 'No matching orders.'}</p>}
@@ -67,13 +67,20 @@ export function OrderLookupPage({ attention = false }: { attention?: boolean }) 
         : row.needsReview
           ? 'New web order — mark reviewed'
           : row.onlinePaymentReview || row.checkoutStatus === 'review'
-            ? 'Payment review — check Stripe'
+            ? 'Check payment in Stripe'
             : row.awaitingOnlinePayment || row.checkoutStatus === 'pending'
               ? 'Waiting for online payment'
               : row.handedOver
                 ? 'Handed over'
                 : PAYMENT_LABEL[row.paymentState] ?? row.paymentState
-      return <li key={row.id}><Link className={styles.result} to={`/staff/orders/${row.id}`} state={{ from: attention ? '/staff/attention' : `/staff/search?${params}` }}>
+      const openDetailsDirectly = attention
+        && Boolean(row.postAddressMissing)
+        && !row.onlinePaymentReview
+        && !row.needsReview
+        && row.checkoutStatus !== 'review'
+        && row.checkoutStatus !== 'pending'
+        && !row.awaitingOnlinePayment
+      return <li key={row.id}><Link className={styles.result} to={openDetailsDirectly ? `/staff/orders/${row.id}/details` : `/staff/orders/${row.id}`} state={{ from: attention ? '/staff/attention' : `/staff/search?${params}` }}>
         <strong><StaffText>{`${row.code} · ${row.customerName || 'Customer pending'}`}</StaffText></strong>
         <span><StaffText>{`${row.phone || 'Phone pending'} · ${row.items} ${row.items === 1 ? 'ornament' : 'ornaments'} · ${formatEur(row.total, 'en')}`}</StaffText></span>
         <span><StaffText>{`${statusText} · ${row.nextHandoffDate ? `Handoff ${formatDateLabel(row.nextHandoffDate)}` : 'Handoff not scheduled'}`}</StaffText></span>
