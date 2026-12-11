@@ -16,5 +16,4 @@
 @media (min-width: 768px) { .locality { grid-template-columns: max-content minmax(0, 1fr); } }
 
 .grid :global([data-field-control]) { position: relative; }
-.grid input[data-valid='true'] { padding-inline-end: var(--space-7); }
-.grid :global([data-field-control]):has(input[data-valid='true'])::after { content: ''; position: absolute; inset-inline-end: var(--space-4); top: 50%; width: var(--space-2); height: var(--space-4); border-inline-end: var(--border-control) solid var(--color-success); border-bottom: var(--border-control) solid var(--color-success); transform: translateY(-50%) rotate(45deg); pointer-events: none; }
+.grid input[data-valid='true'] { border-color: var(--color-success); background-color: var(--color-success-surface); }

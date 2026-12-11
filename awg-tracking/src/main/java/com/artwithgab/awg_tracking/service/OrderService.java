@@ -45,6 +45,7 @@ public class OrderService {
     private final com.artwithgab.awg_tracking.repository.StoredPhotoRepository photoRepository;
     private final PhotoStorageService photoStorage;
     private final com.artwithgab.awg_tracking.payment.StripeClient stripe;
+    private final OnlinePaymentService onlinePayments;
 
     Order findOrderOrThrow(UUID id) {
         return orderRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
@@ -337,10 +338,8 @@ public class OrderService {
             }
             address = candidate;
         }
-        // Custom-only parcels can get their address from the customer QR form.
-        if (address == null && postItems.stream().anyMatch(item -> item.kind() == ItemKind.GENERIC)) {
-            AustrianPost.requireAddress(null);
-        }
+        // Owner, 2026-12-10: the address is never asked in New sale; it comes from Customer details or the QR form
+        // (a ready-made piece only travels with a personalised one, which waits for the form anyway).
         return address;
     }
 
@@ -356,7 +355,9 @@ public class OrderService {
 
     @Transactional
     public OrderDto updatePaymentState(UUID orderId, PaymentState state, PaymentMethod method, BigDecimal amountPaid) {
-        Order order = findOrderOrThrow(orderId);
+        // Same lock and row lock as the Send link webhook and pay page, so a card payment cannot land in between.
+        calendarService.lockSchedule();
+        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         requireActive(order);
         if (order.isAwaitingPayment()) throw new ConflictException("This web order is waiting for its online payment.").code("PAYMENT_PENDING");
         // Staff checked a mismatched Stripe payment by hand: recording a payment (paid or deposit) resolves the review.
@@ -366,8 +367,27 @@ public class OrderService {
             }
             order.setCheckoutStatus(com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED);
         }
+        received(order, state, amountPaid); // validate before anything reaches Stripe
+        // Owner, 2026-12-11: with a payment link open, staff never record cash or card from the payment panel (the
+        // customer could pay twice). The money is taken at handover ("collect and hand over"), or staff stop the
+        // online payment first. Recording money that already arrived online and is under review stays allowed.
+        if (state != PaymentState.UNPAID && order.isAwaitingOnlinePayment() && !order.isOnlinePaymentReview()) {
+            throw new ConflictException("The customer has a payment link open. Take the money at handover, or stop the online payment first.")
+                    .code("ONLINE_PAYMENT_OPEN");
+        }
+        boolean confirmationOwed = false;
+        if (state != PaymentState.UNPAID) {
+            // Online money checked in Stripe ends the Send link request; a held confirmation goes out with it.
+            confirmationOwed = onlinePayments.clearRequest(order);
+            // Staff checked the online payment in Stripe and recorded it by hand.
+            order.setOnlinePaymentReview(false);
+        } else if (order.isAwaitingOnlinePayment()) {
+            // What is owed online changes with what was received: the open page closes, the link opens a new one.
+            onlinePayments.closeBeforeChange(order);
+        }
         boolean changed = applyPayment(order, state, method, amountPaid);
-        if (changed) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.PAYMENT_CHANGED));
+        if (confirmationOwed) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.ORDER_CONFIRMED));
+        else if (changed) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.PAYMENT_CHANGED));
         return mapper.order(order);
     }
 
@@ -377,7 +397,8 @@ public class OrderService {
      */
     @Transactional
     public OrderDto updateChargedTotal(UUID orderId, BigDecimal chargedTotal) {
-        Order order = findOrderOrThrow(orderId);
+        calendarService.lockSchedule();
+        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         requireActive(order);
         if (order.getSource() == com.artwithgab.awg_tracking.enums.OrderSource.WEB) {
             throw new ConflictException("Web shop orders were paid online; their price can't be changed here.").code("WEB_ORDER_PRICE");
@@ -389,6 +410,8 @@ public class OrderService {
             throw new BadRequestException("The sale price can't be higher than the list price.").code("VALIDATION").field("chargedTotal");
         }
         BigDecimal oldTotal = order.getTotal();
+        // An open Send link page would charge the old amount: closed before the change (a page paid meanwhile refuses it).
+        if (order.isAwaitingOnlinePayment() && oldTotal.compareTo(charged) != 0) onlinePayments.closeBeforeChange(order);
         PaymentState oldState = order.getPaymentState();
         BigDecimal received = order.getAmountPaid() == null ? BigDecimal.ZERO : order.getAmountPaid();
         order.setDiscount(list.subtract(charged));
@@ -403,8 +426,12 @@ public class OrderService {
         }
         boolean changed = oldTotal.compareTo(charged) != 0 || oldState != order.getPaymentState()
                 || received.compareTo(order.getAmountPaid() == null ? BigDecimal.ZERO : order.getAmountPaid()) != 0;
+        // Nothing left to pay online (paid by the new price, or free): the request ends and a held confirmation goes out.
+        boolean confirmationOwed = order.getOnlinePaymentMode() != null
+                && (order.getPaymentState() == PaymentState.PAID || charged.signum() == 0) && onlinePayments.clearRequest(order);
+        if (confirmationOwed) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.ORDER_CONFIRMED));
         // Same event as a payment change, so the invoice and the customer's payment mail follow the new price.
-        if (changed && oldState != PaymentState.UNPAID) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.PAYMENT_CHANGED));
+        else if (changed && oldState != PaymentState.UNPAID) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.PAYMENT_CHANGED));
         return mapper.order(order);
     }
 
@@ -444,6 +471,17 @@ public class OrderService {
 
     /** Sets the payment fields; returns whether the state or amount changed. Publishes nothing. */
     private boolean applyPayment(Order order, PaymentState state, PaymentMethod method, BigDecimal amountPaid) {
+        BigDecimal received = received(order, state, amountPaid);
+        boolean changed = order.getPaymentState() != state || order.getAmountPaid().compareTo(received) != 0;
+        order.setPaymentState(state);
+        order.setAmountPaid(received);
+        if (state == PaymentState.UNPAID) order.setPaymentMethod(null);
+        else if (method != null) order.setPaymentMethod(method);
+        return changed;
+    }
+
+    /** What a payment state means in euros for this order; refuses an impossible deposit. Changes nothing. */
+    private static BigDecimal received(Order order, PaymentState state, BigDecimal amountPaid) {
         BigDecimal total = order.getTotal();
         BigDecimal received = switch (state) {
             case UNPAID -> BigDecimal.ZERO;
@@ -455,12 +493,7 @@ public class OrderService {
         if (state == PaymentState.DEPOSIT && (received.signum() <= 0 || received.compareTo(total) >= 0)) {
             throw new BadRequestException("A deposit must be more than 0 and less than the total.");
         }
-        boolean changed = order.getPaymentState() != state || order.getAmountPaid().compareTo(received) != 0;
-        order.setPaymentState(state);
-        order.setAmountPaid(received);
-        if (state == PaymentState.UNPAID) order.setPaymentMethod(null);
-        else if (method != null) order.setPaymentMethod(method);
-        return changed;
+        return received;
     }
 
     @Transactional
@@ -479,6 +512,7 @@ public class OrderService {
      */
     @Transactional
     public void setHandedOver(UUID orderId, boolean handedOver, List<UUID> itemIds, String trackingNumber, PaymentMethod collectMethod) {
+        calendarService.lockSchedule();
         Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         requireActive(order);
         var items = order.getOrderItems();
@@ -488,6 +522,12 @@ public class OrderService {
         }
         if (handedOver && selected.stream().anyMatch(i -> i.getProductionStatus() != ProductionStatus.FINISHED)) {
             throw new ConflictException("Finish all ornaments before marking handed over");
+        }
+        // Since 2026-12-10 a Post sale may start without an address (Customer details or the QR form add it later):
+        // a parcel never leaves without one.
+        boolean shipsNow = handedOver && selected.stream().anyMatch(i -> i.getDeliveryKind() == DeliveryKind.POST && !i.isHandedOver());
+        if (shipsNow && !hasShippingAddress(order)) {
+            throw new ConflictException("Add the Post address in Customer details before handing the parcel to Post.").code("POST_ADDRESS_MISSING");
         }
         if (trackingNumber != null) {
             if (items.stream().noneMatch(i -> i.getDeliveryKind() == DeliveryKind.POST)) {
@@ -499,10 +539,22 @@ public class OrderService {
             order.setTrackingNumber(AustrianPost.trackingNumber(trackingNumber));
         }
         boolean paid = false;
+        boolean confirmationOwed = false;
+        if (handedOver && collectMethod == null && order.isAwaitingOnlinePayment()) {
+            throw new ConflictException("This order is waiting for its online payment. Collect the payment or stop the online payment first.")
+                    .code("ONLINE_PAYMENT_PENDING");
+        }
+        // The rest of a Post order is paid before the parcel leaves (the iPad asks for it; a stale screen or another
+        // device must not skip it, e.g. after an online deposit).
+        if (shipsNow && collectMethod == null && order.balanceDue().signum() > 0) {
+            throw new ConflictException("Collect the remaining balance before handing the parcel to Post.").code("POST_BALANCE_DUE");
+        }
         if (handedOver && collectMethod != null) {
-            if (order.isAwaitingPayment() || order.isPaymentReview()) {
+            if (order.isAwaitingPayment() || order.isPaymentReview() || order.isOnlinePaymentReview()) {
                 throw new ConflictException("Check the online payment in Stripe before handover.").code("PAYMENT_PENDING");
             }
+            // Collected at the stall: the Send link request ends (the handover e-mail confirms everything).
+            confirmationOwed = onlinePayments.clearRequest(order);
             // A stale dialog must not rewrite a payment another device already recorded.
             if (order.getPaymentState() != PaymentState.PAID) paid = applyPayment(order, PaymentState.PAID, collectMethod, null);
         }
@@ -511,7 +563,9 @@ public class OrderService {
         boolean completed = updateHandover(order);
         boolean shipped = !alreadyShipped && order.isPostShipped();
         // The thank-you and "on its way" mails show the payment; a partial hand-over still confirms the collected rest.
-        if (paid && !shipped && !completed) events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.PAYMENT_CHANGED));
+        if (paid && !shipped && !completed) {
+            events.publishEvent(OrderNotification.from(order, confirmationOwed ? OrderNotification.Kind.ORDER_CONFIRMED : OrderNotification.Kind.PAYMENT_CHANGED));
+        }
         if (shipped) {
             events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.POST_SHIPPED));
         } else if (completed) {
@@ -536,6 +590,10 @@ public class OrderService {
         OrderItem item = order.getOrderItems().stream().filter(i -> i.getId().equals(itemId)).findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("Item not found"));
         boolean wasFinished = item.getProductionStatus() == ProductionStatus.FINISHED;
+        // Owner, 2026-12-10: "solo cuando se paga se puede continuar". A painting already under way may still finish.
+        if (order.isAwaitingOnlinePayment() && item.getProductionStatus() == ProductionStatus.NOT_STARTED && status != ProductionStatus.NOT_STARTED) {
+            throw new ConflictException("Painting starts once the online payment is confirmed.").code("ONLINE_PAYMENT_PENDING");
+        }
         if (!wasFinished && status == ProductionStatus.FINISHED) shortenFinishedSession(item);
         if (wasFinished && status != ProductionStatus.FINISHED && item.getPaintStart() != null && !order.isUnconfirmedWeb()) {
             AgendaService.Snapshot schedule = agendaService.snapshot();
@@ -737,6 +795,12 @@ public class OrderService {
             log.warn("Cancelled web order {} (Stripe session {}): refund it in Stripe if it was paid",
                     order.getCode(), order.getStripeSessionId());
         }
+        // A Send link page must not take money for a cancelled order; one paid meanwhile refuses the cancel (409).
+        onlinePayments.clearRequest(order);
+        if (order.getSource() != com.artwithgab.awg_tracking.enums.OrderSource.WEB && order.getPaymentMethod() == PaymentMethod.CARD
+                && order.getAmountPaid() != null && order.getAmountPaid().signum() > 0) {
+            log.warn("Cancelled order {} has a card payment: refund it in Stripe if it was paid online", order.getCode());
+        }
         events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.CANCELLED));
         for (OrderItem item : order.getOrderItems()) {
             if (item.getMarketOrnamentId() != null) marketStockService.returnSold(item.getMarketOrnamentId());
@@ -856,11 +920,25 @@ public class OrderService {
                 page, size, result.getTotalElements(), result.getTotalPages(), new SalesPageDto.Received(card, cash, other, due));
     }
 
-    /** Web orders staff must look at: new paid orders to review, still waiting for Stripe, or paid with a mismatching amount. */
+    /**
+     * Orders staff must look at: new paid web orders to review, web checkouts still waiting for Stripe or paid with a
+     * mismatching amount, Send link payments to check in Stripe, Send link payments not made within 48 hours, and
+     * personalised ornaments still without photos two days before painting (a customer who took the QR home), and
+     * Post orders still without an address from the same day on (the address is no longer asked in New sale).
+     */
     @Transactional(readOnly = true)
     public List<OrderSummaryDto> needingAttention() {
-        return java.util.stream.Stream.concat(orderRepository.findUnreviewedWebOrders().stream(),
-                        orderRepository.findByCheckoutStatusIn(List.of(CheckoutStatus.PENDING, CheckoutStatus.REVIEW)).stream())
+        java.time.Instant overdueBefore = clock.instant().minus(Order.ONLINE_PAYMENT_ATTENTION_AFTER);
+        java.time.LocalDateTime paintsBefore = LocalDate.now(clock).plusDays(PHOTOS_ATTENTION_DAYS + 1).atStartOfDay();
+        java.util.Set<UUID> seen = new java.util.HashSet<>();
+        return java.util.stream.Stream.of(orderRepository.findUnreviewedWebOrders(),
+                        orderRepository.findByCheckoutStatusIn(List.of(CheckoutStatus.PENDING, CheckoutStatus.REVIEW)),
+                        orderRepository.findByOnlinePaymentReviewTrueOrderByCreatedAtDesc(),
+                        orderRepository.findOverdueOnlinePayments(overdueBefore),
+                        orderRepository.findWithoutPhotosPaintingBefore(paintsBefore),
+                        orderRepository.findPostWithoutAddressPaintingBefore(paintsBefore))
+                .flatMap(List::stream)
+                .filter(o -> seen.add(o.getId()))
                 .map(OrderService::summary).toList();
     }
 
@@ -870,8 +948,10 @@ public class OrderService {
      */
     @Transactional
     public OrderDto markReviewed(UUID orderId) {
-        Order order = orderRepository.findById(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
-        if (order.needsReview()) order.setReviewedAt(clock.instant());
+        calendarService.lockSchedule();
+        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        if (order.getSource() == OrderSource.WEB && order.needsReview() && order.getReviewedAt() == null) order.setReviewedAt(clock.instant());
+        order.setOnlinePaymentReview(false);
         return getOrder(orderId);
     }
 
@@ -894,10 +974,40 @@ public class OrderService {
                 o.getPaymentState().name().toLowerCase(Locale.ROOT), o.getCheckoutStatus() == null ? null : o.getCheckoutStatus().name().toLowerCase(Locale.ROOT),
                 o.getTotal(), o.getOrderItems().size(), next, o.isHandedOver(),
                 web ? "web" : "stall", o.getStatus(),
-                o.getAmountPaid() == null ? BigDecimal.ZERO : o.getAmountPaid(), soldAtMarketName, saleItems, o.needsReview());
+                o.getAmountPaid() == null ? BigDecimal.ZERO : o.getAmountPaid(), soldAtMarketName, saleItems, o.needsReview(),
+                o.isAwaitingOnlinePayment(), o.isAwaitingOnlinePayment() && o.getOnlinePaymentRequestedAt() != null
+                        ? o.getOnlinePaymentRequestedAt().toString() : null, o.isOnlinePaymentReview(), photosMissingPaintDate(o), postAddressMissing(o));
+    }
+
+    /** Owner, 2026-12-10: an ornament still without photos this many days before painting needs attention. */
+    static final int PHOTOS_ATTENTION_DAYS = 2;
+
+    /** First paint day of a personalised ornament that still has no photos and is not started; null if none. */
+    /** A Post parcel of an active order is still to ship and the order has no address yet. */
+    static boolean postAddressMissing(Order o) {
+        if (o.isCancelled() || o.isUnconfirmedWeb() || o.getAnonymizedAt() != null || hasShippingAddress(o)) return false;
+        return o.getOrderItems().stream().anyMatch(i -> i.getDeliveryKind() == DeliveryKind.POST && !i.isHandedOver());
+    }
+
+    static String photosMissingPaintDate(Order o) {
+        if (o.isCancelled() || o.isUnconfirmedWeb() || o.getAnonymizedAt() != null) return null;
+        return o.getOrderItems().stream()
+                .filter(i -> i.getItemKind() == ItemKind.CUSTOM && i.getPhotos().isEmpty() && !i.isHandedOver()
+                        && (i.getProductionStatus() == null || i.getProductionStatus() == ProductionStatus.NOT_STARTED)
+                        && i.getPaintStart() != null)
+                .map(i -> i.getPaintStart().toLocalDate()).min(Comparator.naturalOrder()).map(Object::toString).orElse(null);
     }
 
     // ─── Helpers ────────────────────────────────────────────────────────────
+
+    static boolean hasShippingAddress(Order order) {
+        Address a = order.getDeliveryAddress();
+        return a != null && !isBlank(a.getLine1()) && !isBlank(a.getPostalCode()) && !isBlank(a.getCity());
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
 
     static Address toAddress(AddressDto dto) {
         return new Address(dto.line1().trim(), dto.line2() == null || dto.line2().isBlank() ? null : dto.line2().trim(),

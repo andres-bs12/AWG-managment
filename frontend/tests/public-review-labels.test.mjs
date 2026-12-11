@@ -22,6 +22,7 @@ test('Track calls only ready-made ornaments "not personalised"', () => {
   assert.equal(receiptTitle({ kind: 'custom', backName: '', petName: '' }, 0, 1, t), 'Deine Kugel')
   assert.equal(receiptTitle({ kind: 'custom', backName: '', petName: '' }, 1, 2, t), 'Kugel 2')
   assert.equal(receiptTitle({ kind: 'finished', backName: '', petName: '' }, 1, 2, t), 'Nicht personalisierte Kugel')
+  assert.equal(receiptTitle({ kind: 'finished', backName: '', petName: 'R-S-01' }, 1, 2, t), 'Nicht personalisierte Kugel')
   assert.equal(receiptTitle({ kind: 'custom', backName: 'LUNA', petName: '' }, 0, 2, t), 'Luna')
 })
 

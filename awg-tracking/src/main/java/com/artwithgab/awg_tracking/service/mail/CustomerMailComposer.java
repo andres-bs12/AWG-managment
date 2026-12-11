@@ -66,7 +66,7 @@ public class CustomerMailComposer {
         if (order == null) return;
         String email = order.getCustomer() == null ? null : order.getCustomer().getEmail();
         if (email == null || email.isBlank()) return;
-        Template template = choose(event.kind(), order);
+        Template template = choose(event, order);
         if (template == null) return;
         // Address edits share a small budget so a customer cannot flood their own inbox.
         if (template == Template.ADDRESS && !limiter.tryAcquire("order-edit-customer-mail", order.getId().toString(), 1, Duration.ofMinutes(15))) return;
@@ -80,9 +80,21 @@ public class CustomerMailComposer {
         events.publishEvent(new CustomerMail(email.trim(), render(template, view)));
     }
 
+    /** Chooses with what was true when the event was published, not with the order as it is after commit. */
+    static Template choose(OrderNotification event, Order order) {
+        return choose(event.kind(), order, event.onlineHeld(), event.confirmedBefore(), event.confirms());
+    }
+
+    /** Same rules with the order's current state (tests and previews). */
     static Template choose(OrderNotification.Kind kind, Order order) {
+        return choose(kind, order, order.getOnlinePaymentMode() != null, order.isConfirmationSent(), OrderNotification.confirms(kind, order));
+    }
+
+    private static Template choose(OrderNotification.Kind kind, Order order, boolean onlineHeld, boolean confirmedBefore, boolean confirms) {
         return switch (kind) {
-            case WEB_PAID, SALE_CREATED, FORM_COMPLETED -> Template.CONFIRMED;
+            // One order confirmation per order; Send link holds it until the payment (see OrderNotification.confirms).
+            case WEB_PAID, SALE_CREATED, FORM_COMPLETED, ORDER_CONFIRMED -> confirms ? Template.CONFIRMED : null;
+            case ONLINE_PAID -> confirms ? Template.CONFIRMED : Template.PAYMENT;
             case PAYMENT_CHANGED -> order.getPaymentState() == PaymentState.UNPAID ? null : Template.PAYMENT;
             // Post parcels get "on its way" next; a "ready" mail would only add noise.
             case ALL_FINISHED -> order.getOrderItems().stream().anyMatch(i -> i.getDeliveryKind() != DeliveryKind.POST && !i.isHandedOver())
@@ -90,8 +102,9 @@ public class CustomerMailComposer {
             case HANDED_OVER -> Template.THANKS;
             case POST_SHIPPED -> Template.SHIPPED;
             case CANCELLED -> Template.CANCELLED;
-            case ADDRESS_CHANGED -> order.getDeliveryAddress() == null ? null : Template.ADDRESS;
-            case FORM_SUBMITTED, PAYMENT_REVIEW -> null;
+            // Before the confirmation (held by Send link) an address e-mail would be the customer's first mail.
+            case ADDRESS_CHANGED -> order.getDeliveryAddress() == null || (onlineHeld && !confirmedBefore) ? null : Template.ADDRESS;
+            case FORM_SUBMITTED, PAYMENT_REVIEW, ONLINE_PAYMENT_REVIEW -> null;
         };
     }
 

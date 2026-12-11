@@ -52,6 +52,7 @@ Este archivo destila lo que salió mal y lo que el dueño corrigió una y otra v
 13. **Validar geometría solo en CI.** Las fuentes de Linux cambian los saltos de línea y los separadores huérfanos. Revisar `e2e-quick` antes de dar por verde un cambio visual.
 14. **El PM escribe los casos límite** de cada encargo que cambia un flujo.
 15. **El encargo indica «actualiza los selectores E2E que cambies».** Quien modifica la UI actualiza los selectores y ejecuta sus specs según la regla 1.
+16. **Los fallos de Playwright se leen de la lista numerada del informe** (`  1) [proyecto] › spec:línea`), nunca con un filtro de nombres de proyecto: un `[a-zA-Z]+` dejó fuera `staff-phone-360x640` y la noche del 11 dic informé «7 fallos, todos de una prueba» cuando eran tres pruebas distintas.
 
 ## 1. Textos (copy) — lo que el dueño más corrige
 
@@ -62,6 +63,15 @@ Este archivo destila lo que salió mal y lo que el dueño corrigió una y otra v
 - **Alemán por defecto**, «du/dein», Gaby en primera persona sin empalagar; inglés británico. Nunca texto inglés del servidor en una página alemana (traducir códigos con `lib/apiError.ts`).
 - **Texto legal:** los textos publicados son la referencia. Los cambios pendientes de revisión del asesor se registran en `tasks/todo.md`.
 - **Cada acción dice lo que hace** («Kugel Luna ändern», no «Ändern» suelto); una sola acción «… ändern» por tarjeta de revisión.
+- **Sin etiquetas de estado que suenan raras** (2026-12-11): «Already agreed» / «Schon vereinbart» le pareció «rarísimo»; lo
+  acordado se muestra como filas simples («Abholung», «Rest bei der Abholung»), sin título encima.
+- **El botón de pago no nombra al proveedor** (2026-12-11): «Weiter zur Zahlung · 25,00 €» / «Weiter zur Anzahlung · …»,
+  nunca «Mit Stripe bezahlen», y sin línea «Sicher bezahlen mit Stripe» debajo.
+- **No solo se pintan mascotas** (2026-12-11): textos neutros («dein Motiv», «Fotos für die Kugel», «your ornament»);
+  nunca «dein Tier», «your pet» ni «Haustier» en textos al cliente, al staff ni en títulos de la web. Los dibujos de
+  gato y perro son solo ejemplos.
+- **Ningún precio ni tarifa escrito a mano** (2026-12-11): precios de las bolas, recargo por nombre y Post se editan en
+  Stock y cambian en todas partes; las pantallas los leen del servidor y un pedido ya creado conserva su precio.
 
 ## 2. Espaciado y geometría
 
@@ -106,6 +116,14 @@ Este archivo destila lo que salió mal y lo que el dueño corrigió una y otra v
 - Vista previa: gato/perro ilustrado, **nunca la foto subida**; fondo teñido por el color; giro de esfera; nombre en cursiva artística. En móvil la vista previa grande no es sticky.
 - Solo el nombre pagado del reverso es editable (máx. de letras editable en Stock, 5 por defecto desde 2026-11-23; nunca escribir el número fijo en código ni en copy); también es `petName`. No volver a pedir el nombre del animal por separado.
 - Tarjetas de revisión compactas: un «… ändern» junto al título, atributos combinados («Rot · Glänzend»), sin repetir el nombre, fotos sin título.
+- **Un solo modelo de entrada en un formulario** (2026-12-11, «hay muchos modelos distintos de input, es rarísimo»):
+  lo que el staff ya puso aparece prellenado en los mismos campos (fotos en las casillas, nombre, contacto, dirección),
+  nunca como bloques de resumen con «Ändern» mezclados con campos. Los datos que el cliente no edita (tamaño, color,
+  acabado) van en una tarjeta informativa. Varios «Change» con estilos o posiciones distintas en una pantalla son un
+  error.
+- **Filas etiqueta–valor con valores largos** (2026-12-11, «se ve muy mal así»): en móvil, un valor largo (lugar, día y
+  hora) va debajo de su etiqueta, a la izquierda y a todo el ancho; solo los importes cortos van a la derecha. Cada
+  parte («ab 16:00», «Sa., 12. Dez.») se mantiene unida; la línea solo se corta en los « · ».
 - Un atajo «Frühester Termin» + calendario, no varios atajos casi iguales.
 - Restricciones explicadas una vez, junto a la decisión, con (?) (p. ej. envíos solo dentro de Austria). Ayudas (?) junto a lo que explican, nunca sueltas bajo un párrafo.
 - `/form` se usa en el iPad del puesto por gente mayor: extremadamente claro; tras guardar, ir a `/track/CODE`.
@@ -130,16 +148,134 @@ Este archivo destila lo que salió mal y lo que el dueño corrigió una y otra v
 - Tras desplegar algo que toca pagos: la compra de prueba 4242 sigue pendiente (ver `docs/checklist-lanzamiento.md`).
 - Al pasar valores por `ssh host comando args`, citarlos con `printf %q`: ssh une los argumentos y el shell remoto expande `$…`. Un hash bcrypt sin citar quedó guardado roto y bloqueó el login (2026-11-22, `deploy/reset-staff-password.sh`).
 
+## 6.1 Dinero y estados: lista de control antes de pedir revisión (lección de Neon, Send link, 2026-12-10)
+
+Neon encontró 10 defectos reales en el backend de pago online que escribió Claude, y 14 pruebas en verde no vieron
+ninguno: todas probaban un paso a la vez, sin nada que ocurra **entre** dos pasos. El dueño pidió aprender por qué
+pasaron. Causa de cada uno y regla que lo evita:
+
+1. **Guardar y luego lanzar un error en la misma transacción borra lo guardado.** `start()` registraba un pago
+   recién confirmado por Stripe y después lanzaba 409: el rollback deshacía el pago. Regla: un camino que rechaza
+   (lanza) nunca registra antes efectos que deben quedar; si descubre que algo externo ya pasó (pago completado),
+   rechaza **sin registrarlo** y deja que el webhook o el job lo registren contra el estado intacto.
+2. **Bloquear solo el código nuevo no basta: hay que bloquear a todos los que escriben el mismo campo.** Los caminos
+   nuevos tomaban `ScheduleLock`, pero «Mark paid», cambiar el precio y entregar escribían los mismos campos sin él, y
+   `Order` no tiene `@Version`. Regla: para cada campo compartido, listar con `grep` **todos** los métodos que lo
+   escriben y comprobar que todos toman el mismo lock y releen tras tomarlo (`lockSchedule()` y luego
+   `findForHandover`). (Corrección: `Order` sí tiene `@jakarta.persistence.Version`; un `grep "@Version"` no lo
+   encontró por el nombre completo. La versión impide sobrescribir en silencio, pero `start()` no modificaba el
+   pedido, así que no lo protegía de crear un cobro con datos viejos. Buscar anotaciones por la palabra sola.)
+3. **Cambiar el estado antes de llamar a algo que lo lee.** Se borraba la petición de pago y después se cerraba la
+   sesión de Stripe, que comparaba contra la petición ya borrada y mandaba un pago bueno a revisión. Regla: antes de
+   llamar a un método, leer qué estado consulta; reconciliar lo externo **antes** de cambiar lo local.
+4. **Un estado nuevo sin recorrer todas las puertas.** «Review» dejaba el pedido pagable otra vez y cobrable en la
+   entrega. Regla: al añadir un estado, hacer la tabla estado × punto de entrada (staff, cliente, webhook, job,
+   entrega, pintura, correo) y decidir cada celda con una prueba.
+5. **Llamadas externas antes de validar.** Stripe caducaba una sesión y luego una validación devolvía 400: la base de
+   datos se deshacía, Stripe no. Regla: validar todo lo que puede fallar **antes** de la primera llamada externa.
+6. **No modelar todos los estados del proveedor.** Se supuso que «complete» siempre trae dinero; con métodos
+   diferidos (SEPA) llega `complete` + `unpaid` días antes del dinero. Regla: enumerar los estados reales de la API
+   externa (y su documentación en el propio repo, aquí `StripeClient`) antes de escribir el `switch`.
+7. **El plan prometía algo que el código no hacía** (guardar el e-mail que Stripe pide en «solo pago»). Regla: antes
+   de la revisión, repasar cada promesa del plan y señalar la línea que la cumple.
+8. **Usar un indicador parecido en lugar del hecho real.** «Formulario enviado» no significa «confirmación
+   enviada»: salían dos confirmaciones. Y el correo, que corre después del commit, releía campos que otra petición ya
+   había cambiado. Regla: guardar el hecho («confirmación enviada») en el momento en que ocurre, y que lo que corre
+   después del commit use una foto tomada al publicar el evento, no el estado actual.
+9. **Transiciones que terminan un estado sin terminarlo.** Bajar el precio hasta pagado o a 0 € dejaba la espera de
+   pago activa. Regla: listar todas las formas de salir de un estado (pago, precio, cancelación, entrega, parar) y que
+   cada una lo cierre.
+10. **Una regla de negocio comprobada solo al entrar.** «Post solo paga completo» se validaba al pedir el pago, pero
+    cambiar la entrega a Post después la rompía. Regla: una invariante se comprueba en **cada** mutación que puede
+    romperla.
+
+11. **(Al arreglarlo) leer fresco tras un lock sin trucos de JPA.** Probé `entityManager.clear()`, `refresh` con lock y
+    `detach`: los tres rompieron pruebas (borran cambios aún no escritos de una transacción envolvente o dejan copias
+    sueltas; `refresh` con lock y cascada lanza un NPE interno de Hibernate 7). Regla: resolver el token a un id con
+    una consulta escalar (`findIdByFormToken`), tomar el lock y cargar el pedido **una sola vez** con
+    `findForHandover`; nada cargado antes del lock.
+
+12. **(Segunda pasada) repetí el punto 4:** añadí el estado `PROCESSING` (SEPA) y no lo pasé por la tabla de
+    puertas: el staff podía cancelar o cobrar mientras el dinero venía en camino, y el job nunca lo revisaba. Regla:
+    cada estado nuevo de un arreglo vuelve a pasar por la tabla del punto 4 antes de pedir la revisión.
+13. **Tragarse un error externo para «no bloquear»** dejó Stripe y la base de datos en desacuerdo (una página de
+    pago viva tras cancelar o cambiar el precio). Regla: si la llamada externa que mantiene la coherencia falla, la
+    acción falla (502) y se reintenta; nunca se sigue como si hubiera ido bien.
+14. **Un job que recorre varios elementos en una sola transacción** retiene sus locks (aquí el contador de facturas)
+    al pasar al siguiente y puede bloquearse con otra petición. Regla: una transacción por elemento
+    (`TransactionTemplate`), como `RetentionService`.
+
+15. **(Tercera pasada) un estado de seguridad que bloquea a personas sin salida:** el pago SEPA «en camino»
+    bloqueaba al staff hasta 10 días si el aviso de fallo se perdía (Checkout sigue `complete` aunque el banco lo
+    rechace). Regla: todo bloqueo tiene una salida que el staff controla; si el dinero llega tarde, va a revisión y
+    nunca se pierde. Y un estado «revisión» no debe mezclar «hay dinero que revisar» con «no llegó nada»: se
+    distinguen por `paidAt`.
+
+**Pruebas que faltaban y ahora son obligatorias en código de dinero:** «el pago llega mientras el staff hace X»
+(una por cada acción del staff), «doble toque», «el webhook no llega» (job), «estado del proveedor intermedio»,
+y un test por cada celda de la tabla del punto 4. **Proceso:** el autor repasa esta lista antes de pedir la revisión
+cruzada; la revisión la hace otro modelo y, si dice «not safe to ship», hay segunda pasada solo sobre los arreglos.
+
+- **Lecciones de la revisión nocturna de Gemini (2026-12-11):**
+  16. Quitar un requisito al crear (dirección de Post opcional en New sale) obliga a revisar cada paso posterior que
+      lo daba por hecho: la entrega a Correos, la lista de envíos y el formulario bloqueado tras empezar a pintar
+      (sin camino para añadir la dirección, el pedido quedaba atascado). Toda regla que la UI ya aplica (cobrar el
+      resto antes de enviar) la aplica también el servidor.
+  17. Un bloqueo nuevo en un camino compartido (el panel de pago) rompe otros caminos que lo usaban por dentro: el mock
+      cobraba al entregar a través del panel. Buscar todas las llamadas antes de bloquear.
+  18. Un flag interno (`noEmail`) no sale en vistas públicas; la vista del staff y la pública se construyen aparte.
+  19. Un bloqueo se aplica a lo que de verdad está bloqueado: por adorno, no por pedido (con dos adornos, empezar a
+      pintar uno no impide subir la foto del otro), y nunca se ignora un cambio en silencio si la pantalla lo permite.
+  20. Una condición sobre «filas en revisión» mira también si el pedido sigue marcado: las filas resueltas se quedan
+      en la base para siempre.
+- **Lecciones de la prueba con Stripe real (sandbox, 2026-12-11):**
+  21. Un borrador local se borra en cuanto el servidor guarda el formulario, sea cual sea la página siguiente. El
+      camino «guardar y pagar» salía a Stripe sin borrarlo; el borrador se había escrito con las fotos aún locales
+      (sin ninguna guardada) y, al volver de Stripe sin pagar, tapaba las fotos del servidor: «0 von 6 Fotos».
+  22. El mock no sale del sitio: todo flujo que va a otra página y vuelve (Stripe, WhatsApp) se prueba una vez contra
+      el proveedor real en modo prueba antes de desplegar. 1463 pruebas en verde no vieron el punto 21. Para Stripe:
+      backend local con la clave `sk_test_` del sandbox, `stripe listen --forward-to` y Playwright en un navegador
+      sin sesión de staff (un navegador con `awg-staff-token` no guarda el enlace del cliente y Track no confirma).
+
 ## 7. Staff
 
 - Inglés, formato de dinero inglés, botones grandes de 56 px, diálogos con una **X arriba a la derecha** (44 px), Escape y toque fuera para cerrar sin actuar; ya no hay botón «Not yet» (dueño, 2026-11-12: le hacía perder tiempo), sin texto repetido (fecha/subtítulo/colores junto a muestras).
 - Separadores (·) nunca empiezan una línea (`StaffText`). Hover solo en dispositivos con hover.
 - Lo que el staff guarda se guarda solo (autoguardado) y avisa de conflictos (`STOCK_CHANGED`, `@Version`).
+- **Un flujo, dos preguntas** (Send link, 2026-12-10): los tipos de cliente (mayores, QR en el puesto, QR a casa,
+  WhatsApp/Instagram) no son flujos separados; New sale pregunta *quién llena los datos* («Customer details», un solo
+  lugar y un solo botón) y *cómo paga* («Here» o «Send link»). Nunca dos acciones de «llenar el formulario» en una
+  pantalla ni pedir el mismo dato dos veces.
+- **La dirección de Post nunca se pide en New sale:** la pone el staff en «Customer details» (clientes mayores) o el
+  cliente en su formulario.
+- **«No e-mail» / «No phone»:** casillas discretas solo en el formulario del staff, para clientes mayores; nunca un
+  correo inventado (llegaría a un desconocido o rebotaría y dañaría el envío).
+- **Dar las dos formas de elegir cuando el dueño quiere rapidez** («leave me both options»): lo automático por defecto y
+  lo manual al lado con una pastilla («Suggested | Free slots»), con la elección visible siempre arriba.
+- **Con un enlace de pago abierto no se registra dinero desde el panel de pago** (dueño, 2026-12-11: «si es por Stripe
+  con el link no podría yo hacer record payment con cash»): el cliente podría pagar dos veces. Se cobra solo al
+  entregar («Mark picked up» → Cash/Card, cobra y entrega a la vez) o tras «Stop online payment». El servidor lo
+  rechaza con `ONLINE_PAYMENT_OPEN`; solo se acepta registrar dinero que ya llegó online y está en revisión.
+- **No inventar restricciones de negocio:** «Post solo paga completo» le quitó al staff el depósito que el dueño sí
+  quería. Una regla que quita una opción al staff la decide el dueño, no el agente.
 - **Pedido entregado = solo lo útil (dueño, 2026-11-26).** En el detalle de un pedido ya entregado (`order.handedOver`) no se muestran controles que ya no aplican: ni «Production», ni «No reference photo», ni «Adjust production status», ni el bloque «Handover» de cada adorno, ni «Cancel order» deshabilitado. Un personalizado conserva solo «View reference». **Una acción aparece una sola vez por pantalla:** «Undo handover» vive solo abajo del todo, discreto y en rojo (donde iría «Cancel order»), porque solo sirve para corregir errores. El panel Pickup no se repite: el resumen de arriba ya dice «Picked up» con mercado, día y hora. No hay desplegable «Order info» (el canal va en «Sold at», con «Web shop» para la web; la forma de pago en la cabecera de Payment, «Paid · Cash»), el resumen tiene una celda «Sold at» separada por línea con «Change» a la derecha (sin panel abajo), igual que la celda del total para cambiar el precio, las tarjetas no dejan huecos vacíos, «Customer form» desaparece al entregar y «Correct payment» es un botón, no un desplegable.
 
 ## 8. Registro de correcciones nuevas
 
 Añadir aquí, con fecha, cada corrección nueva del dueño hasta integrarla en la sección de arriba.
+
+- 2026-12-10/11 (Send link, revisión del prototipo con el dueño; reglas integradas en §1, §5 y §7): además, **un
+  prototipo para el dueño empieza donde empieza el flujo real** («desde los ítems») y se parece a la app real; sus
+  datos de ejemplo ejercitan la función (la primera versión de «Free slots» no tenía ningún hueco libre que tocar); se
+  prueba con clics reales, también saliendo de una pantalla sin pulsar Guardar (así se perdía lo escrito y el enlace
+  seguía diciendo «Form, then payment» con todo lleno) y cambiando de ficha u opción (un script que toca el elemento
+  equivocado no prueba nada). Las listas de fechas van en orden y cada hora con su día. Ninguna frase explicativa bajo
+  un título («Everything is optional. It saves as you type…»).
+- 2026-12-11 (dueño, paso 2 de New sale: «Choose the pickup hour no tiene sentido estar abajo, parece una opción del
+  producto, no una decisión técnica»): **la pantalla sigue el orden real del trabajo.** En el puesto se elige primero el
+  hueco de pintura (Free slots) y de ahí sale cuándo está listo y cuándo se recoge o se envía; la recogida va después y
+  solo ofrece lo posible. Un dato que depende de otra decisión nunca va abajo como si fuera una opción más del
+  producto. Y la primera pregunta del paso 3 es cómo paga el cliente; los datos del cliente van debajo.
 
 - 2026-11-12 (v3.1): Statistics en móvil: texto que se salía de los tiles y página demasiado larga → filtro por secciones y resumen compacto (§2).
 - 2026-11-12 (v3.1): diálogos de staff se cierran con X, Escape o toque fuera; «Not yet» eliminado.
@@ -185,7 +321,9 @@ Añadir aquí, con fecha, cada corrección nueva del dueño hasta integrarla en 
 - 2026-12-01 (dueño: «eso suena muy seco, debe ser más amigable»): **corto no es seco.** El texto de arriba de un formulario del cliente da las gracias y dice para qué son los datos, en la voz de Gaby («Danke für deine Bestellung! Damit ich dein Tier malen kann…»). El título nombra lo que la persona reconoce («Deine Bestellung»), no una pieza interna («Deine Kugel» le sonó raro).
 - 2026-12-01 (dueño): **ejemplos dentro de los campos, sobre todo en la nota.** Cada campo vacío muestra un ejemplo («z. B. …») en gris; la etiqueta sigue siendo la etiqueta. La nota opcional va al final, abierta y con un ejemplo de qué escribir.
 - 2026-12-01 (dueño: «ese límite es estúpido, ellos no saben cuánto pesan sus fotos»): **nunca un límite técnico en una ayuda.** Ni megas ni formatos: el cliente no puede comprobarlos. Si algo falla, el error dice qué hacer («elige otra»). Tampoco se repite en la ayuda lo que el contador de abajo ya dice, ni se avisa por adelantado de algo que quizá no pase («las fotos se pierden al recargar»).
-- 2026-12-01 (dueño: «no me gustan los checks verdes; que el check quede dentro y no cambie el tamaño»): **el estado correcto de un campo se muestra en el propio campo.** Borde y fondo verdes y un ✓ pequeño dentro, sin mover ni agrandar nada. Nada de marcas junto a los títulos.
+- 2026-12-01 (dueño: «no me gustan los checks verdes; que el check quede dentro y no cambie el tamaño»): **el estado correcto de un campo se muestra en el propio campo.** Borde y fondo verdes, sin mover ni agrandar nada. Nada de marcas junto a los títulos. **Actualizado 2026-12-11
+  (dueño: «quita el check verde, la gente lo estaba clicando y los confundía; con el cambio de color es suficiente»):
+  ningún ✓ dentro del campo, ni en el formulario QR ni en la tienda; solo el color.**
 - 2026-12-01 (dueño: «debe ser bien accesible para gente mayor»): **el formulario QR se lee un paso más grande** (texto 18 px, ayudas 16 px, fotos 104 px) y el botón de añadir foto es un cuadrado como una foto, con su texto. Se hace cambiando los tokens dentro del formulario, no tocando cada componente.
 - 2026-12-01 (dueño: «la separación con la línea debería ser mayor»): **32 px a cada lado de una línea separadora.** 24 px se ven apretados con el texto más grande.
 - 2026-12-01 (proceso, error mío): **las pruebas de pantalla se escriben cuando el dueño deja de cambiar el diseño.** Delegué la reescritura de las pruebas mientras él seguía corrigiendo la vista previa: cuatro mensajes de alcance al agente y pruebas rehechas dos veces. Primero se cierra el diseño con él en la vista previa (son minutos por ronda), después se prueban una vez.

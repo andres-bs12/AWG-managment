@@ -1,11 +1,12 @@
 import { DEFAULT_BACK_NAME_MAX, paintedNameValid } from '../../lib/paintedName'
 import { keepFormFocusVisible } from '../../lib/publicFormFocus'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
-import type { CustomerFormView, OrderItem } from '../../domain/types'
+import type { CustomerFormView, OrderItem, PayView } from '../../domain/types'
 import { useLocale } from '../../i18n/LocaleContext'
 import { apiError } from '../../lib/apiError'
+import { isSafeCheckoutUrl } from '../../lib/sendLink'
 import { petNameFromBack } from '../../lib/petName'
 import { phoneValid } from '../../lib/phone'
 import { formatDateLabel, formatHour } from '../../lib/time'
@@ -42,6 +43,13 @@ function fromView(view: CustomerFormView): FormDraft {
   }
 }
 
+/** Answers of `POST /api/pay/{token}` that mean the payment itself changed, not that the request failed. */
+const PAY_STATE_CODES = new Set(['ONLINE_PAYMENT_DONE', 'ONLINE_PAYMENT_NOT_REQUESTED', 'ONLINE_PAYMENT_CHANGED', 'ONLINE_PAYMENT_REVIEW', 'ONLINE_PAYMENT_PROCESSING'])
+
+function keepParts(line: string): string {
+  return line.split(' · ').map(part => part.replace(/ /g, '\u00a0')).join(' · ')
+}
+
 export function FormPage() {
   const { token = '' } = useParams()
   return <CustomerForm key={token} token={token} />
@@ -49,11 +57,14 @@ export function FormPage() {
 
 function CustomerForm({ token }: { token: string }) {
   const [searchParams] = useSearchParams()
+  const location = useLocation()
+  const paymentCancelled = Boolean((location.state as { paymentCancelled?: boolean } | null)?.paymentCancelled)
   const staffHandoff = searchParams.get('staff') === '1'
   // One anonymous page view per form link; the stall iPad (?staff=1) is not a visitor.
   useEffect(() => { if (!staffHandoff) void api.metrics.track({ event: 'form_view' }).catch(() => {}) }, [staffHandoff])
   const { t, locale } = useLocale()
   const [view, setView] = useState<CustomerFormView | null>(null)
+  const [payView, setPayView] = useState<PayView | null>(null)
   const [loading, setLoading] = useState(true)
   const [retry, setRetry] = useState(0)
   const [issue, setIssue] = useState<unknown>(null)
@@ -91,7 +102,10 @@ function CustomerForm({ token }: { token: string }) {
 
   useEffect(() => {
     let active = true
-    api.forms.getForm(token).then(data => {
+    Promise.all([
+      api.forms.getForm(token),
+      api.pay.view(token).catch(() => null),
+    ]).then(([data, pay]) => {
       if (!active) return
       // The customer's phone keeps the way back to this form from the first time it opens it; the stall iPad keeps nothing.
       // A form that takes no more changes needs no way back: a phone that never held its link does not start now.
@@ -100,7 +114,7 @@ function CustomerForm({ token }: { token: string }) {
       const source = fromView(data)
       let restored = source
       try { const raw = sessionStorage.getItem(formDraftKey(token)); if (raw) restored = restoreFormDraft(raw, source) } catch { setStorageError(true) }
-      setDraft(restored); setView(data); setTerminal(data.editable ? null : 'locked')
+      setDraft(restored); setView(data); setPayView(pay); setTerminal(data.editable ? null : 'locked')
     }).catch(error => {
       if (!active) return
       const end = terminalFor(error)
@@ -140,7 +154,7 @@ function CustomerForm({ token }: { token: string }) {
   const allItems = view ? view.items ?? [view.item] : []
   const summaryErrors = Object.fromEntries(Object.entries(displayedErrors).map(([id, message]) => {
     const index = allItems.findIndex(item => ['pet', 'back', 'photos', 'note'].some(prefix => id === `${prefix}-${item.id}`))
-    return [id, `${message}${allItems.length > 1 && index >= 0 ? ` · ${t('ornamentN', { n: index + 1 })}` : ''}`]
+    return [id, allItems.length > 1 && index >= 0 ? `${t('ornamentN', { n: index + 1 })}: ${message}` : message]
   }))
   const handoffs = [...new Set((view?.handoffs ?? []).map(handoff => handoff.kind === 'post'
     ? [t('methodPost'), handoff.arrivalFrom && handoff.arrivalTo ? t('estimatedArrivalPhrase', { range: formatArrivalRange(handoff.arrivalFrom, handoff.arrivalTo, locale) }) : ''].filter(Boolean).join(' · ')
@@ -210,18 +224,57 @@ function CustomerForm({ token }: { token: string }) {
       setPhotoErrors(previous => ({ ...previous, [id]: refused ? 'photoTooLarge' : photoErrorKey(results) || (files.length > room ? 'shopPhotoLimit' : '') }))
     } finally { uploads.current.delete(id); setReading(count => count - 1) }
   }
+  const payDue = Boolean(payView && payView.state === 'due' && payView.available && payView.amountDue > 0)
+  const money = (value: number) => new Intl.NumberFormat(locale === 'de' ? 'de-AT' : 'en-IE', { style: 'currency', currency: 'EUR' }).format(value)
+  const isPostOrder = Boolean(view?.needsAddress || (view?.handoffs ?? []).some(handoff => handoff.kind === 'post'))
+  const summaryHandoffLabel = isPostOrder ? t('payShipLabel') : t('payPickupLabel')
+  const summaryDiscount = view?.discount && view.discount > 0.005 ? view.discount : undefined
+  const summaryItemsSum = allItems.reduce((sum, item) => sum + (item.cost ?? 0), 0)
+  const summaryListTotal = payView != null ? payView.total + (summaryDiscount ?? 0) : undefined
+  const summaryShipping = isPostOrder && summaryListTotal != null && allItems.length > 0
+    && allItems.every(item => item.cost != null) && summaryListTotal - summaryItemsSum > 0.005
+    ? Math.round((summaryListTotal - summaryItemsSum) * 100) / 100
+    : undefined
+
   async function submit() {
     if (sendingRef.current || uploads.current.size || showErrors(validate())) return
     sendingRef.current = true; setSending(true); setIssue(null); setServerField(null)
+    let saved = false
     try {
       const result = await api.forms.submitForm(token, { address: view?.needsAddress ? draft.address : undefined, customerName: draft.customerName, phone: draft.phone, email: draft.email, locale,
         items: draft.items.map(({ orderItemId, petName, backName, note, photos }) => ({ orderItemId, petName: formItems.find(source => source.id === orderItemId)?.withName && backName.trim() ? petNameFromBack(backName) : petName, backName, note, photos })),
       }, { rememberToken: !staffHandoff })
+      saved = true
+      // The server keeps everything on this form now, photos included, so the draft kept for a reload goes at once,
+      // whatever page comes next. Left behind on the way to the payment page, it listed no saved photo (they were
+      // still local when it was written) and hid them when the customer came back from Stripe without paying.
       try { sessionStorage.removeItem(formDraftKey(token)) } catch { setStorageError(true) }
+      if (payDue) {
+        try { sessionStorage.setItem(`awg-pay-return:${result.orderCode.toUpperCase()}`, `/form/${encodeURIComponent(token)}`) } catch { /* ignore */ }
+        const { checkoutUrl } = await api.pay.start(token, locale)
+        if (!isSafeCheckoutUrl(checkoutUrl, window.location.origin)) {
+          throw new Error('Unsafe checkout URL')
+        }
+        const parsed = new URL(checkoutUrl, window.location.origin)
+        if (parsed.origin === window.location.origin) {
+          void navigate(`${parsed.pathname}${parsed.search}${parsed.hash}`, { replace: true })
+        } else {
+          window.location.assign(parsed.href)
+        }
+        return
+      }
       // The Track page already shows the order state: go there and confirm the save once.
       // The stall iPad keeps ?staff=1 on Track too, so its redirect is not counted as a customer visit.
       void navigate(`/track/${encodeURIComponent(result.orderCode)}${staffHandoff ? '?staff=1' : ''}`, { replace: true, state: { formSaved: true } })
     } catch (error) {
+      // Saved, but the payment changed meanwhile (paid, stopped, amount changed, under review, on its way): the pay
+      // page shows that state honestly instead of a button that would save and fail again.
+      const code = (error as { code?: string } | null)?.code
+      if (saved && code && PAY_STATE_CODES.has(code)) {
+        try { sessionStorage.removeItem(formDraftKey(token)) } catch { setStorageError(true) }
+        void navigate(`/pay/${encodeURIComponent(token)}${staffHandoff ? '?staff=1' : ''}`, { replace: true })
+        return
+      }
       const terminal = terminalFor(error)
       if (terminal) {
         // The same as on opening: a closed form is no longer waiting, a dead link is not offered again.
@@ -270,7 +323,8 @@ function CustomerForm({ token }: { token: string }) {
       fields[fields.indexOf(target) + 1]?.focus()
     }}
     onSubmit={event => { event.preventDefault(); if (uploads.current.size) return; void submit() }}>
-    <PageHeader id="form-heading" title={t('formTitle')}><p>{t(view.alreadySubmitted && draft.items.every(item => item.photos.length > 0 && !item.photosNeedReload) ? 'formLeadSaved' : 'formLead')}</p></PageHeader>
+    <PageHeader id="form-heading" title={t('formTitle')}><p>{t(view.alreadySubmitted && draft.items.every(item => item.photos.length > 0 && !item.photosNeedReload) ? 'formLeadSaved' : allItems.length > 1 ? 'formLeadMany' : 'formLead')}</p></PageHeader>
+    {paymentCancelled && <p className={styles.muted} role="status">{t('payCancelledBanner')}</p>}
     {storageError && <p className={styles.muted} role="status">{t('shopStorageError')}</p>}
     {issue != null && <p id="form-issue" tabIndex={-1} className={styles.error} role="alert">{apiError(issue, locale, t('formSaveError')).text}</p>}
     <section className={styles.step} aria-labelledby="form-heading">
@@ -284,12 +338,62 @@ function CustomerForm({ token }: { token: string }) {
         <div className={styles.notes}>{draft.items.map(item => <OptionalNote key={item.orderItemId} open id={`note-${item.orderItemId}`} placeholder={t('formNotePlaceholder')}
           label={draft.items.length > 1 ? `${t('optionalNote')} · ${t('ornamentN', { n: allItems.findIndex(row => row.id === item.orderItemId) + 1 })}` : undefined}
           value={item.note} onChange={note => patchItem(item.orderItemId, { note })} error={displayedErrors[`note-${item.orderItemId}`]} announceError={false} />)}</div>
-        {handoffs.length > 0 && <div className={styles.agreed}><p className={styles.muted}>{t('formAgreed')}</p>{handoffs.map(line => <p key={line} className={styles.chosenFacts}>{line}</p>)}</div>}
+        {(handoffs.length > 0 || (payDue && payView)) && (
+          <dl className={styles.orderSummary}>
+            {handoffs.map(line => (
+              <div key={line} className={styles.summaryStack}>
+                <dt>{summaryHandoffLabel}</dt>
+                <dd>{keepParts(line)}</dd>
+              </div>
+            ))}
+            {payDue && payView ? (
+              <>
+                {summaryShipping ? (
+                  <div className={styles.summaryMoney}>
+                    <dt>{t('methodPost')}</dt>
+                    <dd>{money(summaryShipping)}</dd>
+                  </div>
+                ) : null}
+                {summaryDiscount ? (
+                  <div className={styles.summaryMoney}>
+                    <dt>{t('receiptDiscount')}</dt>
+                    <dd>−{money(summaryDiscount)}</dd>
+                  </div>
+                ) : null}
+                <div className={styles.summaryMoney}>
+                  <dt>{t('formSummaryTotal')}</dt>
+                  <dd>{money(payView.total)}</dd>
+                </div>
+                {/* Paying the rest after a deposit: the rows add up to what the button charges. */}
+                {payView.amountPaid > 0.005 ? (
+                  <div className={styles.summaryMoney}>
+                    <dt>{t('receiptPaid')}</dt>
+                    <dd>{money(payView.amountPaid)}</dd>
+                  </div>
+                ) : null}
+                {payView.mode === 'deposit' && payView.balanceAfter > 0 ? (
+                  <div className={styles.summaryMoney}>
+                    <dt>{t(isPostOrder ? 'payBalanceShipping' : 'payBalancePickup')}</dt>
+                    <dd>{money(payView.balanceAfter)}</dd>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </dl>
+        )}
       </div>
     </section>
     <FormActions>
       {/* Keep blur validation from moving the button before a mouse click submits. */}
-      <Button type="submit" size="lg" disabled={sending || reading > 0} aria-busy={sending || reading > 0} onMouseDown={event => event.preventDefault()}>{reading ? t('photoReading') : sending ? t('formSending') : t('send')}</Button>
+      <Button type="submit" size="lg" disabled={sending || reading > 0} aria-busy={sending || reading > 0} onMouseDown={event => event.preventDefault()}>
+        {reading
+          ? t('photoReading')
+          : sending
+            ? t(payDue ? 'payStarting' : 'formSending')
+            : payDue && payView
+              ? t(payView.mode === 'deposit' ? 'payContinueDeposit' : 'payContinueFull', { amount: money(payView.amountDue) })
+              : t('send')}
+      </Button>
     </FormActions>
   </form>
 }

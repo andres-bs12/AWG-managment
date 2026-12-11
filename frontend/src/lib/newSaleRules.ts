@@ -1,6 +1,7 @@
 import type { AgendaDay, Market, MarketDay } from '../domain/types'
 import { isMarketPickupWeekday, paintDatesToTry } from './calendar'
-import { pickupHourOptions } from './time'
+import { formatStaffShortDate } from './postShipping'
+import { formatHour, pickupHourOptions } from './time'
 import type { DraftDelivery, DraftItem, SaleDraft } from '../pages/staff/saleDraft'
 
 const EPS = 0.001
@@ -363,4 +364,147 @@ export function syncSharedDelivery(items: DraftItem[], ctx: ReconcileContext): D
       ...(keepLocked ? {} : { paintDate: undefined, paintStart: undefined, paintEnd: undefined, slotLocked: false, plannedMove: undefined }),
     }
   })
+}
+
+export type ReadyMoment = { date: string; hour: number }
+
+/** Latest paint end across the group's custom ornaments. Null until every custom ornament has a paint slot. */
+export function readyMomentForItems(
+  paintItems: readonly Pick<DraftItem, 'kind' | 'paintDate' | 'paintEnd'>[],
+): ReadyMoment | null {
+  const custom = paintItems.filter(item => item.kind === 'custom')
+  if (!custom.length) return null
+  let latest: ReadyMoment | null = null
+  for (const item of custom) {
+    if (!item.paintDate || item.paintEnd == null) return null
+    if (!latest || item.paintDate > latest.date || (item.paintDate === latest.date && item.paintEnd > latest.hour)) {
+      latest = { date: item.paintDate, hour: item.paintEnd }
+    }
+  }
+  return latest
+}
+
+/** Whole pickup hours on `day` that are at or after `ready` (and in the future on `currentDate`). */
+export function possiblePickupHoursForReady(
+  day: Pick<MarketDay, 'date' | 'openHour' | 'closeHour'>,
+  ready: ReadyMoment | null,
+  currentDate: string,
+  nowHour: number,
+): number[] {
+  if (day.date < currentDate) return []
+  if (ready && day.date < ready.date) return []
+  const minNow = day.date === currentDate ? nowHour : undefined
+  const minReady = ready && day.date === ready.date ? ready.hour - EPS : undefined
+  const notBefore = minNow != null && minReady != null
+    ? Math.max(minNow, minReady)
+    : (minNow ?? minReady)
+  return pickupHourOptions(day.openHour, day.closeHour, notBefore)
+}
+
+/** Market pickup days possible after `ready`, sorted by date then preferred market. */
+export function possiblePickupDaysForReady(
+  marketDays: readonly MarketDay[],
+  ready: ReadyMoment | null,
+  agendaDays: AgendaDay[],
+  currentDate: string,
+  nowHour: number,
+  preferredMarketId?: string,
+  marketNameById?: ReadonlyMap<string, string>,
+): MarketDay[] {
+  return marketDays
+    .filter(day => {
+      if (day.date < currentDate || !isMarketPickupWeekday(day.date)) return false
+      if (ready && day.date < ready.date) return false
+      if (ready && day.date === ready.date && day.date === currentDate && paintingAwayToday(agendaDays, day.date, day.marketId, currentDate)) {
+        return false
+      }
+      return possiblePickupHoursForReady(day, ready, currentDate, nowHour).length > 0
+    })
+    .slice()
+    .sort((a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.marketId === preferredMarketId ? -1 : b.marketId === preferredMarketId ? 1 : (marketNameById?.get(a.marketId) ?? '').localeCompare(marketNameById?.get(b.marketId) ?? '')),
+    )
+}
+
+/**
+ * Derive a valid market pickup from `ready`:
+ * - Keeps the current day and hour if still possible;
+ * - Preselects the first possible day and hour silently when none was chosen yet;
+ * - Moves an impossible pickup to the first possible day and hour and returns `"Pickup moved to Sat 12 Dec · 16:00"`.
+ * Never leaves an impossible pickup selected.
+ */
+export function derivePickupFromReady(
+  current: DraftDelivery,
+  marketDays: readonly MarketDay[],
+  ready: ReadyMoment | null,
+  agendaDays: AgendaDay[],
+  currentDate: string,
+  nowHour: number,
+  preferredMarketId?: string,
+  marketNameById?: ReadonlyMap<string, string>,
+): { delivery: DraftDelivery; changed: boolean; movedNotice: string | null } {
+  if (current.mode !== 'market' || !ready) {
+    return { delivery: current, changed: false, movedNotice: null }
+  }
+  const validDays = possiblePickupDaysForReady(marketDays, ready, agendaDays, currentDate, nowHour, preferredMarketId, marketNameById)
+  if (!validDays.length) {
+    const cleared: DraftDelivery = {
+      mode: 'market',
+      pickupDate: undefined,
+      marketDayId: undefined,
+      marketId: undefined,
+      pickupHour: null,
+      manualDay: false,
+    }
+    const changed = !sameDelivery(current, cleared)
+    return { delivery: changed ? cleared : current, changed, movedNotice: null }
+  }
+
+  const matched =
+    (current.marketDayId ? validDays.find(d => d.id === current.marketDayId) : undefined) ??
+    (current.pickupDate ? validDays.find(d => d.date === current.pickupDate && (!current.marketId || d.marketId === current.marketId)) : undefined) ??
+    (current.pickupDate ? validDays.find(d => d.date === current.pickupDate) : undefined)
+
+  const hadExplicitPickup = Boolean(current.pickupDate && current.pickupHour != null)
+
+  if (matched) {
+    const validHours = possiblePickupHoursForReady(matched, ready, currentDate, nowHour)
+    if (current.pickupHour != null && validHours.includes(current.pickupHour)) {
+      const aligned: DraftDelivery = {
+        ...current,
+        mode: 'market',
+        pickupDate: matched.date,
+        marketDayId: matched.id,
+        marketId: matched.marketId,
+        pickupHour: current.pickupHour,
+      }
+      const changed = !sameDelivery(current, aligned)
+      return { delivery: changed ? aligned : current, changed, movedNotice: null }
+    }
+    const nextHour = validHours[0]
+    const nextDelivery: DraftDelivery = {
+      ...current,
+      mode: 'market',
+      pickupDate: matched.date,
+      marketDayId: matched.id,
+      marketId: matched.marketId,
+      pickupHour: nextHour,
+    }
+    const movedNotice = hadExplicitPickup ? `Pickup moved to ${formatStaffShortDate(matched.date)} · ${formatHour(nextHour)}` : null
+    return { delivery: nextDelivery, changed: !sameDelivery(current, nextDelivery), movedNotice }
+  }
+
+  const firstDay = validDays[0]
+  const firstHour = possiblePickupHoursForReady(firstDay, ready, currentDate, nowHour)[0]
+  const nextDelivery: DraftDelivery = {
+    mode: 'market',
+    pickupDate: firstDay.date,
+    marketDayId: firstDay.id,
+    marketId: firstDay.marketId,
+    pickupHour: firstHour,
+    manualDay: false,
+  }
+  const movedNotice = hadExplicitPickup ? `Pickup moved to ${formatStaffShortDate(firstDay.date)} · ${formatHour(firstHour)}` : null
+  return { delivery: nextDelivery, changed: !sameDelivery(current, nextDelivery), movedNotice }
 }

@@ -32,6 +32,8 @@ import java.util.Optional;
 @lombok.RequiredArgsConstructor
 public class ViewMapper {
     private final com.artwithgab.awg_tracking.config.AwgProperties properties;
+    private final java.time.Clock clock;
+    private final com.artwithgab.awg_tracking.repository.OnlinePaymentRepository onlinePayments;
 
     public static String photoUrl(PhotoRef ref) {
         return "/api/photos/" + ref.getPhotoId();
@@ -63,7 +65,7 @@ public class ViewMapper {
     }
 
     public CustomerDto customer(Customer c) {
-        return new CustomerDto(c.getId().toString(), nz(c.getName()), nz(c.getPhone()), nz(c.getEmail()));
+        return new CustomerDto(c.getId().toString(), nz(c.getName()), nz(c.getPhone()), nz(c.getEmail()), c.isNoEmail(), c.isNoPhone());
     }
 
     public AddressDto address(Address a) {
@@ -96,7 +98,18 @@ public class ViewMapper {
                 o.needsReview(), o.getReviewedAt() == null ? null : o.getReviewedAt().toString(),
                 o.getDiscount() == null ? java.math.BigDecimal.ZERO : o.getDiscount(),
                 soldOn(o).map(d -> d.getId().toString()).orElse(null),
-                soldOn(o).map(d -> d.getMarket().getName()).orElse(null));
+                soldOn(o).map(d -> d.getMarket().getName()).orElse(null),
+                onlinePayment(o), o.isOnlinePaymentReview());
+    }
+
+    /** The Send link payment still to be made, or null. */
+    public com.artwithgab.awg_tracking.dto.order.OnlinePaymentDto onlinePayment(Order o) {
+        if (!o.isAwaitingOnlinePayment()) return null;
+        return new com.artwithgab.awg_tracking.dto.order.OnlinePaymentDto(o.getOnlinePaymentMode(), o.onlineAmountDue(),
+                o.getOnlinePaymentDeposit(), o.getOnlinePaymentRequestedAt() == null ? null : o.getOnlinePaymentRequestedAt().toString(),
+                o.isOnlinePaymentOverdue(clock.instant()),
+                o.getOnlinePaymentMode() != com.artwithgab.awg_tracking.enums.OnlinePaymentMode.DEPOSIT || o.isOnlineDepositValid(),
+                onlinePayments.existsByOrderIdAndStatus(o.getId(), com.artwithgab.awg_tracking.enums.OnlinePaymentStatus.PROCESSING));
     }
 
     private static Optional<MarketDay> soldOn(Order o) {

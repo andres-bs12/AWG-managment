@@ -41,7 +41,8 @@ public class InvoiceService {
         boolean handover = shipped || event.kind() == OrderNotification.Kind.HANDED_OVER;
         if (!handover && event.kind() != OrderNotification.Kind.WEB_PAID && event.kind() != OrderNotification.Kind.SALE_CREATED
                 && event.kind() != OrderNotification.Kind.PAYMENT_CHANGED && event.kind() != OrderNotification.Kind.FORM_SUBMITTED
-                && event.kind() != OrderNotification.Kind.FORM_COMPLETED) return;
+                && event.kind() != OrderNotification.Kind.FORM_COMPLETED && event.kind() != OrderNotification.Kind.ONLINE_PAID
+                && event.kind() != OrderNotification.Kind.ORDER_CONFIRMED) return;
         // Without seller data there is no invoice to send: the customer's event e-mail carries the payment
         // confirmation (CustomerMailComposer), so a separate receipt would only duplicate it.
         if (!props.invoice().configured()) return;

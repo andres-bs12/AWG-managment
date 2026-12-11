@@ -10,6 +10,7 @@ const server = await createServer({
 after(() => server.close())
 
 const {
+  derivePickupFromReady,
   earliestPickupHourAfterPaint,
   isMarketDayValidForItems,
   isPickupInPast,
@@ -19,6 +20,9 @@ const {
   paintDatesForPickup,
   paintFitsHandoff,
   paintingAwayToday,
+  possiblePickupDaysForReady,
+  possiblePickupHoursForReady,
+  readyMomentForItems,
   reconcileDraftWithClockAndAgenda,
   syncSharedDelivery,
   validMarketPickupHours,
@@ -237,14 +241,14 @@ test('a sale whose order already exists is never dropped or re-planned by a URL 
   }
   const item = makeCustom({ size: 'big', paintDate: '2026-11-28', paintStart: 13, paintEnd: 14, slotLocked: true })
   const order = { id: 'ord-1', code: 'AWGFIRST1', formToken: 'frm-first', total: 50 }
-  const saved = { items: [item], differentPickups: false, phase: 'qr', order, idempotencyKey: 'key-1', idempotencySignature: 'sig-1' }
+  const saved = { items: [item], differentPickups: false, phase: 'customer', order, idempotencyKey: 'key-1', idempotencySignature: 'sig-1' }
   const commands = ['fresh=1', 'date=2026-11-29&start=15&end=16', `date=2026-11-29&start=15&end=16&placeItem=${item.id}`]
   for (const command of commands) {
     store.set(SALE_DRAFT_KEY, JSON.stringify(saved))
     const draft = buildDraftFromParams(new URLSearchParams(command))
     // Nav "New sale" and a calendar slot both leave the created order, its QR and its paint slot as they are.
     assert.deepEqual(draft.order, order, command)
-    assert.equal(draft.phase, 'qr', command)
+    assert.equal(draft.phase, 'customer', command)
     assert.deepEqual([draft.items.length, draft.items[0].paintDate, draft.items[0].paintStart, draft.items[0].paintEnd], [1, '2026-11-28', 13, 14], command)
     assert.equal(draft.idempotencyKey, 'key-1', command)
     assert.ok(store.has(SALE_DRAFT_KEY), command)
@@ -296,4 +300,50 @@ test('the staff note is part of the create request, so editing it gives a new id
   const first = saleKeyFor({ key: 'key-1', signature: null }, { items: toCreateItems([custom], days, satRathaus) }, newKey)
   const edited = saleKeyFor(first, { items: toCreateItems([{ ...custom, staffNote: 'Darker ear' }], days, satRathaus) }, newKey)
   assert.notEqual(edited.key, 'key-1')
+})
+
+test('Painting drives pickup: readyMomentForItems and derivePickupFromReady preselect first valid pickup and move invalid ones', () => {
+  const first = makeCustomFromSlot('2026-11-28', 14, 15)
+  const second = makeCustomFromSlot('2026-11-29', 15, 16)
+  // Latest paint end across two ornaments is Sun 29 Nov 16:00.
+  const ready = readyMomentForItems([first, second])
+  assert.deepEqual(ready, { date: '2026-11-29', hour: 16 })
+
+  // Only days from ready onward (Sat 28 Nov is excluded).
+  const possibleDays = possiblePickupDaysForReady(days, ready, agendaDays, '2026-11-28', 13.5, 'mkt-rathaus')
+  assert.deepEqual(possibleDays.map(d => d.id), ['md-sun-r', 'md-sun-s', 'md-fri-r'])
+  assert.deepEqual(possiblePickupHoursForReady(sunRathaus, ready, '2026-11-28', 13.5), [16, 17, 18])
+
+  // Empty pickup preselects the first possible day & hour silently (movedNotice = null).
+  const initial = derivePickupFromReady({ mode: 'market' }, days, ready, agendaDays, '2026-11-28', 13.5, 'mkt-rathaus')
+  assert.equal(initial.movedNotice, null)
+  assert.equal(initial.delivery.marketDayId, 'md-sun-r')
+  assert.equal(initial.delivery.pickupHour, 16)
+
+  // Moving painting later than an already-picked Saturday pickup moves pickup to Sunday with a notice.
+  const moved = derivePickupFromReady(
+    { mode: 'market', marketId: 'mkt-rathaus', marketDayId: 'md-sat-r', pickupDate: '2026-11-28', pickupHour: 16 },
+    days,
+    ready,
+    agendaDays,
+    '2026-11-28',
+    13.5,
+    'mkt-rathaus',
+  )
+  assert.equal(moved.movedNotice, 'Pickup moved to Sun 29 Nov · 16:00')
+  assert.equal(moved.delivery.marketDayId, 'md-sun-r')
+  assert.equal(moved.delivery.pickupHour, 16)
+
+  // Keeping a still-valid pickup leaves it untouched (movedNotice = null).
+  const kept = derivePickupFromReady(
+    { mode: 'market', marketId: 'mkt-rathaus', marketDayId: 'md-sun-r', pickupDate: '2026-11-29', pickupHour: 18 },
+    days,
+    ready,
+    agendaDays,
+    '2026-11-28',
+    13.5,
+    'mkt-rathaus',
+  )
+  assert.equal(kept.movedNotice, null)
+  assert.equal(kept.delivery.pickupHour, 18)
 })

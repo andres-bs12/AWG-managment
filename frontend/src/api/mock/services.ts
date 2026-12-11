@@ -7,7 +7,7 @@ import { viennaDate } from '../../lib/sales'
 import { paymentSummary } from '../../lib/paymentSummary'
 import { addUtcDays } from '../../lib/time'
 import { pickupTimes } from '../../lib/pickupTimes'
-import {
+import { collectAtHandover,
   searchOrders, attentionOrders, markOrderReviewed, listSales, statsSource,
   createMockCheckout, abandonMockCheckout, getShippingQuote, getShippingWindow, listCollectionDays, setCollectionDay, makeRoom, makeRoomForBlock,
   currentPrices, updatePrices, listInventory, updateInventory, paintingDay, updatePaintingDay, joinWaitlist, confirmWaitlist, unsubscribeWaitlist,
@@ -38,6 +38,12 @@ import {
   setItemStaffNote,
   setHandedOver,
   setPaymentState,
+  awaitingOnlinePayment,
+  payView,
+  requestOnlinePayment,
+  saveCustomerDetails,
+  startPayment,
+  stopOnlinePayment,
   setOrderPrice,
   setSaleMarket,
   submitForm,
@@ -167,16 +173,33 @@ export const mockApi: Api = {
     setSaleMarket: (orderId, marketDayId) => later(() => setSaleMarket(orderId, marketDayId)),
     changeItemHandoff: (orderId, itemId, input) => later(() => { changeItemHandoff(orderId, itemId, input) }),
     setItemStaffNote: (orderId, itemId, note) => later(() => { setItemStaffNote(orderId, itemId, note) }),
+    saveCustomerDetails: (orderId, payload) => later(() => saveCustomerDetails(orderId, payload), 300),
     setHandedOver: (orderId, handedOver, itemIds, trackingNumber, collectMethod) =>
       later(() => {
-        // Hand-over validates first, so a refused hand-over leaves the payment untouched.
-        setHandedOver(orderId, handedOver, itemIds, trackingNumber)
-        if (handedOver && collectMethod) setPaymentState(orderId, 'paid', collectMethod)
+        // Send link: without collecting it now, handover waits for the online payment (mirrors OrderService).
+        const current = getOrder(orderId)
+        if (handedOver && collectMethod && (current.onlinePaymentReview || current.checkoutStatus === 'pending' || current.checkoutStatus === 'review' || current.paymentReview)) {
+          throw Object.assign(new Error('Check the online payment in Stripe before handover.'), { status: 409, code: 'PAYMENT_PENDING' })
+        }
+        if (handedOver && !collectMethod && awaitingOnlinePayment(getOrder(orderId))) {
+          throw Object.assign(new Error('This order is waiting for its online payment. Collect the payment or stop the online payment first.'),
+            { status: 409, code: 'ONLINE_PAYMENT_PENDING' })
+        }
+        // Hand-over validates first, so a refused hand-over leaves the payment untouched. Collecting here ends an open
+        // Send link request (it does not go through the payment panel, which refuses money while a link is open).
+        setHandedOver(orderId, handedOver, itemIds, trackingNumber, Boolean(handedOver && collectMethod))
+        if (handedOver && collectMethod) collectAtHandover(orderId, collectMethod)
       }),
   },
   payments: {
+    requestOnlinePayment: (orderId, mode, deposit) => later(() => requestOnlinePayment(orderId, mode, deposit)),
+    stopOnlinePayment: (orderId) => later(() => stopOnlinePayment(orderId)),
     setPaymentState: (orderId, state, method, amountPaid) => later(() => setPaymentState(orderId, state, method, amountPaid)),
     setPrice: (orderId, chargedTotal) => later(() => setOrderPrice(orderId, chargedTotal)),
+  },
+  pay: {
+    view: (token) => later(() => payView(token)),
+    start: (token, locale) => later(() => startPayment(token, locale), 400),
   },
   tracking: {
     getByCode: (code) => later(() => getTrackByCode(code), 420),

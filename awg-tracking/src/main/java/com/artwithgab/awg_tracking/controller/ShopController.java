@@ -29,6 +29,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ShopController {
     private final ShopService shopService;
+    private final com.artwithgab.awg_tracking.service.OnlinePaymentService onlinePayments;
     private final StripeClient stripe;
     private final RateLimiter rateLimiter;
     private final ObjectMapper objectMapper;
@@ -123,7 +124,9 @@ public class ShopController {
         if (bytes.length > maxBytes) throw new com.artwithgab.awg_tracking.exception.PayloadTooLargeException();
         String payload = new String(bytes, StandardCharsets.UTF_8);
         if (!stripe.verifySignature(payload, signature)) return ResponseEntity.badRequest().build();
-        shopService.handleEvent(objectMapper.readTree(payload));
+        tools.jackson.databind.JsonNode event = objectMapper.readTree(payload);
+        // Send link sessions (stall sales paid online) first; everything else is a web shop checkout.
+        if (!onlinePayments.handleEvent(event)) shopService.handleEvent(event);
         return ResponseEntity.ok().build();
     }
 }

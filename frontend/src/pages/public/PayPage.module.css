@@ -1,0 +1,202 @@
+.page {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+  --type-body-size: var(--type-form-body-size);
+  --type-label-size: var(--type-form-body-size);
+  --type-button-size: var(--type-form-body-size);
+  --type-hint-size: var(--type-form-hint-size);
+  --fs-body: var(--type-form-body-size);
+  --fs-small: var(--type-form-hint-size);
+  font-size: var(--type-form-body-size);
+}
+
+.page > * {
+  min-width: 0;
+}
+
+.body {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.muted {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--type-hint-size);
+  line-height: var(--type-hint-line);
+}
+
+.error {
+  margin: 0;
+  color: var(--color-error);
+  font-weight: var(--type-label-weight);
+}
+
+.orderSummary {
+  display: grid;
+  margin: 0;
+  padding: 0 var(--space-4);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  text-align: left;
+}
+
+.orderSummary > div {
+  padding: var(--space-3) 0;
+}
+
+.orderSummary > div + div {
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.orderSummary dt {
+  color: var(--color-text-muted);
+}
+
+.orderSummary dd {
+  margin: 0;
+  font-weight: var(--type-label-weight);
+}
+
+.summaryStack {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.summaryStack dd {
+  text-align: left;
+  overflow-wrap: normal;
+}
+
+.extra {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--type-hint-size);
+  font-weight: var(--type-label-weight);
+  overflow-wrap: anywhere;
+}
+
+.payBreakdown {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-top: var(--space-3);
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.payBreakdown > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.payBreakdown dt {
+  color: var(--color-text-muted);
+}
+
+.payBreakdown dd {
+  margin: 0;
+  font-weight: var(--type-label-weight);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.payNow dt,
+.payNow dd {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.quietLink {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-weight: var(--type-button-weight);
+  text-decoration: underline;
+  text-decoration-color: var(--color-control-border);
+  text-underline-offset: var(--space-1);
+}
+
+.quietLink:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+  border-radius: var(--radius-small);
+}
+
+.contactActions {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.contactBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--size-control);
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-thin) solid transparent;
+  border-radius: var(--radius);
+  font: var(--type-button-weight) var(--type-button-size)/var(--type-button-line) var(--font-sans);
+  text-decoration: none;
+  transition: transform var(--dur-press) var(--ease-press), background var(--dur-press) var(--ease-press);
+}
+
+.contactBtn span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.contactBtn:active {
+  transform: translateY(var(--border-thin));
+}
+
+.contactBtn:focus-visible {
+  outline: var(--border-control) solid transparent;
+  box-shadow: var(--focus);
+}
+
+.contactIcon {
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+}
+
+.instagram {
+  background: var(--brand-instagram) border-box;
+  color: var(--color-on-primary);
+}
+
+.mail {
+  background: var(--color-surface-raised);
+  border-color: var(--color-control-border);
+  color: var(--color-text);
+}
+
+@media (hover: hover) {
+  .instagram:hover {
+    background: var(--brand-instagram-hover) border-box;
+  }
+
+  .mail:hover {
+    background: var(--color-selection-hover);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .contactBtn {
+    transition: none;
+  }
+
+  .contactBtn:active {
+    transform: none;
+  }
+}

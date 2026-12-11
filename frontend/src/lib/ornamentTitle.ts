@@ -18,10 +18,13 @@ export function reviewTitle(item: TitledOrnament, index: number, count: number, 
   return name || t('formOrnamentsOne')
 }
 
-/** Track receipt line: the name, else "Not personalised" only for ready-made ornaments, else "Kugel n" / "Deine Kugel". */
+/** Track receipt line: the name, else "Not personalised" only for ready-made ornaments (never an internal stock code), else "Kugel n" / "Deine Kugel". */
 export function receiptTitle(item: TitledOrnament, index: number, count: number, t: Translate): string {
+  if (item.kind === 'finished') {
+    const back = petNameFromBack(item.backName ?? '')
+    return back || t('itemNotPersonalised')
+  }
   const name = ornamentName(item)
   if (name) return name
-  if (item.kind === 'finished') return t('itemNotPersonalised')
   return count > 1 ? t('ornamentN', { n: index + 1 }) : t('formOrnamentsOne')
 }

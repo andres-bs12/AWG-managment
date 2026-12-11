@@ -397,6 +397,11 @@
   color: var(--staff-slot-idle-ink);
 }
 
+.statusTag[data-status='awaiting'] {
+  background: var(--color-warning-surface);
+  color: var(--staff-warn);
+}
+
 .statusTag[data-status='in_progress'] {
   background: var(--staff-slot-painting);
   color: var(--staff-slot-painting-ink);
@@ -649,6 +654,15 @@
   .thumbnail {
     max-width: min(25%, var(--space-7));
     max-height: min(100%, var(--space-7));
+  }
+
+  .cardText:has(.statusTag[data-status='awaiting']) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-1);
+  }
+
+  .cardText .statusTag[data-status='awaiting'] {
+    justify-self: start;
   }
 }
 

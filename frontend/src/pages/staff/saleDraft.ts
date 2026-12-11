@@ -10,7 +10,7 @@ export const SALE_DRAFT_KEY = 'awg-sale-draft'
 
 export type DurationPreset = '45' | '60' | '75' | 'custom'
 export type DeliveryMode = 'now' | 'market' | 'post'
-export type SalePhase = 'items' | 'delivery' | 'qr' | 'payment' | 'done'
+export type SalePhase = 'items' | 'delivery' | 'customer' | 'done'
 
 export type DraftDelivery = {
   mode: DeliveryMode
@@ -37,6 +37,8 @@ export type DraftItem = {
   paintDate?: string
   paintStart?: number
   paintEnd?: number
+  /** Whether the paint time comes from the automatic suggestion or was picked in Free slots. */
+  paintMode?: 'auto' | 'free'
   fromCalendar: boolean
   slotLocked: boolean
   delivery: DraftDelivery
@@ -61,6 +63,8 @@ export type SaleDraft = {
   /** List total when the discount was entered; a discount never silently carries over to a changed order. */
   chargedForList?: number
   order?: CreatedSaleRef
+  /** Selected payment channel on step 3 ("Here" or "Send link"), preserved across Staff details edits. */
+  payChoice?: 'here' | 'link' | null
   idempotencyKey?: string
   /** The exact create request `idempotencyKey` was sent with; see `saleKeyFor`. */
   idempotencySignature?: string
@@ -342,7 +346,7 @@ export function buildDraftFromParams(params: URLSearchParams): SaleDraft {
   const endRaw = params.get('end')
   const placeItem = params.get('placeItem')
   const stored = readStoredDraft()
-  const rawPhase = stored ? ((stored.phase as string) === 'formWhere' ? 'qr' as const : stored.phase) : null
+  const rawPhase = stored ? (['formWhere', 'qr', 'payment'].includes(stored.phase as string) ? 'customer' as const : stored.phase) : null
   let migratedAddress: Address | undefined = stored?.postAddress
   const validItems = stored && Array.isArray(stored.items)
     ? stored.items
@@ -372,7 +376,7 @@ export function buildDraftFromParams(params: URLSearchParams): SaleDraft {
     ? {
         ...stored,
         ...(migratedAddress ? { postAddress: migratedAddress } : {}),
-        phase: !stored.order && rawPhase && ['qr', 'payment', 'done'].includes(rawPhase) ? 'items' : (rawPhase ?? 'items'),
+        phase: !stored.order && rawPhase && ['customer', 'done'].includes(rawPhase) ? 'items' : (rawPhase ?? 'items'),
         items: validItems,
       }
     : null

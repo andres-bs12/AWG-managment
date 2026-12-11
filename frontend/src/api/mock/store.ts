@@ -20,12 +20,15 @@ import type {
   MarketDay,
   SaveMarketInput,
   MoveSuggestion,
+  OnlinePaymentMode,
   Order,
   OrderItem,
+  PayView,
   PaymentMethod,
   PaymentEntry,
   PaymentState,
   ProductionStatus,
+  StaffCustomerDetailsPayload,
   StaffUser,
   TimeBlock,
   TrackView,
@@ -583,6 +586,7 @@ function applyCancelOrder(id: string, reason?: string): boolean {
     if (stock) stock.quantity++
   }
   const itemIds = new Set(cancelled.map(item => item.id))
+  order.onlinePayment = null
   state.blocks = state.blocks.filter((block) => !block.orderItemId || !itemIds.has(block.orderItemId))
   order.status = 'CANCELLED'
   order.cancelledAt = new Date().toISOString()
@@ -1650,10 +1654,18 @@ export function setPaymentState(orderId: string, paymentState: PaymentState, met
   if (order.checkoutStatus === 'pending') throw Object.assign(new Error('Check this payment in Stripe first; Checkout is still pending.'), { code: 'PAYMENT_PENDING' })
   const amount = paymentState === 'paid' ? order.total : paymentState === 'unpaid' ? 0 : amountPaid ?? Math.round(order.total * 50) / 100
   if (!Number.isFinite(amount) || (paymentState === 'deposit' && (amount <= 0 || amount >= order.total))) throw new Error('Deposit must be greater than zero and less than the total.')
+  // Owner, 2026-12-11: with a payment link open, money is taken at handover or after stopping the link, never from the
+  // payment panel (mirrors OrderService.updatePaymentState). Online money under review may still be recorded.
+  if (paymentState !== 'unpaid' && awaitingOnlinePayment(order) && !order.onlinePaymentReview) {
+    throw sendLinkError('The customer has a payment link open. Take the money at handover, or stop the online payment first.', 409, 'ONLINE_PAYMENT_OPEN')
+  }
   if (order.checkoutStatus === 'review' || order.paymentReview) { order.checkoutStatus = 'confirmed'; order.paymentReview = false }
   order.amountPaid = amount
   order.paymentState = paymentState
   if (method !== undefined) order.paymentMethod = method
+  // Online money checked in Stripe ends the Send link request and the review (mirrors OrderService.updatePaymentState).
+  if (paymentState !== 'unpaid') { order.onlinePayment = null; order.onlinePaymentReview = false }
+  else refreshOnlinePayment(order)
   emit()
   return order
 }
@@ -1674,8 +1686,166 @@ export function setOrderPrice(orderId: string, chargedTotal: number) {
     else if (received > 0) order.paymentState = 'deposit'
     else { order.paymentState = 'unpaid'; order.amountPaid = 0 }
   }
+  refreshOnlinePayment(order)
   emit()
   return order
+}
+
+// ─── Send link: online payment of a stall sale (mirrors OnlinePaymentService) ───
+
+const ONLINE_ATTENTION_MS = 48 * 3600 * 1000
+const cents = (value: number) => Math.round(value * 100) / 100
+
+function sendLinkError(message: string, status: number, code: string, field?: string) {
+  return Object.assign(new Error(message), { status, code, ...(field ? { field } : {}) })
+}
+
+/** Requested online and not settled: painting and handover wait for it. */
+export function awaitingOnlinePayment(order: Order) {
+  return Boolean(order.onlinePayment) && order.status !== 'CANCELLED' && order.paymentState !== 'paid'
+}
+
+/** Recomputes what is owed online after a price or payment change (mirrors `Order.onlineAmountDue`). */
+function refreshOnlinePayment(order: Order) {
+  const online = order.onlinePayment
+  if (!online) return
+  // Nothing left to pay (paid, or a price of 0 €) ends the request, like the backend.
+  if (order.status === 'CANCELLED' || order.paymentState === 'paid' || order.total <= 0) { order.onlinePayment = null; return }
+  const balance = Math.max(0, cents(order.total - (order.amountPaid ?? 0)))
+  const depositValid = online.mode !== 'deposit'
+    || (online.deposit != null && online.deposit > 0 && online.deposit < order.total && order.paymentState === 'unpaid')
+  online.depositValid = depositValid
+  online.amountDue = online.mode === 'full' ? balance : depositValid ? online.deposit ?? 0 : 0
+  online.overdue = online.requestedAt != null && Date.now() - Date.parse(online.requestedAt) >= ONLINE_ATTENTION_MS
+}
+
+export function requestOnlinePayment(orderId: string, mode: OnlinePaymentMode, deposit?: number): Order {
+  const order = requireOrder(orderId)
+  if (order.onlinePaymentReview) throw sendLinkError('Check the last online payment in Stripe and mark it reviewed first.', 409, 'ONLINE_PAYMENT_REVIEW')
+  if (order.status === 'CANCELLED') throw sendLinkError('This order was cancelled.', 409, 'ORDER_CANCELLED')
+  if (order.source === 'web') throw sendLinkError('Web shop orders are paid in the shop.', 409, 'WEB_ORDER')
+  if (order.handedOver) throw sendLinkError('This order is already handed over.', 409, 'ALREADY_HANDED_OVER')
+  if (order.paymentState === 'paid' || order.total <= 0) throw sendLinkError('This order is already paid.', 409, 'ALREADY_PAID')
+  let amount: number | null = null
+  if (mode === 'deposit') {
+    if (order.paymentState !== 'unpaid') throw sendLinkError('A deposit is already recorded: ask for the rest with Full.', 400, 'ONLINE_DEPOSIT_PAID', 'mode')
+    amount = deposit == null ? cents(order.total / 2) : cents(deposit)
+    if (!(amount > 0 && amount < order.total)) throw sendLinkError('A deposit must be more than 0 and less than the total.', 400, 'VALIDATION', 'deposit')
+  }
+  const previous = order.onlinePayment
+  const changed = !previous || previous.mode !== mode || previous.deposit !== amount
+  order.onlinePayment = { mode, deposit: amount, requestedAt: changed || !previous ? new Date().toISOString() : previous.requestedAt, amountDue: 0, overdue: false, depositValid: true, processing: false }
+  refreshOnlinePayment(order)
+  emit()
+  return order
+}
+
+export function stopOnlinePayment(orderId: string): Order {
+  const order = requireOrder(orderId)
+  order.onlinePayment = null
+  emit()
+  return order
+}
+
+function orderForPayLink(token: string): Order {
+  const order = state.orders.find(row => row.formToken === token)
+  if (!order) throw sendLinkError('This link is not valid.', 404, 'NOT_FOUND')
+  if (order.status === 'CANCELLED') throw sendLinkError('This order was cancelled.', 404, 'FORM_CANCELLED')
+  if (order.handedOver && order.handedOverAt && Date.now() - Date.parse(order.handedOverAt) >= 30 * 86400000) throw sendLinkError('This link has expired.', 404, 'FORM_EXPIRED')
+  return order
+}
+
+export function payView(token: string): PayView {
+  const order = orderForPayLink(token)
+  refreshOnlinePayment(order)
+  const online = order.onlinePayment
+  const due = online?.amountDue ?? 0
+  const paid = order.amountPaid ?? 0
+  // Review and processing first: they outlive or pause the request (mirrors OnlinePaymentService.payView).
+  const view: PayView['state'] = order.paymentState === 'paid' ? 'settled' : order.onlinePaymentReview ? 'review'
+    : online?.processing ? 'processing' : !online ? 'none' : due > 0 ? 'due' : 'changed'
+  return { code: order.code, state: view, mode: online?.mode ?? null, amountDue: due, total: order.total, amountPaid: paid,
+    balanceAfter: Math.max(0, cents(order.total - paid - due)), available: true }
+}
+
+/** Mock "Stripe": the payment succeeds at once and the browser lands on Track, like the real success URL. */
+export function startPayment(token: string, locale: 'de' | 'en'): { checkoutUrl: string } {
+  const view = payView(token)
+  if (view.state === 'settled') throw sendLinkError('This order is already paid.', 409, 'ONLINE_PAYMENT_DONE')
+  if (view.state === 'none') throw sendLinkError('No online payment is open for this order.', 409, 'ONLINE_PAYMENT_NOT_REQUESTED')
+  if (view.state === 'changed') throw sendLinkError('The amount to pay changed. Please contact us.', 409, 'ONLINE_PAYMENT_CHANGED')
+  if (view.state === 'review') throw sendLinkError('We are checking a payment for this order. Please write to us.', 409, 'ONLINE_PAYMENT_REVIEW')
+  if (view.state === 'processing') throw sendLinkError('Your payment is being processed.', 409, 'ONLINE_PAYMENT_PROCESSING')
+  const order = orderForPayLink(token)
+  const received = cents((order.amountPaid ?? 0) + view.amountDue)
+  if (received >= order.total) { order.paymentState = 'paid'; order.amountPaid = order.total }
+  else { order.paymentState = 'deposit'; order.amountPaid = received }
+  order.paymentMethod = 'card'
+  order.onlinePayment = null
+  const rows = state.items.filter(row => row.orderId === order.id)
+  if (staffDetailsComplete(order, rows)) rows.forEach(row => { row.formComplete = true })
+  void locale
+  emit()
+  return { checkoutUrl: `/track/${encodeURIComponent(order.code)}?payment=done` }
+}
+
+/** Mirrors OnlinePaymentService.formComplete: photos, back names, name, contact (or its No mark) and the Post address. */
+function staffDetailsComplete(order: Order, rows: OrderItem[]): boolean {
+  const customer = state.customers.find(row => row.id === order.customerId)
+  if (!customer?.name?.trim() || customer.name.trim() === 'Walk-in') return false
+  if (!customer.phone?.trim() && !customer.noPhone) return false
+  if (!customer.email?.trim() && !customer.noEmail) return false
+  if (rows.some(row => row.kind === 'custom' && (!row.photos.length || (row.withName && !row.backName?.trim())))) return false
+  return !rows.some(row => row.delivery.kind !== 'market') || hasPostAddress(rows)
+}
+
+/** Staff save what a remote customer already sent (mirrors FormService.saveCustomerDetails): nothing is required. */
+export function saveCustomerDetails(orderId: string, payload: StaffCustomerDetailsPayload): CustomerFormView {
+  const order = requireOrder(orderId)
+  const view = getForm(order.formToken)
+  const customer = state.customers.find(row => row.id === order.customerId)
+  const items = state.items.filter(row => row.orderId === order.id)
+  if (!customer) throw new Error('Form data missing')
+  if (order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || order.paymentReview) {
+    throw sendLinkError('Payment must be confirmed before changing the order.', 409, 'PAYMENT_PENDING')
+  }
+  // Mirrors FormService.saveCustomerDetails: per ornament, once its painting has started its photos and texts are
+  // fixed (a new photo is refused, other changes ignored); contact and the Post address always change until handover.
+  const locked = (row: OrderItem) => Boolean(row.handedOver ?? order.handedOver) || (row.kind === 'custom' && row.productionStatus !== 'not_started')
+  const newPhotoOnLocked = payload.items.some(incoming => {
+    const row = items.find(entry => entry.id === incoming.orderItemId)
+    return Boolean(row && locked(row)) && incoming.photos.some(photo => !row?.photos.some(existing => existing.id === photo.id))
+  })
+  if (order.handedOver || newPhotoOnLocked) throw sendLinkError('Painting has already started. Contact us to change the details.', 409, 'FORM_LOCKED')
+  payload.items.forEach((incoming, index) => {
+    const row = items.find(entry => entry.id === incoming.orderItemId)
+    if (!row) throw sendLinkError('Select valid items from this order.', 400, 'VALIDATION', `items[${index}].orderItemId`)
+    if (row.withName && incoming.backName?.trim()) requireBackName(incoming.backName, row.backName || null, `items[${index}].backName`)
+  })
+  const email = payload.email?.trim()
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw sendLinkError('Invalid email.', 400, 'VALIDATION', 'email')
+  if (payload.customerName?.trim()) customer.name = payload.customerName.trim()
+  if (payload.phone?.trim()) { customer.phone = payload.phone.trim(); customer.noPhone = false }
+  else if (payload.noPhone !== undefined) { customer.noPhone = payload.noPhone; if (payload.noPhone) customer.phone = '' }
+  if (email) { customer.email = email; customer.noEmail = false }
+  else if (payload.noEmail !== undefined) { customer.noEmail = payload.noEmail; if (payload.noEmail) customer.email = '' }
+  const address = payload.address
+  if (address?.line1?.trim() && view.needsAddress) {
+    if (!AUSTRIAN_POSTAL_REGEX.test(address.postalCode?.trim() ?? '')) throw sendLinkError('Invalid postal code.', 400, 'POSTAL_INVALID', 'address.postalCode')
+    const clean = { line1: address.line1.trim(), ...(address.line2?.trim() ? { line2: address.line2.trim() } : {}),
+      postalCode: address.postalCode.trim(), city: (address.city ?? '').trim() }
+    items.filter(row => row.delivery.kind === 'post' || row.delivery.kind === 'vienna').forEach(row => { row.delivery.address = clean })
+  }
+  for (const incoming of payload.items) {
+    const row = items.find(entry => entry.id === incoming.orderItemId)
+    if (!row || locked(row)) continue
+    row.petName = incoming.petName.trim()
+    row.note = incoming.note?.trim() ?? ''
+    if (row.withName) row.backName = (incoming.backName ?? '').trim().toUpperCase()
+    row.photos = incoming.photos
+  }
+  emit()
+  return getForm(order.formToken, true)
 }
 
 /** Staff change one ornament's handoff (mirrors `OrderService.changeItemHandoff`). The paint session is not touched. */
@@ -1798,6 +1968,10 @@ export function setItemStatus(orderId: string, itemId: string, status: Productio
   if (order.status === 'CANCELLED') throw new Error('This order is cancelled.')
   const item = state.items.find((i) => i.id === itemId && i.orderId === orderId)
   if (!item) throw new Error('Item not found')
+  // "Solo cuando se paga se puede continuar": a painting already under way may still finish.
+  if (awaitingOnlinePayment(order) && item.productionStatus === 'not_started' && status !== 'not_started') {
+    throw sendLinkError('Painting starts once the online payment is confirmed.', 409, 'ONLINE_PAYMENT_PENDING')
+  }
   const newlyFinished = status === 'finished' && item.productionStatus !== 'finished'
   const blocks = state.blocks.filter(block => block.orderItemId === itemId)
   if (status !== 'finished' && item.productionStatus === 'finished' && !isCheckoutHold(order)) {
@@ -1833,13 +2007,17 @@ export function setItemStatus(orderId: string, itemId: string, status: Productio
   emit()
 }
 
-export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: string[], trackingNumber?: string | null) {
+export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: string[], trackingNumber?: string | null, collecting = false) {
   const order = requireOrder(orderId)
   if (order.status === 'CANCELLED') throw new Error('This order is cancelled.')
   const items = state.items.filter((i) => i.orderId === orderId)
   const selected = itemIds ? items.filter(i => itemIds.includes(i.id)) : items
   if (itemIds && (!itemIds.length || selected.length !== itemIds.length)) throw new Error('Select valid items from this order.')
   if (handedOver && selected.some(i => i.productionStatus !== 'finished')) throw new Error('Finish all ornaments before marking handed over')
+  // Mirrors OrderService.setHandedOver: a parcel never leaves without an address or with the rest unpaid.
+  const shipsNow = handedOver && selected.some(i => i.delivery.kind === 'post' && !i.handedOver)
+  if (shipsNow && !hasPostAddress(items)) throw sendLinkError('Add the Post address in Customer details before handing the parcel to Post.', 409, 'POST_ADDRESS_MISSING')
+  if (shipsNow && !collecting && paymentSummary(order).remaining > 0) throw sendLinkError('Collect the remaining balance before handing the parcel to Post.', 409, 'POST_BALANCE_DUE')
   if (trackingNumber !== undefined) {
     const clean = (trackingNumber ?? '').trim() || null
     if (clean && !TRACKING_NUMBER_REGEX.test(clean)) {
@@ -1853,6 +2031,18 @@ export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: st
   const complete = items.length > 0 && items.every(i => i.handedOver)
   if (complete !== order.handedOver) order.handedOverAt = complete ? new Date().toISOString() : undefined
   order.handedOver = complete
+  emit()
+}
+
+function hasPostAddress(items: OrderItem[]): boolean {
+  return items.some(i => i.delivery.kind === 'post' && Boolean(i.delivery.address?.line1?.trim() && i.delivery.address?.postalCode?.trim() && i.delivery.address?.city?.trim()))
+}
+
+/** Mirrors the collect step of OrderService.setHandedOver: paid at the stall, the Send link request ends. */
+export function collectAtHandover(orderId: string, method: PaymentMethod) {
+  const order = requireOrder(orderId)
+  order.onlinePayment = null
+  if (order.paymentState !== 'paid') { order.paymentState = 'paid'; order.amountPaid = order.total; order.paymentMethod = method }
   emit()
 }
 
@@ -1931,7 +2121,7 @@ export function getTrackByCode(code: string): TrackView {
   }
 }
 
-export function getForm(token: string): CustomerFormView {
+export function getForm(token: string, staff = false): CustomerFormView {
   const order = state.orders.find((o) => o.formToken === token)
   if (!order) throw new Error('This form link is not valid.')
   if (order.status === 'CANCELLED') throw Object.assign(new Error('This order was cancelled.'), { code: 'FORM_CANCELLED', status: 404 })
@@ -1977,7 +2167,7 @@ export function getForm(token: string): CustomerFormView {
     editable: !order.handedOver && items.filter(i => i.kind === 'custom').every((i) => i.productionStatus === 'not_started'),
     withName: items.some((i) => i.withName),
     alreadySubmitted: items.every((i) => i.formComplete),
-    customer,
+    customer: staff ? customer : { ...customer, noEmail: false, noPhone: false },
     item,
   }
 }
@@ -2018,6 +2208,9 @@ export function submitForm(token: string, payload: CustomerFormPayload): { order
   customer.name = payload.customerName.trim()
   customer.phone = payload.phone.trim()
   customer.email = payload.email.trim()
+  // Mirrors FormService: a value the customer typed clears the staff's No e-mail / No phone marks.
+  if (customer.phone) customer.noPhone = false
+  if (customer.email) customer.noEmail = false
   for (const incoming of payload.items) {
     const row = items.find((entry) => entry.id === incoming.orderItemId)
     if (!row) continue
@@ -2116,8 +2309,36 @@ function orderSummary(order: Order): import('../../domain/types').OrderSummary {
   const soldOn = order.source === 'web' ? undefined : state.soldOnMarketDays?.[order.id]
   const marketId = soldOn ? state.marketDays.find(day => day.id === soldOn)?.marketId : undefined
   const soldAtMarketName = state.markets.find(market => market.id === marketId)?.name ?? null
-  return { id: order.id, code: order.code, customerName: bundle.customer.name, phone: bundle.customer.phone, createdAt: order.createdAt, paymentState: order.paymentState, checkoutStatus: order.checkoutStatus ?? (order.paymentReview ? 'review' : null), total: order.total, items: bundle.items.length, nextHandoffDate: dates[0] ?? null, handedOver: order.handedOver, source: order.source ?? 'stall', status: order.status ?? 'ACTIVE', amountPaid: paymentSummary(order).paid, soldAtMarketName, saleItems: [], needsReview: Boolean(order.needsReview) && order.status !== 'CANCELLED' }
+  return { id: order.id, code: order.code, customerName: bundle.customer.name, phone: bundle.customer.phone, createdAt: order.createdAt, paymentState: order.paymentState, checkoutStatus: order.checkoutStatus ?? (order.paymentReview ? 'review' : null), total: order.total, items: bundle.items.length, nextHandoffDate: dates[0] ?? null, handedOver: order.handedOver, source: order.source ?? 'stall', status: order.status ?? 'ACTIVE', amountPaid: paymentSummary(order).paid, soldAtMarketName, saleItems: [], needsReview: (Boolean(order.needsReview) && order.status !== 'CANCELLED') || Boolean(order.onlinePaymentReview),
+    awaitingOnlinePayment: awaitingOnlinePayment(order), onlinePaymentRequestedAt: awaitingOnlinePayment(order) ? order.onlinePayment?.requestedAt ?? null : null,
+    onlinePaymentReview: Boolean(order.onlinePaymentReview), photosMissingPaintDate: photosMissingPaintDate(order),
+    postAddressMissing: postAddressMissing(order) }
 }
+/** Mirrors OrderService.photosMissingPaintDate: first paint day of a personalised ornament without photos, not started. */
+function photosMissingPaintDate(order: Order): string | null {
+  if (order.status === 'CANCELLED' || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || order.paymentReview) return null
+  const dates = state.items.filter(item => item.orderId === order.id && item.kind === 'custom' && !item.photos.length
+    && !(item.handedOver ?? order.handedOver) && item.productionStatus === 'not_started')
+    .map(item => state.blocks.find(block => block.orderItemId === item.id))
+    .map(block => state.marketDays.find(day => day.id === block?.marketDayId)?.date)
+    .filter((date): date is string => Boolean(date)).sort()
+  return dates[0] ?? null
+}
+/** Mirrors OrderService.postAddressMissing: a parcel still to ship and no address on the order. */
+function postAddressMissing(order: Order): boolean {
+  if (order.status === 'CANCELLED' || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || order.paymentReview) return false
+  const rows = state.items.filter(item => item.orderId === order.id)
+  return rows.some(item => item.delivery.kind === 'post' && !(item.handedOver ?? order.handedOver)) && !hasPostAddress(rows)
+}
+/** First paint day of a Post item still to ship (mirrors findPostWithoutAddressPaintingBefore). */
+function firstPaintDate(order: Order): string | null {
+  return state.items.filter(item => item.orderId === order.id && item.delivery.kind === 'post' && !(item.handedOver ?? order.handedOver))
+    .map(item => state.blocks.find(block => block.orderItemId === item.id))
+    .map(block => state.marketDays.find(day => day.id === block?.marketDayId)?.date)
+    .filter((date): date is string => Boolean(date)).sort()[0] ?? null
+}
+/** Owner, 2026-12-10: two days before painting, an ornament without photos needs attention. */
+const PHOTOS_ATTENTION_DAYS = 2
 /** Read-only snapshot for the mock Statistics endpoint. */
 export function statsSource(): { orders: Order[]; items: import('../../domain/types').OrderItem[] } {
   return { orders: state.orders, items: state.items }
@@ -2137,11 +2358,29 @@ export function listSales(filters: import('../../domain/types').SalesFilters): i
   return result
 }
 export function attentionOrders() {
-  return state.orders.filter(order => order.status !== 'CANCELLED' && (order.needsReview || order.paymentReview || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review')).map(orderSummary)
+  for (const order of state.orders) refreshOnlinePayment(order)
+  return state.orders.filter(order => order.onlinePaymentReview || (order.status !== 'CANCELLED' && (order.needsReview || order.paymentReview || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review'
+    || (awaitingOnlinePayment(order) && order.onlinePayment?.overdue) || photosDueSoon(order) || addressDueSoon(order)))).map(orderSummary)
+}
+function addressDueSoon(order: Order): boolean {
+  const date = postAddressMissing(order) ? firstPaintDate(order) : null
+  if (!date) return false
+  const limit = new Date(`${todayDay().date}T00:00:00Z`)
+  limit.setUTCDate(limit.getUTCDate() + PHOTOS_ATTENTION_DAYS)
+  return date <= limit.toISOString().slice(0, 10)
+}
+function photosDueSoon(order: Order): boolean {
+  if (order.checkoutStatus === 'pending' || order.checkoutStatus === 'review') return false
+  const date = photosMissingPaintDate(order)
+  if (!date) return false
+  const limit = new Date(`${todayDay().date}T00:00:00Z`)
+  limit.setUTCDate(limit.getUTCDate() + PHOTOS_ATTENTION_DAYS)
+  return date <= limit.toISOString().slice(0, 10)
 }
 /** Mirrors POST /api/orders/{id}/reviewed: the first review time is kept. */
 export function markOrderReviewed(id: string): Order {
   const order = requireOrder(id)
   if (order.needsReview) { order.needsReview = false; order.reviewedAt = new Date().toISOString(); emit() }
+  if (order.onlinePaymentReview) { order.onlinePaymentReview = false; emit() }
   return order
 }

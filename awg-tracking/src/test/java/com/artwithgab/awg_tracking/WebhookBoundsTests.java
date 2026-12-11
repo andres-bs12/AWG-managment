@@ -14,7 +14,7 @@ import static org.mockito.Mockito.*;
 class WebhookBoundsTests {
     private final StripeClient stripe = mock(StripeClient.class);
     private final ShopService shop = mock(ShopService.class);
-    private final ShopController controller = new ShopController(shop, stripe, null, new tools.jackson.databind.ObjectMapper(), null);
+    private final ShopController controller = new ShopController(shop, mock(com.artwithgab.awg_tracking.service.OnlinePaymentService.class), stripe, null, new tools.jackson.databind.ObjectMapper(), null);
 
     @Test void missingAndBlankSignaturesRejectBeforeOpeningBody() throws Exception {
         for (String signature : new String[]{null, " "}) {

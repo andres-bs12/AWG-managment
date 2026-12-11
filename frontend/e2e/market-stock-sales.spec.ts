@@ -113,7 +113,7 @@ for (const vp of viewports) {
       await expect(page.getByRole('img', { name: 'Ornament RM01' }).first()).toBeVisible()
       await page.getByRole('radio', { name: 'Unpaid', exact: true }).locator('..').click()
       await page.getByRole('button', { name: 'Done', exact: true }).click()
-      await page.getByRole('dialog', { name: 'Balance due' }).getByRole('button', { name: 'Save without handover' }).click()
+      await page.getByRole('dialog', { name: 'Balance at pickup' }).getByRole('button', { name: 'Save without handover' }).click()
       const created = page.getByRole('link', { name: 'Open order', exact: true })
       await expect(created).toBeVisible()
       const orderUrl = await created.getAttribute('href')

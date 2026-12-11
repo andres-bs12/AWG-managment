@@ -1,10 +1,13 @@
 import { useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { PaymentMethod } from '../../domain/types'
+import { apiError } from '../../lib/apiError'
 import { formatEur } from '../../lib/money'
 import { paymentSummary } from '../../lib/paymentSummary'
 import { TRACKING_NUMBER_REGEX } from '../../lib/postShipping'
 import { Button } from '../ui/Button'
+import { ButtonLink } from '../ui/ButtonLink'
 import { Field } from '../ui/Field'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { StaffDialog } from './StaffDialog'
@@ -14,7 +17,12 @@ import styles from './CompleteOrderDialog.module.css'
 
 type Bundle = Awaited<ReturnType<typeof api.orders.getOrderBundle>>
 type Pending = { bundle: Bundle; target: boolean; itemId?: string }
-export function useHandover(onChanged: (change: { orderId: string; code: string; target: boolean; itemIds: string[] }) => Promise<unknown> | void, onError: (message: string) => void) {
+/**
+ * `onRefresh` re-reads the screen when the server refused the handover because something changed meanwhile (a card
+ * payment just arrived): nothing was handed over, so `onChanged` (which reports a handover) must not run.
+ */
+export function useHandover(onChanged: (change: { orderId: string; code: string; target: boolean; itemIds: string[] }) => Promise<unknown> | void, onError: (message: string) => void, onRefresh?: () => Promise<unknown> | void) {
+  const location = useLocation()
   const lock = useRef(false)
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
@@ -22,9 +30,11 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
   const [method, setMethod] = useState<PaymentMethod | null>(null)
   const [tracking, setTracking] = useState('')
   const [error, setError] = useState('')
+  const [addressMissing, setAddressMissing] = useState(false)
   const trigger = useRef<HTMLElement | null>(null)
   function dismiss() {
     setPending(null)
+    setAddressMissing(false)
     const target = trigger.current
     requestAnimationFrame(() => { if (target?.isConnected) target.focus() })
   }
@@ -51,14 +61,34 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       setError('Enter 8–40 letters or digits for the tracking number.')
       return
     }
-    lock.current = true; setBusy(true); setError('')
+    lock.current = true; setBusy(true); setError(''); setAddressMissing(false)
     try {
       const sendTracking = hasSelectedPost && cleanTracking ? cleanTracking : undefined
       // One call: payment and handover land together, so the customer gets a single e-mail.
       await api.orders.setHandedOver(pending.bundle.order.id, pending.target, ids, sendTracking, collect && method ? method : undefined)
       setPending(null)
       await onChanged({ orderId: pending.bundle.order.id, code: pending.bundle.order.code, target: pending.target, itemIds: ids })
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not update handover.') }
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code
+      const text = apiError(err, 'en', 'Could not update handover.').text
+      if (code === 'ONLINE_PAYMENT_ARRIVED') {
+        setPending(null)
+        try { await onRefresh?.() } catch { /* the message below still tells staff to reload */ }
+        onError(text)
+      } else if (code === 'POST_ADDRESS_MISSING') {
+        setAddressMissing(true)
+        setError(text)
+      } else if (code === 'POST_BALANCE_DUE') {
+        try {
+          const fresh = await api.orders.getOrderBundle(pending.bundle.order.id)
+          setPending(current => current ? { ...current, bundle: fresh } : current)
+          if (!method && fresh.order.paymentMethod) setMethod(fresh.order.paymentMethod)
+        } catch { /* keep current dialog state with the error */ }
+        setError(text)
+      } else {
+        setError(text)
+      }
+    }
     finally { lock.current = false; setBusy(false) }
   }
   async function request(id: string, target: boolean, itemId?: string, initialIds?: string[], initialTracking?: string) {
@@ -67,7 +97,7 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
     lock.current = true; setBusy(true); onError('')
     try {
       const bundle = await api.orders.getOrderBundle(id)
-      if (target && (bundle.order.checkoutStatus === 'pending' || bundle.order.checkoutStatus === 'review' || bundle.order.paymentReview)) throw new Error('Check the online payment in Stripe before handover.')
+      if (target && (bundle.order.checkoutStatus === 'pending' || bundle.order.checkoutStatus === 'review' || bundle.order.paymentReview || bundle.order.onlinePaymentReview)) throw new Error('Check the online payment in Stripe before handover.')
       const bundlePostItems = bundle.items.filter(item => item.delivery.kind === 'post')
       const bundlePostReady = bundlePostItems.length > 0 && bundlePostItems.every(item => item.productionStatus === 'finished')
       if (target && itemId && bundlePostItems.some(item => item.id === itemId) && !bundlePostReady) {
@@ -96,6 +126,7 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       setMethod(bundle.order.paymentMethod ?? null)
       setTracking(initialTracking ?? bundle.order.trackingNumber ?? '')
       setError('')
+      setAddressMissing(false)
     } catch (err) { onError(err instanceof Error ? err.message : 'Could not check order.') }
     finally { lock.current = false; setBusy(false) }
   }
@@ -104,6 +135,9 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
     (!pending.target || (item.productionStatus === 'finished' && (item.delivery.kind !== 'post' || allPostFinished))),
   ) ?? []
   const balance = pending && pending.target ? paymentSummary(pending.bundle.order).remaining : 0
+  // While the customer's payment link is open the server only hands over together with collecting the rest
+  // (ONLINE_PAYMENT_PENDING otherwise): "collect later" would be refused.
+  const onlineOpen = Boolean(pending?.target && pending.bundle.order.onlinePayment)
   const items = pending?.bundle.items ?? []
   const isAllPostParcel = Boolean(pending?.target && postItems.length > 0 && postItems.length === items.length)
   const label = (item: Bundle['items'][number]) => ornamentLabel({ kind: item.kind, backName: item.backName || item.petName })
@@ -152,7 +186,17 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
     </div>}
     {error && <p role="alert">{error}</p>}
     <div className={styles.actions}>
-      {balance > 0 && !hasSelectedPost && <Button tone="staff" variant="secondary" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>Hand over, collect later</Button>}
+      {addressMissing ? (
+        <ButtonLink
+          to={`/staff/orders/${pending.bundle.order.id}/details`}
+          state={{ from: `${location.pathname}${location.search}` }}
+          tone="staff"
+          variant="secondary"
+        >
+          Add address
+        </ButtonLink>
+      ) : null}
+      {balance > 0 && !hasSelectedPost && !onlineOpen && <Button tone="staff" variant="secondary" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>Hand over, collect later</Button>}
       {balance > 0
         ? <Button tone="staff" disabled={busy || !method || !count || trackingInvalid} onClick={() => void perform(selected, true)}>{`Collect ${formatEur(balance, 'en')} & ${hasSelectedPost ? 'hand to Post' : 'hand over'}`}</Button>
         : <Button tone="staff" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>{pending.target ? (hasSelectedPost ? 'Handed to Post' : (items.length > 1 ? `Hand over ${noun}` : 'Hand over')) : (items.length > 1 ? `Undo ${noun}` : 'Undo handover')}</Button>}

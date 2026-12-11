@@ -90,17 +90,20 @@ export function OrderItemCard({ item, block, days, selected, navigationState, bu
         photo && !marketId ? <div className={styles.actions}><ButtonLink to={paintTo} state={navigationState} tone="staff" variant="secondary">View reference</ButtonLink></div> : null
       ) : <>
       {/* Ready-made pieces are already painted: no reference photo, no painting, no production status. */}
-      {item.kind === 'custom' ? <section className={styles.production} aria-label="Production"><h4>Production</h4>
+      {item.kind === 'custom' ? (() => {
+        const paintHeld = held && item.productionStatus === 'not_started'
+        return <section className={styles.production} aria-label="Production"><h4>Production</h4>
       <div className={styles.actions}>
-        {held ? <span className={styles.waiting}>Painting starts once the online payment is confirmed</span> : photo ? <ButtonLink to={paintTo} state={navigationState} tone="staff" variant={item.productionStatus === 'finished' || held ? 'secondary' : 'primary'}>{item.productionStatus === 'finished' ? 'View reference' : 'Open painting'}</ButtonLink> : item.productionStatus === 'finished' ? null : <span className={styles.waiting}>Waiting for reference photos</span>}
+        {paintHeld ? <span className={styles.waiting}>Painting starts once the online payment is confirmed.</span> : photo ? <ButtonLink to={paintTo} state={navigationState} tone="staff" variant={item.productionStatus === 'finished' ? 'secondary' : 'primary'}>{item.productionStatus === 'finished' ? 'View reference' : 'Open painting'}</ButtonLink> : item.productionStatus === 'finished' ? null : <span className={styles.waiting}>Waiting for reference photos</span>}
         {block ? <Link className={styles.schedule} to={agendaSlotPath(block, days)}><StaffText>{paintSlotLabel(block, days)}</StaffText></Link> : null}
       </div>
-      {/* A handed-over ornament cannot go back to the workshop; undo the handover first. The three states are
-          plain buttons (owner, 2026-11-26: no disclosure for a few clear actions). */}
-      {item.handedOver ? null : <div className={styles.statusOptions} role="group" aria-label="Production status">
+      {/* A handed-over ornament cannot go back to the workshop; undo the handover first. While payment holds
+          painting, hide the production buttons completely rather than showing disabled buttons. */}
+      {item.handedOver || paintHeld ? null : <div className={styles.statusOptions} role="group" aria-label="Production status">
         {([{value:'not_started',label:'To paint'}, {value:'in_progress',label:'Painting'}, {value:'finished',label:'Ready'}] as const).map(option => <Button key={option.value} tone="staff" variant="secondary" selected={item.productionStatus === option.value} disabled={busy} onClick={() => onStatus(option.value)}>{option.label}</Button>)}
       </div>}
-      </section> : null}
+      </section>
+      })() : null}
       {/* The block exists only for what the summary does not already say: a different pickup, a blocker, or this ornament's own button. */}
       {!sharedHandoff || (!item.handedOver && blocker) || onHandover || onChangeHandoff ? <section className={styles.handover} aria-label="Handover">
         {sharedHandoff ? null : <div>

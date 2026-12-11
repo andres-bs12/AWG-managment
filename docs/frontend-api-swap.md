@@ -146,3 +146,73 @@ Invoices use `V12__invoices.sql`. They run entirely behind existing payment/hand
 The current public UI remains the three-screen flow (Design → Delivery/contact → Review), with one page per ornament, tile picker, optional paid back name and no separate pet-name field or mobile design substeps. `petName` is optional; a paid back name also supplies it. The API retains existing legacy fields. Track consumes cancellation and per-item handover data while retaining the newer public layout. The public Track UI offers a lookup only. The legacy address PATCH is still in the backend with form-token authorization.
 
 `GET /api/track/{code}` adds `discount` (2026-11-27): the stall discount in euros (`0` when none). Item `cost` stays the list price and `total` is what was charged, so Track shows a «Rabatt» line. Optional in TypeScript for older servers.
+
+## Send link: a stall sale paid online (2026-12-10, Flyway V26)
+
+Owner: customers who order by WhatsApp. Staff create the sale, fill in what the customer already sent and ask for an
+online payment (full balance, or a deposit); the customer completes the form and pays with Stripe. Until it is paid the
+order is held. Plan and corner cases: `tasks/send-link-plan-2026-12-10.md`.
+
+Staff (bearer):
+- `PUT /api/orders/{id}/online-payment` `{ mode: "full" | "deposit", deposit?: number }` → `Order`. Deposit defaults to
+  50 % of the total, must be > 0 and < total, only on an unpaid order (`400 ONLINE_DEPOSIT_PAID`). Post orders may pay a
+  deposit too (owner, 2026-12-11): the rest is asked with a second request in `full` before shipping. `409 WEB_ORDER`, `409 ALREADY_PAID`, `409 ALREADY_HANDED_OVER`,
+  `409 ORDER_CANCELLED`, `503 ONLINE_PAYMENT_UNAVAILABLE` (Stripe keys missing). Changing the amount closes an open
+  Stripe page.
+- `DELETE /api/orders/{id}/online-payment` → `Order`: stop asking; the hold ends.
+- `PUT /api/orders/{id}/customer-details` (multipart like the QR form: part `payload` + files `photo-{id}`) →
+  `CustomerFormView`. Every field optional; blank never overwrites; absent item rows stay; empty photo lists allowed;
+  never marks the form submitted nor sends e-mail. `noEmail` / `noPhone` (staff form only, elderly customers):
+  `true` ticks it and clears the stored value, `false` unticks it, absent keeps it; a value typed in the same save wins
+  and unticks it. `Customer` carries `noEmail` / `noPhone`; a ticked one counts as given (never type a made-up address).
+- New sale never asks the Post address (owner, 2026-12-10), not even with a ready-made piece in the parcel: it comes
+  from Customer details or the customer's form.
+- `Order.onlinePayment`: `{ mode, amountDue, deposit, requestedAt, overdue, depositValid, processing }` or null;
+  `Order.onlinePaymentReview` (paid online but not recorded: check Stripe; «Mark reviewed» clears it).
+  `OrderSummary` adds `awaitingOnlinePayment`, `onlinePaymentRequestedAt`, `onlinePaymentReview` and
+  `photosMissingPaintDate` (first paint day of a personalised ornament still without photos, not started). Needs
+  attention lists it from two days before that day (a customer who took the QR home).
+- Hold: starting a painting → `409 ONLINE_PAYMENT_PENDING` (one already under way may finish); handover without
+  `collectMethod` → `409 ONLINE_PAYMENT_PENDING`; with it, the request ends. While a request is open, `/payment-state`
+  paid or deposit → `409 ONLINE_PAYMENT_OPEN` (owner, 2026-12-11: the customer could pay twice; money is taken at
+  handover or after stopping the request), except for online money under review (`onlinePaymentReview`), which it
+  records and clears together with the request. A cancellation and a price that leaves nothing to pay (paid, or
+  0 €) end the request too; `/payment-state` unpaid keeps it and closes the open page.
+- Post handover (`/handed-over` with a Post item not yet shipped): without an address → `409 POST_ADDRESS_MISSING`;
+  with money still owed and no `collectMethod` → `409 POST_BALANCE_DUE` (the iPad already asked for it). Needs
+  attention lists Post orders without an address from two days before painting (`OrderSummary.postAddressMissing`).
+- `PUT /api/orders/{id}/customer-details` after painting has started saves the contact and the Post address, ignores
+  item changes and refuses new photos (`409 FORM_LOCKED`); after handover it refuses everything. `GET /api/forms/{token}`
+  never carries `noEmail`/`noPhone` (always false there).
+- A card payment can land while staff act: every change to what is owed (payment state, price, request, stop,
+  collect at handover, cancel) first closes the open Stripe page; if Stripe says it was paid meanwhile the change is
+  refused with `409 ONLINE_PAYMENT_ARRIVED` and the webhook records the payment against the unchanged order. A delayed
+  payment on its way (`onlinePayment.processing`) never blocks staff (it can take days or fail without a webhook):
+  money that arrives after staff changed what is owed goes to review. It holds only the customer's link of the same
+  request (`409 ONLINE_PAYMENT_PROCESSING`); Stop and a new request free it. Stripe unreachable refuses staff changes
+  with `502` (nothing changes, try again).
+- Under review (`onlinePaymentReview`): the customer cannot pay again, staff cannot request again
+  (`409 ONLINE_PAYMENT_REVIEW`) nor collect at handover (`409 PAYMENT_PENDING`).
+- Needs attention adds orders unpaid 48 h after the request and orders with `onlinePaymentReview`.
+
+Customer (public, the form token from the customer's link, rate limited):
+- `GET /api/pay/{token}` → `{ code, state: "due" | "changed" | "settled" | "none" | "review" | "processing", mode,
+  amountDue, total, amountPaid, balanceAfter, available }`. `review`: a payment staff must check; `processing`: a
+  delayed method (e.g. SEPA) is on its way. Dead links answer like the form (`404`, `FORM_CANCELLED`, `FORM_EXPIRED`).
+- `POST /api/pay/{token}` `{ locale?: "de" | "en" }` → `{ checkoutUrl }` (Stripe, one hour). A second call reuses the
+  open page; the amount always comes from the order. `409 ONLINE_PAYMENT_DONE`, `ONLINE_PAYMENT_NOT_REQUESTED`,
+  `ONLINE_PAYMENT_CHANGED` (a deposit no longer fits a changed total), `ONLINE_PAYMENT_REVIEW`,
+  `ONLINE_PAYMENT_PROCESSING`. Success and cancel both return to
+  `/track/{code}?payment=done|cancelled`: no form token reaches Stripe, and returning is not proof of payment.
+
+Webhook: sessions with `metadata.purpose = send_link` (or a stored session id) go to `OnlinePaymentService`; nothing on
+that path deletes or releases an order. Paid → `DEPOSIT`/`PAID`, method card, request cleared; an e-mail Stripe asked
+for is kept when the order had none. Complete but unpaid (delayed method) → session `PROCESSING` until
+`async_payment_succeeded` (recorded) or `async_payment_failed` (link free again). Wrong amount, paid twice, a cancelled
+order or a paid session without a row → `onlinePaymentReview`. A job every 5 minutes reconciles open sessions past
+their hour and delayed payments whose result webhook may be lost (paid → recorded; still unconfirmed after 10 days →
+review), one transaction per session. Every writer of the order's payment fields takes the schedule lock and the order's row lock
+(`findForHandover`); the customer form takes the row lock.
+E-mail: one order confirmation per order (`orders.confirmation_sent`, decided when the event is published). While the
+online payment is open it waits; on payment the customer gets it, or «Zahlung erhalten» if they already had it (e.g.
+staff typed the e-mail in New sale). Since V26 a form completed after a confirmation no longer sends a second one. Mock: `pay.start` pays at once and returns `/track/{code}?payment=done`.

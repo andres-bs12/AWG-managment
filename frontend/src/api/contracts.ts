@@ -118,6 +118,8 @@ export type OrderService = {
   setItemStaffNote: (orderId: string, itemId: string, note: string) => Promise<void>
   /** Move a past stall sale to the market it happened at (a stall market open on the sale's day). */
   setSaleMarket: (orderId: string, marketDayId: string) => Promise<Order>
+  /** Send link: staff save what the remote customer already sent; returns the customer form as the customer sees it. */
+  saveCustomerDetails: (orderId: string, payload: import('../domain/types').StaffCustomerDetailsPayload) => Promise<CustomerFormView>
 }
 
 export type PaymentService = {
@@ -129,6 +131,20 @@ export type PaymentService = {
   ) => Promise<Order>
   /** Change what a stall sale costs (discount); never above the list price. Payments follow the new total. */
   setPrice: (orderId: string, chargedTotal: number) => Promise<Order>
+  /**
+   * Send link: ask the customer to pay online — the full balance, or a deposit (50 % of the total when omitted).
+   * Until it is paid, painting and handover wait. Changing the amount closes an open Stripe page.
+   */
+  requestOnlinePayment: (orderId: string, mode: import('../domain/types').OnlinePaymentMode, deposit?: number) => Promise<Order>
+  /** Send link: stop asking for the online payment (the customer pays at the stall); the hold ends. */
+  stopOnlinePayment: (orderId: string) => Promise<Order>
+}
+
+/** Send link, customer side: the form token in the customer's link opens the payment. */
+export type PayService = {
+  view: (token: string) => Promise<import('../domain/types').PayView>
+  /** Opens (or hands out again) the Stripe page for what is owed now; the browser then goes to `checkoutUrl`. */
+  start: (token: string, locale: 'de' | 'en') => Promise<{ checkoutUrl: string }>
 }
 
 export type TrackingService = {
@@ -178,6 +194,7 @@ export type Api = {
   agenda: AgendaService
   orders: OrderService
   payments: PaymentService
+  pay: PayService
   tracking: TrackingService
   forms: FormService
   uploads: UploadService

@@ -16,3 +16,7 @@
 .total strong { font-size: var(--fs-h2); }
 .payment { display: block; color: var(--public-muted); font-size: var(--fs-small); margin-top: var(--space-2); }
 .payment[data-paid='true'] { color: var(--green-deep); }
+.breakdown { display: grid; gap: var(--space-1); margin: var(--space-3) 0 0; font-size: var(--fs-small); }
+.breakdown > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+.breakdown dt { color: var(--public-muted); }
+.breakdown dd { margin: 0; font-weight: var(--type-label-weight); font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -13,7 +13,11 @@ export const MAX_PHOTOS = 6
  * from script, and a tap must never depend on the state of the page (stall, 2026-12-06). The visible button stays
  * the control for the keyboard and for screen readers, and opens the same input.
  */
-export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError, onAdd, onRemove, announceErrors = true, labelledAdd = false, hint, busy = false }: {
+export function PhotoTiles({
+  uid, petName, photos, needsReload, error, fileError, onAdd, onRemove,
+  announceErrors = true, labelledAdd = false, hint, busy = false, disabled = false,
+  label, addLabel, countText, readingText, removeLabel, hideHint = false,
+}: {
   uid: string; petName: string; photos: Photo[]; needsReload?: boolean; error?: string; fileError?: string;
   onAdd: (files: File[]) => Promise<void>; onRemove: (id: string) => void; announceErrors?: boolean;
   /** QR form: the add tile stays a square like a photo and carries the words "Add photo" under its plus (a lone "+" was not read as a button). */
@@ -22,6 +26,15 @@ export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError
   hint?: string;
   /** The page is still reading photos for this ornament. The shop shows one ornament at a time: a block opened again mid-read starts without its own state, and a photo picked then was dropped without a word. */
   busy?: boolean;
+  /** Read-only state (e.g. staff details form after painting started). */
+  disabled?: boolean;
+  /** Optional text overrides for staff English views so staff screens never depend on the public locale. */
+  label?: string;
+  addLabel?: string;
+  countText?: string;
+  readingText?: string;
+  removeLabel?: (photo: Photo, index: number) => string;
+  hideHint?: boolean;
 }) {
   const { t } = useLocale()
   const [own, setOwn] = useState(false)
@@ -32,7 +45,7 @@ export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError
   const count = useRef<HTMLParagraphElement>(null)
   const focusPending = useRef(false)
   const id = `photos-${uid}`
-  const atLimit = photos.length >= MAX_PHOTOS
+  const atLimit = photos.length >= MAX_PHOTOS || disabled
   useEffect(() => {
     const input = picker.current
     if (!input) return
@@ -44,13 +57,13 @@ export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError
   }, [atLimit])
   /** Keyboard and screen readers: the button opens the input. A pointer never gets here, the input is on top. */
   function open() {
-    if (picking.current || busy) return
+    if (picking.current || busy || disabled) return
     picker.current?.click()
   }
-  const input = <input ref={picker} id={`gallery-${uid}`} className={atLimit ? 'visually-hidden' : styles.picker} type="file" accept="image/*" multiple tabIndex={-1} aria-hidden="true" title="" disabled={!atLimit && reading} onChange={event => {
+  const input = <input ref={picker} id={`gallery-${uid}`} className={atLimit ? 'visually-hidden' : styles.picker} type="file" accept="image/*" multiple tabIndex={-1} aria-hidden="true" title="" disabled={disabled || (!atLimit && reading)} onChange={event => {
     const files = Array.from(event.target.files ?? [])
     event.target.value = ''
-    if (!files.length || picking.current || busy) return
+    if (!files.length || picking.current || busy || disabled) return
     picking.current = true; setOwn(true)
     void onAdd(files).finally(() => { picking.current = false; focusPending.current = true; setOwn(false) })
   }} />
@@ -62,22 +75,22 @@ export function PhotoTiles({ uid, petName, photos, needsReload, error, fileError
     const target = add.current ?? count.current
     target?.focus()
   }, [photos, reading])
-  const description = [`${id}-hint`, `${id}-count`, needsReload ? `${id}-reload` : '', error ? `${id}-error` : '', fileError ? `${id}-file-error` : ''].filter(Boolean).join(' ')
+  const description = [!hideHint ? `${id}-hint` : '', `${id}-count`, needsReload ? `${id}-reload` : '', error ? `${id}-error` : '', fileError ? `${id}-file-error` : ''].filter(Boolean).join(' ')
   return <div id={`photos-block-${uid}`} className={styles.block} role="group" aria-labelledby={`${id}-label`} aria-describedby={description} tabIndex={-1} aria-busy={reading}>
-    <p className={styles.label} id={`${id}-label`}>{t('formPhotos')}</p>
-    <p className={styles.hint} id={`${id}-hint`}>{hint ?? t('shopPhotosHint')}</p>
+    <p className={styles.label} id={`${id}-label`}>{label ?? t('formPhotos')}</p>
+    {!hideHint && <p className={styles.hint} id={`${id}-hint`}>{hint ?? t('shopPhotosHint')}</p>}
     {needsReload && <InsetNote><p id={`${id}-reload`} role="status">{t('shopPhotosReload')}</p></InsetNote>}
     <div className={styles.tiles}>
       {photos.map((photo, index) => <span key={photo.id} className={styles.tile}>
         <img src={photo.dataUrl} alt={t('photoAlt', { n: index + 1, name: petName || t('yourPet') })} />
-        <button type="button" className={styles.remove} disabled={reading} aria-label={t('shopRemovePhoto', { name: photo.name })} onClick={() => {
+        {!disabled && <button type="button" className={styles.remove} disabled={reading} aria-label={removeLabel ? removeLabel(photo, index) : t('shopRemovePhoto', { name: photo.name })} onClick={() => {
           focusPending.current = true
           onRemove(photo.id)
-        }}><span aria-hidden="true">×</span></button>
+        }}><span aria-hidden="true">×</span></button>}
       </span>)}
-      {!atLimit && <span className={styles.addSlot}><button ref={add} type="button" id={id} className={styles.add} aria-label={t('addPhotoCount', { n: photos.length, max: MAX_PHOTOS })} aria-describedby={description} aria-invalid={!!error || !!fileError} aria-disabled={reading} aria-busy={reading} data-labelled={labelledAdd ? 'true' : undefined} onClick={open}>{reading ? <span className={styles.reading}>{t('photoReading')}</span> : labelledAdd ? <><span className={styles.plus} aria-hidden="true">+</span><span className={styles.addLabel}>{t('formAddPhoto')}</span></> : '+'}</button>{input}</span>}
+      {!atLimit && <span className={styles.addSlot}><button ref={add} type="button" id={id} className={styles.add} aria-label={addLabel ? `${addLabel}, ${photos.length} of ${MAX_PHOTOS}` : t('addPhotoCount', { n: photos.length, max: MAX_PHOTOS })} aria-describedby={description} aria-invalid={!!error || !!fileError} aria-disabled={reading} aria-busy={reading} data-labelled={labelledAdd ? 'true' : undefined} onClick={open}>{reading ? <span className={styles.reading}>{readingText ?? t('photoReading')}</span> : labelledAdd ? <><span className={styles.plus} aria-hidden="true">+</span><span className={styles.addLabel}>{addLabel ?? t('formAddPhoto')}</span></> : '+'}</button>{input}</span>}
     </div>
-    <p ref={count} id={`${id}-count`} className={styles.count} role="status" tabIndex={-1}>{reading ? t('photoReading') : t('shopPhotosCount', { n: photos.length, max: MAX_PHOTOS })}</p>
+    <p ref={count} id={`${id}-count`} className={styles.count} role="status" tabIndex={-1}>{reading ? (readingText ?? t('photoReading')) : (countText ?? t('shopPhotosCount', { n: photos.length, max: MAX_PHOTOS }))}</p>
     {atLimit && input}
     {error && <p className={styles.error} id={`${id}-error`} role={announceErrors ? 'alert' : undefined}>{error}</p>}
     {fileError && <p className={styles.error} id={`${id}-file-error`} role="alert">{fileError}</p>}

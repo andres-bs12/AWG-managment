@@ -10,7 +10,7 @@ for (const locale of ['de', 'en']) test(`only the second ornament has a back nam
   await choose(page)
   await expect(no).toBeChecked()
   await page.locator('input[type=file]').setInputFiles(photo)
-  await expect(page.getByRole('img', { name: locale === 'de' ? 'Foto 1 von deinem Tier' : 'Photo 1 of your pet', exact: true })).toBeVisible()
+  await expect(page.getByRole('img', { name: locale === 'de' ? 'Foto 1 von deinem Motiv' : 'Photo 1 of your ornament', exact: true })).toBeVisible()
   await page.locator('#buy-add').click()
   await expect(page.locator('#buy-heading')).toBeFocused()
   // The step h2 names the ornament on screen; the slim editor bar only shows its heading while stuck.

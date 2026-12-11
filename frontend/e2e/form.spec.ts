@@ -86,7 +86,7 @@ const nameTask = (page: Page) => checklist(page).filter({ has: page.locator('inp
 const contactTask = (page: Page) => page.locator('form [data-done]').filter({ has: page.locator('#form-name') })
 /** The closed line: the small ornament with its label ("Schon gewählt") and the facts below it. */
 const chosenLine = (page: Page, label = /^(Schon gewählt|Already chosen)$/) => page.locator('[data-form-chosen]').filter({ has: page.getByText(label) })
-const agreedBlock = (page: Page) => page.getByText('Schon vereinbart', { exact: true }).locator('..')
+const agreedBlock = (page: Page) => page.locator('form dl')
 
 for (const locale of ['de', 'en'] as const) {
   test(`mock QR happy path on one screen, exact saved details and axe (${locale})`, async ({ page }) => {
@@ -100,8 +100,8 @@ for (const locale of ['de', 'en'] as const) {
     await expect(page.locator('#form-heading')).toHaveText(locale === 'de' ? 'Deine Bestellung' : 'Your order')
     await expect(page).toHaveTitle(locale === 'de' ? 'Deine Bestellung · ArtWithGab' : 'Your order · ArtWithGab')
     await expect(page.locator('main header h1 + *')).toHaveText(locale === 'de'
-      ? 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'
-      : 'Thank you for your order! To paint your pet, I just need a few details from you.')
+      ? 'Danke für deine Bestellung! Damit ich dein Motiv malen kann, brauche ich nur noch ein paar Angaben von dir.'
+      : 'Thank you for your order! To paint your ornament, I just need a few details from you.')
     // Each empty field shows an example; the label stays the label.
     await expect(page.locator('input[id^="back-"]')).toHaveAttribute('placeholder', locale === 'de' ? 'z. B. LUNA' : 'e.g. LUNA')
     await expect(page.locator('#form-name')).toHaveAttribute('placeholder', locale === 'de' ? 'z. B. Anna Huber' : 'e.g. Anna Huber')
@@ -117,7 +117,7 @@ for (const locale of ['de', 'en'] as const) {
     const note = page.getByLabel(locale === 'de' ? 'Notiz für Gaby (optional)' : 'Note for Gaby (optional)', { exact: true })
     await expect(note).toBeVisible()
     await expect(page.locator('form details')).toHaveCount(0)
-    await expect(note).toHaveAttribute('placeholder', locale === 'de' ? 'z. B. Bitte mit dem roten Halsband malen.' : 'e.g. Please show her red collar.')
+    await expect(note).toHaveAttribute('placeholder', locale === 'de' ? 'z. B. Bitte die Farben wie auf dem Foto.' : 'e.g. Please keep the colours from the photo.')
     expect(await note.evaluate(node => {
       const fields = [...document.querySelectorAll('form input:not([type="file"]), form textarea')]
       return fields.indexOf(node) === fields.length - 1
@@ -220,7 +220,7 @@ test('"Already agreed" shows the pickup or Post line, never a price, discount, t
   const agreed = agreedBlock(page)
   await expect(agreed).toBeVisible()
   await expect(agreed).toContainText('Rathausplatz')
-  await expect(agreed).toContainText(/Sa\.?,? 28\. Nov/)
+  await expect(agreed).toContainText(/Sa\.?,?\s+28\.\s+Nov/)
   await expect(agreed).toContainText('18:00')
   // It sits after the contact block, near the end of the form.
   expect(await agreed.evaluate(node => !!(document.getElementById('form-phone')!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
@@ -271,9 +271,10 @@ test('the checklist marks turn done as the photo, the name and the contact are f
   await page.locator('#form-name').fill('Test Customer')
   await expect(contactTask(page)).toHaveAttribute('data-done', 'true')
   await expect.poll(() => green(page.locator('#form-name'))).toEqual(SUCCESS)
-  // A small tick sits inside the valid field, and turning valid does not change the field's size.
-  expect(await page.locator('#form-name').evaluate(node => getComputedStyle(node.closest('[data-field-control]')!, '::after').content)).toBe('""')
-  expect(await back.evaluate(node => getComputedStyle(node.closest('[data-field-control]')!, '::after').content)).toBe('""')
+  // Owner, 2026-12-11: no tick inside a valid field (customers tapped it); the colour alone says it, and turning
+  // valid does not change the field's size.
+  expect(await page.locator('#form-name').evaluate(node => getComputedStyle(node.closest('[data-field-control]')!, '::after').content)).toBe('none')
+  expect(await back.evaluate(node => getComputedStyle(node.closest('[data-field-control]')!, '::after').content)).toBe('none')
   const sized = async (field: Locator) => { const box = (await field.boundingBox())!; return [Math.round(box.width), Math.round(box.height)] }
   const validSize = await sized(page.locator('#form-name'))
   await page.locator('#form-name').fill('')
@@ -340,8 +341,8 @@ for (const locale of ['de', 'en'] as const) test(`the lead thanks for the order 
   await openForm(page, locale)
   const lead = page.locator('main header h1 + *')
   await expect(lead).toHaveText(locale === 'de'
-    ? 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'
-    : 'Thank you for your order! To paint your pet, I just need a few details from you.')
+    ? 'Danke für deine Bestellung! Damit ich dein Motiv malen kann, brauche ich nur noch ein paar Angaben von dir.'
+    : 'Thank you for your order! To paint your ornament, I just need a few details from you.')
   await fillForm(page)
   await send(page).click()
   await savedOnTrack(page, locale)
@@ -363,8 +364,8 @@ test('title and lead are the same short, friendly text for one or several orname
   await openForm(page)
   const lead = page.locator('main header h1 + *')
   const cases: [string, string][] = [
-    ['view.item = { ...view.item, withName: false }; view.items = [view.item]; view.alreadySubmitted = false; return view', 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'],
-    ["view.items = [view.item, { ...view.item, id: 'orn-second', withName: false }]; view.alreadySubmitted = false; return view", 'Danke für deine Bestellung! Damit ich dein Tier malen kann, brauche ich nur noch ein paar Angaben von dir.'],
+    ['view.item = { ...view.item, withName: false }; view.items = [view.item]; view.alreadySubmitted = false; return view', 'Danke für deine Bestellung! Damit ich dein Motiv malen kann, brauche ich nur noch ein paar Angaben von dir.'],
+    ["view.items = [view.item, { ...view.item, id: 'orn-second', withName: false }]; view.alreadySubmitted = false; return view", 'Danke für deine Bestellung! Damit ich deine Motive malen kann, brauche ich nur noch ein paar Angaben von dir.'],
     ['view.alreadySubmitted = true; return view', 'Danke, ich habe alles! Du kannst es noch ändern, bis ich mit dem Malen beginne.'],
   ]
   for (const [patch, text] of cases) {
@@ -662,7 +663,7 @@ test('two ornaments keep fixed variants, independent details and the bought name
   await expect(secondPhotos).toHaveAttribute('data-done', 'false')
   await send(page).click()
   await expect(page.locator(`[id="photos-${second.id}"]`)).toBeFocused()
-  await expect(page.getByRole('alert').getByRole('link')).toHaveText([/^Füge mindestens ein Foto hinzu\. · Kugel 2$/])
+  await expect(page.getByRole('alert').getByRole('link')).toHaveText([/^Kugel 2: Füge mindestens ein Foto hinzu\.$/])
   await secondPhotos.locator('input[type="file"]').setInputFiles(photo)
   await expect(secondPhotos).toHaveAttribute('data-done', 'true')
   await send(page).click()

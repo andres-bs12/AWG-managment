@@ -9,6 +9,7 @@ const WaitlistPage = lazy(() => import('./pages/public/WaitlistPage').then(modul
 const BuyPage = lazy(() => import('./pages/public/BuyPage').then(module => ({ default: module.BuyPage })))
 const BuyThanksPage = lazy(() => import('./pages/public/BuyThanksPage').then(module => ({ default: module.BuyThanksPage })))
 const FormPage = lazy(() => import('./pages/public/FormPage').then(module => ({ default: module.FormPage })))
+const PayPage = lazy(() => import('./pages/public/PayPage').then(module => ({ default: module.PayPage })))
 import { HomePage } from './pages/public/HomePage'
 const TrackPage = lazy(() => import('./pages/public/TrackPage').then(module => ({ default: module.TrackPage })))
 const InventoryPage = lazy(() => import('./pages/staff/InventoryPage').then(module => ({ default: module.InventoryPage })))
@@ -22,6 +23,7 @@ const NewSalePage = lazy(() => import('./pages/staff/NewSalePage').then(module =
 const SalesPage = lazy(() => import('./pages/staff/SalesPage').then(module => ({ default: module.SalesPage })))
 const StatsPage = lazy(() => import('./pages/staff/StatsPage').then(module => ({ default: module.StatsPage })))
 const OrderDetailPage = lazy(() => import('./pages/staff/OrderDetailPage').then(module => ({ default: module.OrderDetailPage })))
+const StaffCustomerDetailsPage = lazy(() => import('./pages/staff/StaffCustomerDetailsPage').then(module => ({ default: module.StaffCustomerDetailsPage })))
 const PaintPage = lazy(() => import('./pages/staff/PaintPage').then(module => ({ default: module.PaintPage })))
 
 const OrderLookupPage = lazy(() => import('./pages/staff/OrderLookupPage').then(module => ({ default: module.OrderLookupPage })))
@@ -61,6 +63,7 @@ export default function App() {
               <Route path="/track" element={<TrackPage />} />
               <Route path="/track/:code" element={<TrackPage />} />
               <Route path="/form/:token" element={<FormPage />} />
+              <Route path="/pay/:token" element={<PayPage />} />
             </Route>
             <Route path="/staff/login" element={<LoginPage />} />
             <Route element={<StaffGuard />}>
@@ -81,6 +84,7 @@ export default function App() {
                 <Route path="/staff/sales" element={<SalesPage />} />
                 <Route path="/staff/stats" element={<StatsPage />} />
                 <Route path="/staff/orders/:id" element={<OrderDetailPage />} />
+                <Route path="/staff/orders/:id/details" element={<StaffCustomerDetailsPage />} />
                 <Route path="/staff/orders/:id/paint/:itemId" element={<PaintPage />} />
               </Route>
             </Route>
