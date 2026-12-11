@@ -223,6 +223,10 @@ cruzada; la revisión la hace otro modelo y, si dice «not safe to ship», hay s
   17. Un bloqueo nuevo en un camino compartido (el panel de pago) rompe otros caminos que lo usaban por dentro: el mock
       cobraba al entregar a través del panel. Buscar todas las llamadas antes de bloquear.
   18. Un flag interno (`noEmail`) no sale en vistas públicas; la vista del staff y la pública se construyen aparte.
+  19. Un bloqueo se aplica a lo que de verdad está bloqueado: por adorno, no por pedido (con dos adornos, empezar a
+      pintar uno no impide subir la foto del otro), y nunca se ignora un cambio en silencio si la pantalla lo permite.
+  20. Una condición sobre «filas en revisión» mira también si el pedido sigue marcado: las filas resueltas se quedan
+      en la base para siempre.
 
 ## 7. Staff
 

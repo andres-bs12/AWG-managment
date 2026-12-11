@@ -370,8 +370,11 @@ public class OnlinePaymentService {
                 && "eur".equalsIgnoreCase(session.path("currency").asString(""));
         // Neon, night review: a second page paid while money of another payment waits for review is reviewed too,
         // never recorded on top of money nobody has checked yet (late money of this same payment is still settled).
-        boolean otherMoneyInReview = payments.findByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.REVIEW).stream()
-                .anyMatch(other -> !other.getId().equals(p.getId()) && other.getPaidAt() != null);
+        // Only while the order is still flagged (Mark reviewed or a recorded payment ends it): late money of this same
+        // unconfirmed delayed payment settles, anything else waits for staff.
+        boolean otherMoneyInReview = order.isOnlinePaymentReview() && (p.getStatus() != OnlinePaymentStatus.REVIEW
+                || payments.findByOrderIdAndStatus(order.getId(), OnlinePaymentStatus.REVIEW).stream()
+                        .anyMatch(other -> !other.getId().equals(p.getId()) && other.getPaidAt() != null));
         boolean stillOwed = order.isAwaitingOnlinePayment() && !otherMoneyInReview
                 && p.getAmount().compareTo(order.onlineAmountDue()) == 0;
         if (!amountOk || !stillOwed) {

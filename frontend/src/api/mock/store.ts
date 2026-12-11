@@ -1796,7 +1796,7 @@ function staffDetailsComplete(order: Order, rows: OrderItem[]): boolean {
   if (!customer.phone?.trim() && !customer.noPhone) return false
   if (!customer.email?.trim() && !customer.noEmail) return false
   if (rows.some(row => row.kind === 'custom' && (!row.photos.length || (row.withName && !row.backName?.trim())))) return false
-  return !rows.some(row => row.delivery.kind === 'post') || hasPostAddress(rows)
+  return !rows.some(row => row.delivery.kind !== 'market') || hasPostAddress(rows)
 }
 
 /** Staff save what a remote customer already sent (mirrors FormService.saveCustomerDetails): nothing is required. */
@@ -1806,14 +1806,17 @@ export function saveCustomerDetails(orderId: string, payload: StaffCustomerDetai
   const customer = state.customers.find(row => row.id === order.customerId)
   const items = state.items.filter(row => row.orderId === order.id)
   if (!customer) throw new Error('Form data missing')
-  // Mirrors FormService.saveCustomerDetails: once painting has started, contact and the Post address can still be
-  // corrected, photos can't (a new photo is refused), and item changes are ignored; all is fixed once handed over.
-  const itemsLocked = !view.editable
-  const newPhoto = payload.items.some(incoming => {
+  if (order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || order.paymentReview) {
+    throw sendLinkError('Payment must be confirmed before changing the order.', 409, 'PAYMENT_PENDING')
+  }
+  // Mirrors FormService.saveCustomerDetails: per ornament, once its painting has started its photos and texts are
+  // fixed (a new photo is refused, other changes ignored); contact and the Post address always change until handover.
+  const locked = (row: OrderItem) => Boolean(row.handedOver ?? order.handedOver) || (row.kind === 'custom' && row.productionStatus !== 'not_started')
+  const newPhotoOnLocked = payload.items.some(incoming => {
     const row = items.find(entry => entry.id === incoming.orderItemId)
-    return incoming.photos.some(photo => !row?.photos.some(existing => existing.id === photo.id))
+    return Boolean(row && locked(row)) && incoming.photos.some(photo => !row?.photos.some(existing => existing.id === photo.id))
   })
-  if (order.handedOver || (itemsLocked && newPhoto)) throw sendLinkError('Painting has already started. Contact us to change the details.', 409, 'FORM_LOCKED')
+  if (order.handedOver || newPhotoOnLocked) throw sendLinkError('Painting has already started. Contact us to change the details.', 409, 'FORM_LOCKED')
   payload.items.forEach((incoming, index) => {
     const row = items.find(entry => entry.id === incoming.orderItemId)
     if (!row) throw sendLinkError('Select valid items from this order.', 400, 'VALIDATION', `items[${index}].orderItemId`)
@@ -1833,9 +1836,9 @@ export function saveCustomerDetails(orderId: string, payload: StaffCustomerDetai
       postalCode: address.postalCode.trim(), city: (address.city ?? '').trim() }
     items.filter(row => row.delivery.kind === 'post' || row.delivery.kind === 'vienna').forEach(row => { row.delivery.address = clean })
   }
-  for (const incoming of itemsLocked ? [] : payload.items) {
+  for (const incoming of payload.items) {
     const row = items.find(entry => entry.id === incoming.orderItemId)
-    if (!row) continue
+    if (!row || locked(row)) continue
     row.petName = incoming.petName.trim()
     row.note = incoming.note?.trim() ?? ''
     if (row.withName) row.backName = (incoming.backName ?? '').trim().toUpperCase()
@@ -2313,9 +2316,9 @@ function orderSummary(order: Order): import('../../domain/types').OrderSummary {
 }
 /** Mirrors OrderService.photosMissingPaintDate: first paint day of a personalised ornament without photos, not started. */
 function photosMissingPaintDate(order: Order): string | null {
-  if (order.status === 'CANCELLED' || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review') return null
+  if (order.status === 'CANCELLED' || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || order.paymentReview) return null
   const dates = state.items.filter(item => item.orderId === order.id && item.kind === 'custom' && !item.photos.length
-    && !item.handedOver && item.productionStatus === 'not_started')
+    && !(item.handedOver ?? order.handedOver) && item.productionStatus === 'not_started')
     .map(item => state.blocks.find(block => block.orderItemId === item.id))
     .map(block => state.marketDays.find(day => day.id === block?.marketDayId)?.date)
     .filter((date): date is string => Boolean(date)).sort()
@@ -2323,13 +2326,13 @@ function photosMissingPaintDate(order: Order): string | null {
 }
 /** Mirrors OrderService.postAddressMissing: a parcel still to ship and no address on the order. */
 function postAddressMissing(order: Order): boolean {
-  if (order.status === 'CANCELLED' || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review') return false
+  if (order.status === 'CANCELLED' || order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || order.paymentReview) return false
   const rows = state.items.filter(item => item.orderId === order.id)
-  return rows.some(item => item.delivery.kind === 'post' && !item.handedOver) && !hasPostAddress(rows)
+  return rows.some(item => item.delivery.kind === 'post' && !(item.handedOver ?? order.handedOver)) && !hasPostAddress(rows)
 }
-/** First paint day of the order (mirrors the paintStart condition of the attention queries). */
+/** First paint day of a Post item still to ship (mirrors findPostWithoutAddressPaintingBefore). */
 function firstPaintDate(order: Order): string | null {
-  return state.items.filter(item => item.orderId === order.id)
+  return state.items.filter(item => item.orderId === order.id && item.delivery.kind === 'post' && !(item.handedOver ?? order.handedOver))
     .map(item => state.blocks.find(block => block.orderItemId === item.id))
     .map(block => state.marketDays.find(day => day.id === block?.marketDayId)?.date)
     .filter((date): date is string => Boolean(date)).sort()[0] ?? null

@@ -131,15 +131,15 @@ public class FormService {
     @Transactional
     public CustomerFormViewDto saveCustomerDetails(UUID orderId, StaffCustomerDetailsRequest payload, Map<String, MultipartFile> files) {
         Order order = requireActiveForm(orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found")));
-        // Once painting has started, photos, back names and notes are fixed, but staff can still correct the contact
-        // and add the Post address (a parcel never leaves without one); everything is fixed once handed over.
-        boolean itemsLocked = !isEditable(order);
-        if (order.isUnconfirmedWeb() || order.isHandedOver() || (itemsLocked && files != null && !files.isEmpty())) requireEditable(order);
+        // Per ornament: once its painting has started, its photos, back name and note are fixed (a new photo for it is
+        // refused, other changes to it are ignored); an ornament not started yet still changes. Staff can always correct
+        // the contact and add the Post address (a parcel never leaves without one); everything is fixed once handed over.
+        if (order.isUnconfirmedWeb() || order.isHandedOver()) requireEditable(order);
         if (payload == null) throw new BadRequestException("The request could not be read.");
         applyCustomer(order.getCustomer(), payload.customerName(), payload.phone(), payload.email());
         applyMissing(order.getCustomer(), payload);
         applyAddress(order, payload.address(), false);
-        if (!itemsLocked) applyItems(order, payload.items(), files == null ? Map.of() : files, false);
+        applyItems(order, payload.items(), files == null ? Map.of() : files, false);
         return toView(order, true);
     }
 
@@ -232,6 +232,13 @@ public class FormService {
                 continue;
             }
             int index = indexByItem.get(item.getId());
+            if (!requireComplete && itemLocked(item)) {
+                boolean newPhoto = row.photos() != null && row.photos().stream().anyMatch(ref -> files.containsKey("photo-" + ref.id()));
+                if (newPhoto) {
+                    throw new ConflictException("Painting has already started. Contact us to change the details.").code("FORM_LOCKED");
+                }
+                continue;
+            }
             item.setPetName(row.petName() == null ? "" : row.petName().trim());
             item.setNote(row.note() == null ? "" : row.note().trim());
             if (item.isWithName()) {
@@ -250,6 +257,12 @@ public class FormService {
             }
             replacePhotos(item, photos, files, index);
         }
+    }
+
+    /** Staff details: an ornament whose painting has started (or that was handed over) keeps its photos and texts. */
+    private static boolean itemLocked(OrderItem item) {
+        return item.isHandedOver() || (item.getItemKind() == ItemKind.CUSTOM && item.getProductionStatus() != null
+                && item.getProductionStatus() != com.artwithgab.awg_tracking.enums.ProductionStatus.NOT_STARTED);
     }
 
     private void replacePhotos(OrderItem item, List<FormPhotoRef> photos, Map<String, MultipartFile> files, int index) {

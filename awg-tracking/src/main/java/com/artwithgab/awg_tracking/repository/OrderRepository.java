@@ -88,7 +88,8 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, org.springf
     /** Active Post orders still without an address, with a parcel not shipped whose painting starts before {@code before}. */
     @Query("select distinct o from Order o left join fetch o.customer join o.orderItems i where o.status <> 'CANCELLED' and o.anonymizedAt is null"
             + " and (o.checkoutStatus is null or o.checkoutStatus = com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED)"
-            + " and (o.deliveryAddress.line1 is null or o.deliveryAddress.postalCode is null or o.deliveryAddress.city is null)"
+            + " and (o.deliveryAddress.line1 is null or o.deliveryAddress.postalCode is null or o.deliveryAddress.city is null"
+            + " or trim(o.deliveryAddress.line1) = '' or trim(o.deliveryAddress.postalCode) = '' or trim(o.deliveryAddress.city) = '')"
             + " and i.deliveryKind = com.artwithgab.awg_tracking.enums.DeliveryKind.POST and i.handedOver = false and i.paintStart < :before")
     List<Order> findPostWithoutAddressPaintingBefore(@org.springframework.data.repository.query.Param("before") java.time.LocalDateTime before);
 
