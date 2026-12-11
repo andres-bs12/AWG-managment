@@ -121,7 +121,7 @@ function CustomerPay({ token }: { token: string }) {
     }
   }
 
-  if (loading) return <PublicPage narrow><OrnamentLoader /></PublicPage>
+  if (loading) return <PublicPage variant="status"><OrnamentLoader /></PublicPage>
 
   if (terminal || !pay) {
     return (
@@ -135,7 +135,7 @@ function CustomerPay({ token }: { token: string }) {
 
   if (pay.state === 'settled' || pay.state === 'none') {
     return (
-      <PublicPage narrow>
+      <PublicPage variant="status">
         <div className={styles.page}>
           <PageHeader title={t('formTitle')} />
           <p className={styles.body}>{t('payNothingDue')}</p>
@@ -150,7 +150,7 @@ function CustomerPay({ token }: { token: string }) {
   if (pay.state === 'changed' || pay.state === 'review' || pay.state === 'processing') {
     const key = pay.state === 'changed' ? 'payChanged' : pay.state === 'review' ? 'payReview' : 'payProcessing'
     return (
-      <PublicPage narrow>
+      <PublicPage variant="status">
         <div className={styles.page}>
           <PageHeader title={t('formTitle')} />
           <p className={styles.body} role="status">{t(key)}</p>
@@ -161,7 +161,7 @@ function CustomerPay({ token }: { token: string }) {
 
   if (!pay.available) {
     return (
-      <PublicPage narrow>
+      <PublicPage variant="status">
         <div className={styles.page}>
           <PageHeader title={t('formTitle')} />
           <p className={styles.body} role="status">{t('payUnavailable')}</p>
@@ -192,7 +192,7 @@ function CustomerPay({ token }: { token: string }) {
     : ''
 
   return (
-    <PublicPage narrow>
+    <PublicPage variant="status">
       <div className={styles.page}>
         <PageHeader title={t('formTitle')}>
           <p>{t('payLead')}</p>

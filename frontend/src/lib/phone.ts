@@ -8,3 +8,8 @@ export function phoneValid(value: string): boolean {
   const digits = phone.replace(/\D/g, '').length
   return digits >= PHONE_MIN_DIGITS && digits <= PHONE_MAX_DIGITS
 }
+
+export function telHref(value: string): string | null {
+  const clean = value.trim().replace(/[^\d+]/g, '')
+  return clean.replace(/\D/g, '').length >= PHONE_MIN_DIGITS ? `tel:${clean}` : null
+}

@@ -384,7 +384,7 @@ export function StaffCustomerDetailsPage() {
                   {customItems.length > 1 ? <h2>Ornament {index + 1}{'\u00a0'}of{'\u00a0'}{customItems.length}</h2> : null}
                   <div className={styles.chosen}>
                     <div className={styles.chosenArt}>
-                      <OrnamentPreview color={item.color ?? 'red'} finish={item.finish ?? 'shiny'} withName={item.withName} backName={itemDraft.backName} static />
+                      <OrnamentPreview item={{ color: item.color ?? 'red', finish: item.finish ?? 'shiny', withName: item.withName, backName: itemDraft.backName }} static />
                     </div>
                     <div className={styles.chosenText}>
                       <p className={styles.muted}>Already chosen</p>

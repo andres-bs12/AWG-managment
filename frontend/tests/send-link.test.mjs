@@ -62,6 +62,17 @@ test('missingDetails and formNeeded treat ticked No e-mail / No phone as given',
   })
   assert.deepEqual(elderlyNoEmailNoPhone, [])
   assert.equal(formNeeded(elderlyNoEmailNoPhone), false)
+
+  // Stall placeholder "Walk-in" counts as blank name, not a entered customer name.
+  const walkIn = {
+    customer: { name: 'Walk-in', email: '', phone: '' },
+    items: [baseItem()],
+    needsAddress: false,
+    address: null,
+  }
+  assert.deepEqual(missingDetails(walkIn), ['name', 'email', 'phone', 'photos'])
+  assert.equal(hasAnyCustomerDetails(walkIn), false)
+  assert.equal(presentDetailsSummary(walkIn), 'Nothing yet')
 })
 
 test('missingDetailsText names specific ornaments when only some lack photos', () => {

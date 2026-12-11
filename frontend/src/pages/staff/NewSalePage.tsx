@@ -1,5 +1,5 @@
 import { StaffText } from '../../components/staff/StaffText'
-import { useCallback, useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import { StaffActions } from '../../components/staff/StaffActions'
@@ -238,6 +238,7 @@ export function NewSalePage() {
   const [onlineError, setOnlineError] = useState('')
   const [sentInfo, setSentInfo] = useState<{ via: string; mode: OnlinePaymentMode; amount: number; time: string } | null>(null)
   const [liveBundle, setLiveBundle] = useState<{ order: Order; customer: Customer; items: OrderItem[] } | null>(null)
+  const [bundlePollError, setBundlePollError] = useState('')
   const [paidNote, setPaidNote] = useState('')
   // What this screen recorded, so the done screen can show the balance after a deposit.
   const [paidAmount, setPaidAmount] = useState<number | null>(null)
@@ -440,33 +441,47 @@ export function NewSalePage() {
     return () => { cancelled = true }
   }, [phase, hasCustom, version, planRetry, freeSlotsRetry])
 
-  const loadOrderBundle = useCallback(async (orderId: string) => {
-    try {
-      const bundle = await api.orders.getOrderBundle(orderId)
-      if (mounted.current) {
-        setLiveBundle({ order: bundle.order, customer: bundle.customer, items: bundle.items })
-      }
-    } catch {
-      // Keep the last bundle on background refresh errors.
-    }
-  }, [])
+  const orderId = order?.id
 
-  // Re-read the created order on step 3 (including after returning from Staff details, focus, or every 5s).
+  // Re-read the created order on step 3 without overlapping reads and with backoff on errors.
   useEffect(() => {
-    if (!order || !['customer', 'done'].includes(phase)) return
-    void loadOrderBundle(order.id)
-    const onFocus = () => { if (document.visibilityState === 'visible') void loadOrderBundle(order.id) }
+    if (!orderId || !['customer', 'done'].includes(phase)) return
+    let active = true
+    let reading = false
+    let done = false
+    let failures = 0
+    let timer: number | undefined
+    async function read() {
+      if (!active || reading || done || document.visibilityState === 'hidden') return
+      window.clearTimeout(timer)
+      reading = true
+      try {
+        const bundle = await api.orders.getOrderBundle(orderId!)
+        if (!active) return
+        failures = 0
+        setBundlePollError('')
+        setLiveBundle({ order: bundle.order, customer: bundle.customer, items: bundle.items })
+        const custom = bundle.items.filter(item => item.kind === 'custom')
+        done = custom.length > 0 && custom.every(item => item.formComplete) && !bundle.order.onlinePayment
+      } catch {
+        failures += 1
+        if (active) setBundlePollError('Could not check the customer form. Retrying automatically.')
+      } finally {
+        reading = false
+        if (active && !done) timer = window.setTimeout(() => void read(), Math.min(30_000, 5000 * 2 ** failures))
+      }
+    }
+    const onFocus = () => { if (document.visibilityState === 'visible') void read() }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onFocus)
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void loadOrderBundle(order.id)
-    }, 5000)
+    void read()
     return () => {
+      active = false
+      window.clearTimeout(timer)
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onFocus)
-      window.clearInterval(timer)
     }
-  }, [order, phase, version, loadOrderBundle])
+  }, [orderId, phase])
 
   // Keep deposit defaults synced to the created order total when entering step 3.
   const lastOrderId = useRef<string | null>(null)
@@ -1416,6 +1431,7 @@ export function NewSalePage() {
           {phase === 'delivery' || (onlyFinished && phase === 'done') ? <h2 ref={stepHeading} tabIndex={-1} className={styles.focusHeading}>{title[phase]}</h2> : null}
           {staleNotice ? <p className={styles.hint} role="status">{staleNotice}</p> : null}
           {configError ? <div role="alert"><p>Could not load prices, stock and calendar, so sales are paused. {configError}</p><Button tone="staff" variant="secondary" onClick={() => setConfigRetry(n => n + 1)}>Try again</Button></div> : null}
+          {bundlePollError && (phase === 'customer' || phase === 'done') ? <p className={styles.err} role="alert">{bundlePollError}</p> : null}
           {error ? (
             <p className={styles.err} role="alert">
               {error}
@@ -1753,6 +1769,12 @@ export function NewSalePage() {
                     </Button>
                   </StaffActions>
                 </>
+              ) : null}
+
+              {hasCustom && phase === 'customer' ? (
+                <Button tone="staff" variant="ghost" disabled={busy} onClick={() => openChangeDate()}>
+                  Change date
+                </Button>
               ) : null}
 
               {phase === 'done' && (onlyFinished || payChoice !== 'link') ? (

@@ -14,6 +14,13 @@ export type CustomerDetailsLike = {
 
 const AUSTRIAN_POSTAL_RE = /^\d{4}$/
 const DECIMAL_MONEY_RE = /^\d+([.,]\d{1,2})?$/
+const WALK_IN_NAME = 'Walk-in'
+
+/** Stall orders start with the placeholder name "Walk-in"; treat it as blank until a real name is entered. */
+export function realCustomerName(name: string | null | undefined): string {
+  const trimmed = (name ?? '').trim()
+  return trimmed && trimmed !== WALK_IN_NAME ? trimmed : ''
+}
 
 export function hasValidAddress(address?: Address | null): boolean {
   if (!address) return false
@@ -28,7 +35,7 @@ export function missingDetails(input: CustomerDetailsLike): MissingDetailKey[] {
   const { customer, items, needsAddress, address } = input
   const customItems = items.filter(item => item.kind === 'custom')
   const out: MissingDetailKey[] = []
-  if (!customer.name.trim()) out.push('name')
+  if (!realCustomerName(customer.name)) out.push('name')
   if (!customer.email.trim() && !customer.noEmail) out.push('email')
   if (!customer.phone.trim() && !customer.noPhone) out.push('phone')
   if (customItems.some(item => item.photos.length === 0)) out.push('photos')
@@ -83,7 +90,8 @@ export function presentDetailsSummary(input: CustomerDetailsLike): string {
   const { customer, items, needsAddress, address } = input
   const customItems = items.filter(item => item.kind === 'custom')
   const parts: string[] = []
-  if (customer.name.trim()) parts.push(customer.name.trim())
+  const name = realCustomerName(customer.name)
+  if (name) parts.push(name)
   if (customer.phone.trim()) parts.push('phone')
   else if (customer.noPhone) parts.push('no phone')
   if (customer.email.trim()) parts.push('e-mail')
@@ -108,7 +116,7 @@ export function presentDetailsSummary(input: CustomerDetailsLike): string {
 
 export function hasAnyCustomerDetails(input: CustomerDetailsLike): boolean {
   const { customer, items, address } = input
-  if (customer.name.trim() || customer.phone.trim() || customer.email.trim()) return true
+  if (realCustomerName(customer.name) || customer.phone.trim() || customer.email.trim()) return true
   if (customer.noEmail || customer.noPhone) return true
   if (address && (address.line1.trim() || address.line2?.trim() || address.postalCode.trim() || address.city.trim())) return true
   return items.some(item => item.kind === 'custom' && (item.photos.length > 0 || item.backName.trim() !== '' || item.note.trim() !== ''))

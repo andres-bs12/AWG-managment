@@ -91,7 +91,8 @@ function OrderDetail({ id }: { id: string }) {
       return true
     } catch (err) {
       const code = (err as { code?: string } | null)?.code
-      setActionError(apiError(err, 'en', 'Could not save. Please try again.').text)
+      const msg = err instanceof Error && err.message ? err.message : apiError(err, 'en', 'Could not save. Please try again.').text
+      setActionError(code === 'ONLINE_PAYMENT_ARRIVED' ? 'The customer already paid online.' : msg)
       if (code === 'ONLINE_PAYMENT_ARRIVED') {
         try { setBundle(await api.orders.getOrderBundle(id)) } catch { /* ignore reload failure */ }
       }
@@ -181,7 +182,8 @@ function OrderDetail({ id }: { id: string }) {
       setNotice('Order cancelled.')
     } catch (err) {
       const code = (err as { code?: string } | null)?.code
-      setActionError(apiError(err, 'en', 'Could not cancel order.').text)
+      const msg = err instanceof Error && err.message ? err.message : apiError(err, 'en', 'Could not cancel order.').text
+      setActionError(code === 'ONLINE_PAYMENT_ARRIVED' ? 'The customer already paid online.' : msg)
       setCancelOpen(false)
       if (code === 'ONLINE_PAYMENT_ARRIVED') {
         try { setBundle(await api.orders.getOrderBundle(id)) } catch { /* ignore reload failure */ }
