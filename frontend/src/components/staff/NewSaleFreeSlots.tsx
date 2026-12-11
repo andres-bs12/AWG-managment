@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { LeftToPaintRow, PaymentState } from '../../domain/types'
 import type { FreeSlotsDay } from '../../lib/freeSlots'
@@ -64,6 +64,16 @@ export function NewSaleFreeSlots({
 }: Props) {
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [pickError, setPickError] = useState('')
+  const [pickNotice, setPickNotice] = useState('')
+  // An answer is only for the ornament and list it was asked from: switching to Suggested (this list unmounts) or to
+  // another ornament meanwhile must not place a slot afterwards.
+  const live = useRef({ mounted: true, itemId: currentItem.id })
+  useEffect(() => {
+    const state = live.current
+    state.mounted = true
+    return () => { state.mounted = false }
+  }, [])
+  useEffect(() => { live.current.itemId = currentItem.id }, [currentItem.id])
 
   const keepDates = new Set(
     allDraftItems
@@ -82,7 +92,9 @@ export function NewSaleFreeSlots({
   async function pickSlot(day: FreeSlotsDay, slotStart: number) {
     if (busyKey) return
     const key = `${day.date}:${slotStart}`
+    const askedFor = currentItem.id
     setPickError('')
+    setPickNotice('')
     setBusyKey(key)
     try {
       const otherDraftBusy = allDraftItems
@@ -94,16 +106,22 @@ export function NewSaleFreeSlots({
         afterHour: slotStart,
         extraBusy: otherDraftBusy,
       })
+      if (!live.current.mounted || live.current.itemId !== askedFor) return
       if (!result.ok || !result.slot) {
         setPickError(result.message || `No free hour fits on ${formatStaffShortDate(day.date)}.`)
         onRefresh?.()
         return
       }
-      onPickSlot(currentItem.id, result.slot)
+      // An unpaid web checkout holds an hour this list cannot see: say where the session really went.
+      if (result.slot.date !== day.date || Math.abs(result.slot.startHour - slotStart) > 0.001) {
+        setPickNotice(`${formatHour(slotStart)} is taken. Placed at ${formatStaffShortDate(result.slot.date)} · ${formatHour(result.slot.startHour)}.`)
+        onRefresh?.()
+      }
+      onPickSlot(askedFor, result.slot)
     } catch (err) {
-      setPickError(err instanceof Error && err.message ? err.message : 'Could not check painting capacity.')
+      if (live.current.mounted) setPickError(err instanceof Error && err.message ? err.message : 'Could not check painting capacity.')
     } finally {
-      setBusyKey(null)
+      if (live.current.mounted) setBusyKey(null)
     }
   }
 
@@ -122,6 +140,7 @@ export function NewSaleFreeSlots({
   return (
     <div className={styles.wrap}>
       {pickError ? <p className={styles.err} role="alert">{pickError}</p> : null}
+      {pickNotice ? <p className={styles.hint} role="status"><StaffText>{pickNotice}</StaffText></p> : null}
       <ul className={styles.days} aria-label="Free slots">
         {visibleDays.map(day => {
           const oursOnDay = allDraftItems
