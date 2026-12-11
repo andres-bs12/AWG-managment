@@ -164,8 +164,8 @@ test('custom calendar sale reaches QR, and fresh starts a second custom order wi
   await page.getByRole('dialog', { name: 'Leave this sale?', exact: true }).getByRole('button', { name: 'Keep order & start new sale', exact: true }).click()
   await page.getByRole('button', { name: /Add custom ornament/ }).click()
   await chooseSizes(page)
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.route('**/api/agenda/capacity', route => route.fulfill({ json: { ok: true, slot: { date: today, startHour: 14, endHour: 15 }, remainingHours: 3, message: 'Available' } }))
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: '17:00', exact: true }).click()
   const create = page.getByRole('button', { name: 'Continue', exact: true })
   await expect(create).toBeEnabled()
@@ -222,7 +222,7 @@ test('New sale Back confirms discarding a draft and restores the start choices',
   await expect(progress.locator('[aria-hidden="true"]')).toHaveText(['1', '2', '3'])
   await chooseSizes(page)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await expect(progress.locator('[aria-current="step"]')).toContainText('Pickup')
+  await expect(progress.locator('[aria-current="step"]')).toContainText('Schedule')
   await expect(progress.locator('[aria-hidden="true"]')).toHaveText(['✓', '2', '3'])
   await page.getByRole('button', { name: 'Back to items', exact: true }).click()
 
@@ -313,7 +313,7 @@ test('staff totals use server prices, stock is explicit, and deposit records the
   await page.getByRole('radio', { name: 'Cash', exact: true }).locator('..').click()
   await page.getByLabel(/Deposit received/).fill('17.50')
   await page.getByRole('button', { name: /Done|Mark deposit/ }).filter({ hasText: /Done|17[.,]50/ }).click()
-  const balance = page.getByRole('dialog', { name: 'Balance due', exact: true })
+  const balance = page.getByRole('dialog', { name: 'Balance at pickup', exact: true })
   await expect(balance).toBeVisible()
   await expect(balance).toContainText(/23[.,]50/)
   await balance.getByRole('button', { name: 'Save without handover', exact: true }).click()
@@ -923,8 +923,8 @@ test('after the QR, Back offers Change this sale: the order is cancelled, the it
   await expect(page.getByRole('heading', { name: /^Custom 2 · / })).toBeVisible()
   await chooseSizes(page)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  // Today has room for one painting only: two ornaments go to the next market day.
-  await page.getByText(/^Unused market · Fri,? 4 Dec$/).click()
+  // Today has room for one painting only: two ornaments push ready past today, so the next market day is preselected.
+  await expect(page.getByRole('button', { name: /Unused market · Fri,? 4 Dec/ })).toBeVisible()
   await page.getByRole('button', { name: '17:00', exact: true }).click()
   const create = page.getByRole('button', { name: 'Continue', exact: true })
   await expect(create).toBeEnabled()
@@ -937,6 +937,7 @@ test('after the QR, Back offers Change this sale: the order is cancelled, the it
   expect(second.formToken).not.toBe(first.formToken)
   expect(fixture.saleRequests[1].key).not.toBe(fixture.saleRequests[0].key)
   expect(fixture.saleRequests[1].input.items).toHaveLength(2)
+  expect(fixture.saleRequests[1].input.items.every(row => row.marketDayId === 'spare-0' && row.pickupHour === 17)).toBe(true)
 
   // The customer who still has the first form open is told to scan the new code.
   await page.route('**/api/forms/*', route => route.fulfill({ status: 404, json: { code: 'FORM_CANCELLED', message: 'This order was cancelled.' } }))
@@ -1013,12 +1014,9 @@ test('after the QR, Change date asks first, cancels the order and offers only pi
   await expect.poll(() => fixture.saleRequests.length).toBe(1)
   const firstId = fixture.saleRequests[0].id
 
-  // Only hours from 17:00 leave time to paint (the session must end by the pickup hour).
+  // Painting moves to 16:00-17:00, so pickup cannot start before 17:00 (earlier hours are hidden and 14:00 moves to 17:00).
   await page.route('**/api/agenda/capacity', async route => {
-    const body = route.request().postDataJSON() as { beforeHour?: number }
-    return route.fulfill({ json: body.beforeHour != null && body.beforeHour < 17
-      ? { ok: false, slot: null, remainingHours: 0, message: 'No free paint slot before this handoff.' }
-      : { ok: true, slot: { date: today, startHour: 13, endHour: 14 }, remainingHours: 3, message: 'Available' } })
+    return route.fulfill({ json: { ok: true, slot: { date: today, startHour: 16, endHour: 17 }, remainingHours: 3, message: 'Available' } })
   })
 
   await page.getByRole('button', { name: 'Change date', exact: true }).click()
@@ -1032,21 +1030,18 @@ test('after the QR, Change date asks first, cancels the order and offers only pi
 
   await page.getByRole('button', { name: 'Change date', exact: true }).click()
   await dialog.getByRole('button', { name: 'Cancel order & choose new date', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Pickup and paint', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Painting', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Pickup', exact: true })).toBeVisible()
   expect(fixture.mutations.map(entry => entry.path)).toContain(`/api/orders/${firstId}/cancel`)
 
-  const late = page.getByRole('button', { name: '17:00', exact: true })
-  await expect(late).toBeEnabled()
-  const hours = page.locator('[class*="hours"] button')
-  // The hour chosen before stays pressable and explains why it no longer works; other early hours are disabled.
-  await expect(page.getByText('Pickup 14:00 · no painting time left before it.')).toBeVisible()
-  for (const button of await hours.all()) {
-    const label = (await button.textContent())!.trim()
-    if (Number(label.slice(0, 2)) < 17 && await button.getAttribute('aria-pressed') !== 'true') await expect(button).toBeDisabled()
+  await expect(page.getByText(/^Fri,? 6 Nov · 16:00–17:00$/).first()).toBeVisible()
+  await expect(page.getByText(/^Ready Fri,? 6 Nov · from 17:00$/)).toBeVisible()
+  await expect(page.getByText(/^Pickup moved to Fri,? 6 Nov · 17:00$/)).toBeVisible()
+  for (const early of ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00']) {
+    await expect(page.getByRole('button', { name: early, exact: true })).toHaveCount(0)
   }
-  await late.hover()
-  await expect(page.getByText(/Pickup 17:00 · paint 13:00–14:00/)).toBeVisible()
-  await late.click()
+  const late = page.getByRole('button', { name: '17:00', exact: true })
+  await expect(late).toHaveAttribute('aria-pressed', 'true')
   const create = page.getByRole('button', { name: 'Continue', exact: true })
   await expect(create).toBeEnabled()
   await create.click()
@@ -1054,7 +1049,7 @@ test('after the QR, Change date asks first, cancels the order and offers only pi
   await expect(page.getByRole('button', { name: 'Enlarge customer QR code', exact: true })).toBeVisible()
   await expect.poll(() => fixture.saleRequests.length).toBe(2)
   expect(fixture.saleRequests[1].key).not.toBe(fixture.saleRequests[0].key)
-  expect(fixture.saleRequests[1].input.items).toEqual([expect.objectContaining({ pickupHour: 17, paintStart: 13, paintEnd: 14 })])
+  expect(fixture.saleRequests[1].input.items).toEqual([expect.objectContaining({ pickupHour: 17, paintStart: 16, paintEnd: 17 })])
 })
 
 test('Change date refuses to cancel an order that already has a payment', async ({ page }) => {
@@ -1242,10 +1237,13 @@ test('mock: a full Today cannot be chosen and the market-day choice opens instea
   await expect(page.getByRole('heading', { name: /Custom 1 · (€|Choose size)/ })).toBeVisible()
   await chooseSizes(page)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  const todayOption = page.getByRole('radio', { name: 'Today · full', exact: true })
-  await expect(todayOption).toBeDisabled()
   await expect(page.getByRole('status').filter({ hasText: /Today is full/ })).toBeVisible()
+  const nextDay = page.getByRole('button', { name: /Sun,? 29 Nov/ })
+  await expect(nextDay).toBeVisible()
+  await nextDay.click()
   await expect(page.getByText('Choose market day', { exact: true })).toBeVisible()
+  await expect(page.locator('input[name^="day-"][value="md-28"]')).toHaveCount(0)
+  await expect(page.locator('input[name^="day-"][value="md-29"]')).toBeChecked()
   await axe(page)
 })
 
