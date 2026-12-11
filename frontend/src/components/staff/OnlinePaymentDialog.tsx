@@ -91,8 +91,8 @@ export function OnlinePaymentDialog({
         window.open(waUrl, '_blank', 'noopener,noreferrer')
         await onDone('Online payment requested.')
       } else if (via === 'copy') {
-        await navigator.clipboard.writeText(linkUrl).catch(() => {})
-        await onDone('Online payment requested and link copied.')
+        const copied = await navigator.clipboard.writeText(linkUrl).then(() => true, () => false)
+        await onDone(copied ? 'Online payment requested and link copied.' : 'Online payment requested. Could not copy the link: use Copy link below.')
       } else {
         await onDone('Amount changed.')
       }

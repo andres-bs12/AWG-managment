@@ -43,6 +43,7 @@ import {
 import { formatStaffPostWindow, formatStaffShortDate } from '../../lib/postShipping'
 import { addUtcDays, datesInRange, formatDateLabel, formatHour, hoursOverlap, minutesToHours } from '../../lib/time'
 import { customBasePrice, formatEur, itemCost, type Pricing } from '../../lib/money'
+import { paymentSummary } from '../../lib/paymentSummary'
 import { ORNAMENT_SIZES, sizeLabel } from '../../lib/ornamentSize'
 import {
   balanceLabel,
@@ -1205,10 +1206,16 @@ export function NewSalePage() {
   }
 
   const appliedMove = draft.items.find((item) => item.plannedMove)?.plannedMove
-  const balanceDue = order && paidAmount != null ? Math.max(0, Math.round((order.total - paidAmount) * 100) / 100) : null
   const payChoice = draft.payChoice ?? null
 
   const bundleOrder = liveBundle?.order ?? null
+  // What this screen just recorded, else what the server says: coming back to the done step (e.g. from Customer
+  // details) remounts the page without the local note, and a sale left unpaid must never read as money received.
+  const knownPaid = paidAmount ?? (bundleOrder && bundleOrder.id === order?.id ? paymentSummary(bundleOrder).paid : null)
+  const balanceDue = order && knownPaid != null ? Math.max(0, Math.round((order.total - knownPaid) * 100) / 100) : null
+  const doneNote = paidNote || (knownPaid != null && knownPaid > 0 && bundleOrder?.paymentMethod
+    ? `${formatEur(knownPaid, 'en')} received · ${bundleOrder.paymentMethod === 'cash' ? 'Cash' : 'Card'}`
+    : '')
   const bundleCustomer: Customer = liveBundle?.customer ?? { id: '', name: '', phone: '', email: '' }
   const bundleItems: OrderItem[] = liveBundle?.items ?? draft.items.map(item => ({
     id: item.id,
@@ -1254,8 +1261,8 @@ export function NewSalePage() {
       const amount = requested.onlinePayment?.amountDue ?? onlineDue ?? order.total
       const mode = requested.onlinePayment?.mode ?? onlineMode
       setLiveBundle(current => current ? { ...current, order: requested } : current)
-      setSentInfo({ via: channel === 'whatsapp' ? 'Sent on WhatsApp' : 'Link copied', mode, amount, time: nowTime })
       if (channel === 'whatsapp') {
+        setSentInfo({ via: 'Sent on WhatsApp', mode, amount, time: nowTime })
         const waUrl = buildWhatsAppUrl({
           phone: bundleCustomer.phone,
           linkUrl: customerUrl,
@@ -1265,10 +1272,15 @@ export function NewSalePage() {
         })
         window.open(waUrl, '_blank', 'noopener,noreferrer')
       } else {
-        await navigator.clipboard.writeText(customerUrl).then(() => {
+        // The request is made either way; only say "copied" when the clipboard really took it.
+        const copiedOk = await navigator.clipboard.writeText(customerUrl).then(() => true, () => false)
+        setSentInfo({ via: copiedOk ? 'Link copied' : 'Requested', mode, amount, time: nowTime })
+        if (copiedOk) {
           setCopied(true)
           window.setTimeout(() => setCopied(false), 2000)
-        }).catch(() => { /* Clipboard may be unavailable; the link is still active on the order. */ })
+        } else {
+          setError('Could not copy the link. Tap Copy link to try again.')
+        }
       }
       setDraft(current => ({ ...current, phase: 'done', payChoice: 'link' }))
     } catch (err) {
@@ -1288,9 +1300,10 @@ export function NewSalePage() {
   function copyCustomerLink() {
     if (!customerUrl) return
     void navigator.clipboard.writeText(customerUrl).then(() => {
+      setError('')
       setCopied(true)
       window.setTimeout(() => setCopied(false), 2000)
-    }).catch(() => setError('Could not copy the link. Please select and copy it.'))
+    }).catch(() => setError('Could not copy the link. Tap Copy link to try again.'))
   }
 
   function openChangeDate(target: 'delivery' | 'items' = 'delivery') {
@@ -1791,30 +1804,32 @@ export function NewSalePage() {
               ) : null}
 
               {phase === 'done' && (onlyFinished || payChoice !== 'link') ? (() => {
-                const unpaidDone = paidAmount === 0
+                const unpaidDone = knownPaid === 0
+                // Until the order is read again nothing is claimed: no tick, no amount received.
+                const paidDone = knownPaid != null && knownPaid > 0
                 return (
                   <>
                     <div className={styles.doneCard} role="status">
-                      <span aria-hidden="true" data-neutral={unpaidDone ? 'true' : undefined}>
-                        {unpaidDone ? <ClockBadgeIcon /> : <CheckBadgeIcon />}
+                      <span aria-hidden="true" data-neutral={paidDone ? undefined : 'true'}>
+                        {paidDone ? <CheckBadgeIcon /> : <ClockBadgeIcon />}
                       </span>
                       <div className={styles.doneCardBody}>
-                        <strong>{unpaidDone ? `Saved as unpaid · ${order.code}` : `${order.code} · ${formatEur(order.total, 'en')}`}</strong>
+                        <strong>{unpaidDone ? `Saved as unpaid · ${order.code}` : paidDone ? `${order.code} · ${formatEur(order.total, 'en')}` : order.code}</strong>
                         {unpaidDone ? (
                           <p>{`${balanceLabel(bundleNeedsAddress)} · ${formatEur(order.total, 'en')}`}</p>
-                        ) : paidNote ? (
-                          <p>{paidNote}</p>
+                        ) : paidDone && doneNote ? (
+                          <p>{doneNote}</p>
                         ) : null}
                         {mixedHandedNote ? <p>{mixedHandedNote}</p> : null}
-                        {!unpaidDone && paidAmount != null && paidAmount > 0 && balanceDue != null && balanceDue > 0 ? (
+                        {paidDone && balanceDue != null && balanceDue > 0 ? (
                           <p className={styles.balance}>{`${balanceLabel(bundleNeedsAddress)} · ${formatEur(balanceDue, 'en')}`}</p>
                         ) : null}
                       </div>
                     </div>
                     <StaffActions
                       className={styles.actions}
-                      total={balanceDue != null && paidAmount != null && balanceDue > 0 ? balanceDue : order.total}
-                      totalLabel={paidAmount == null || paidAmount === 0 ? balanceLabel(bundleNeedsAddress) : balanceDue === 0 ? 'Total · paid' : balanceLabel(bundleNeedsAddress)}
+                      total={balanceDue != null && balanceDue > 0 ? balanceDue : order.total}
+                      totalLabel={paidDone && balanceDue === 0 ? 'Total · paid' : balanceLabel(bundleNeedsAddress)}
                     >
                       <Button tone="staff" size="lg" onClick={startOver}>New sale</Button>
                       <ButtonLink to={`/staff/orders/${order.id}`} state={{ from: '/staff/sales/new' }} tone="staff" variant="secondary">
@@ -1829,6 +1844,8 @@ export function NewSalePage() {
                 const livePaid = bundleOrder?.paymentState === 'paid'
                 const liveDeposit = bundleOrder?.paymentState === 'deposit' && !bundleOrder.onlinePayment
                 const liveWaiting = !livePaid && !liveDeposit && Boolean(bundleOrder?.onlinePayment ?? sentInfo)
+                // Back on this step before the order is read again (sentInfo is gone after a remount): say nothing yet.
+                const liveUnknown = !bundleOrder && !sentInfo
                 const amount = bundleOrder?.onlinePayment?.amountDue ?? sentInfo?.amount ?? order.total
                 const mode = bundleOrder?.onlinePayment?.mode ?? sentInfo?.mode ?? onlineMode
                 const paidNow = bundleOrder?.amountPaid ?? 0
@@ -1838,7 +1855,9 @@ export function NewSalePage() {
                     ? `Deposit paid online · ${formatEur(paidNow, 'en')}`
                     : liveWaiting
                       ? `Waiting for payment · ${formatEur(amount, 'en')}`
-                      : 'Online payment stopped'
+                      : liveUnknown
+                        ? order.code
+                        : 'Online payment stopped'
                 const rest = Math.max(0, Math.round((order.total - amount) * 100) / 100)
                 return (
                   <>
