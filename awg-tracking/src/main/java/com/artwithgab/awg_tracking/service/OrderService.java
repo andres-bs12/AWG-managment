@@ -279,9 +279,13 @@ public class OrderService {
                         .orElseThrow(() -> new BadRequestException("Cannot place paint block: no market day"));
                 String movingId = moving == null ? null : moving.getId().toString();
                 boolean clashExisting = s.busyOn(md.getDate(), movingId).stream().anyMatch(b -> Hours.overlap(start, end, b.start(), b.end()));
+                // By count: while the day is open and has a slot left, the session may end after the painting hours.
+                LocalDate paintDay = md.getDate();
+                long sameDayNew = newBlockDates.stream().filter(paintDay::equals).count();
+                boolean slotLeft = s.paintingOpen(paintDay) && s.paintingsOn(paintDay, movingId) + sameDayNew < s.maxPaintings(paintDay);
                 boolean outside = end <= start
                         || start < s.paintingOpenHour(md.getDate()) - Hours.EPS
-                        || end > s.paintingCloseHour(md.getDate()) + Hours.EPS
+                        || end > (slotLeft ? s.latestPaintEnd(paintDay) : s.paintingCloseHour(paintDay)) + Hours.EPS
                         || md.getDate().isBefore(index.today())
                         || (index.isToday(md) && start < index.nowHour())
                         || (move != null && moveDestination.getDate().equals(md.getDate())

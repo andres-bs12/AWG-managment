@@ -29,6 +29,13 @@ async function expectNoOverflow(page: Page) {
     for (const el of document.querySelectorAll<HTMLElement>('main button, main a')) {
       const rect = el.getBoundingClientRect()
       if (rect.width === 0 || rect.height === 0) continue
+      // A row that scrolls sideways on purpose (the Agenda's day strip centres the chosen day) keeps chips off screen.
+      let scrolls = false
+      for (let node = el.parentElement; node && node.tagName !== 'MAIN'; node = node.parentElement) {
+        const overflowX = getComputedStyle(node).overflowX
+        if ((overflowX === 'auto' || overflowX === 'scroll') && node.scrollWidth > node.clientWidth + 1) { scrolls = true; break }
+      }
+      if (scrolls) continue
       if (rect.right > vw + 2 || rect.left < -2) {
         clipped = `${el.textContent?.trim() || el.tagName} (${Math.round(rect.left)}..${Math.round(rect.right)} > ${vw})`
         break
@@ -299,7 +306,7 @@ test('Customer types 5 & 6: Stripe asks for e-mail even with No e-mail ticked, a
   await expect(page.getByText('Stripe asks for the e-mail.')).toHaveCount(0)
 })
 
-test('New sale step 2: Back keeps draft, Free slots assigns tapped slot start time, Painting drives pickup', async ({ page }) => {
+test('New sale step 2: Back keeps draft, Free slots go by count, Painting drives pickup', async ({ page }) => {
   await loginMockStaff(page)
   await page.goto('/staff/sales/new?fresh=1')
   await page.getByRole('button', { name: /\+ Add custom ornament/i }).click()
@@ -313,7 +320,7 @@ test('New sale step 2: Back keeps draft, Free slots assigns tapped slot start ti
   await expect(page.locator('article')).toHaveCount(2)
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  // No "Change" link on Painting card, no −/+ buttons inside Free slots.
+  // No "Change" link on the Painting card.
   await expect(page.getByRole('button', { name: 'Change', exact: true })).toHaveCount(0)
   await expect(page.getByText('Custom 1').first()).toBeVisible()
   await expect(page.getByText('Custom 2').first()).toBeVisible()
@@ -321,20 +328,18 @@ test('New sale step 2: Back keeps draft, Free slots assigns tapped slot start ti
   await page.locator('label', { hasText: 'Free slots' }).click()
   const freeList = page.getByRole('list', { name: 'Free slots' })
   await expect(freeList).toBeVisible()
-  await expect(page.getByRole('button', { name: /Add a slot|Remove a slot/i })).toHaveCount(0)
 
-  // Tapping a later Free slot assigns THAT slot's own start time (not the first hour of the day).
+  // Slots go by count: a free slot is just "Free" and the server gives the hour (details in sale-slots.spec.ts).
   const freeBtns = freeList.getByRole('button', { name: /Free slot on/ })
   const count = await freeBtns.count()
   expect(count).toBeGreaterThan(1)
-  const targetBtn = freeBtns.nth(Math.min(2, count - 1))
-  const targetLabel = (await targetBtn.textContent()) ?? ''
-  const targetHourMatch = targetLabel.match(/\d{2}:\d{2}/)
-  expect(targetHourMatch).toBeTruthy()
-  await targetBtn.click()
-  const oursTile = freeList.locator('[data-ours="true"]').filter({ hasText: 'Custom 1' })
-  await expect(oursTile).toBeVisible()
-  await expect(oursTile).toContainText(targetHourMatch![0])
+  await expect(freeBtns.first()).toHaveText('Free')
+  await freeBtns.nth(Math.min(2, count - 1)).click()
+  // Both ornaments have a slot, so the pickup hour is asked at once.
+  await expect(page.getByRole('dialog').getByRole('heading', { name: /^Pickup / })).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await expect(freeList.locator('[data-ours="true"]').filter({ hasText: 'Custom 1' })).toHaveCount(1)
+  await expect(page.getByText(/^Ready .+ · from \d{2}:\d{2}$/)).toBeVisible()
 
   // Switching back to Suggested restores automatic mode.
   await page.locator('label', { hasText: 'Suggested' }).click()

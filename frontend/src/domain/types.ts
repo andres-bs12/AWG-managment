@@ -335,6 +335,8 @@ export type LeftToPaintRow = {
   marketName: string | null
   /** The order's payment. Optional with older servers. */
   paymentState?: PaymentState
+  /** The market day of a pickup, to change its hour. Optional with older servers; null for Post and Vienna. */
+  handoffMarketDayId?: string | null
 }
 
 /**

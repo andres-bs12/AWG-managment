@@ -41,7 +41,7 @@ import {
   validMarketPickupHours,
 } from '../../lib/newSaleRules'
 import { formatStaffPostWindow, formatStaffShortDate } from '../../lib/postShipping'
-import { addUtcDays, datesInRange, formatDateLabel, formatHour, hoursOverlap, minutesToHours } from '../../lib/time'
+import { addUtcDays, datesInRange, formatDateLabel, formatHour, hoursOverlap, minutesToHours, pickupHourOptions } from '../../lib/time'
 import { customBasePrice, formatEur, itemCost, type Pricing } from '../../lib/money'
 import { ORNAMENT_SIZES, sizeLabel } from '../../lib/ornamentSize'
 import {
@@ -2287,6 +2287,8 @@ function DeliveryCard({
   const [activePaintId, setActivePaintId] = useState<string>(() => paintItems[0]?.id ?? item.id)
   const currentPaintItem = paintItems.find(row => row.id === activePaintId) ?? paintItems[0] ?? item
   const [datePickerOpen, setDatePickerOpen] = useState(false)
+  // A slot was just tapped: the pickup hour is asked right there, once every ornament has its slot.
+  const [hourAsk, setHourAsk] = useState(false)
   const todayIsMarket = Boolean(today && marketDays.some(day => day.id === today.id))
   const unlockedPaintCount = paintItems.filter(row => !row.slotLocked).length
   const todayFull = showPaint && todayIsMarket ? todayPaintingFull(paintingDays, today, Math.max(1, unlockedPaintCount)) : null
@@ -2333,9 +2335,26 @@ function DeliveryCard({
     return rule.open ? `${rule.booked}/${rule.maxPaintings} paintings booked` : 'Painting closed'
   }
 
+  // Asked for, but this pickup has no hour to choose: the question must not pop up later for something else.
+  const hourAskShown = hourAsk && item.delivery.mode === 'market' && Boolean(ready && pickupDay && hours.length)
+  useEffect(() => {
+    if (!hourAsk || hourAskShown) return
+    const timer = window.setTimeout(() => setHourAsk(false), 400)
+    return () => window.clearTimeout(timer)
+  }, [hourAsk, hourAskShown])
+
+  /** A tapped free slot: on to the next ornament still without one, or to the pickup hour when it was the last. */
+  function pickSlotHere(itemId: string, slot: { date: string; startHour: number; endHour: number }) {
+    onPickFreeSlot(itemId, slot)
+    const next = paintItems.find(row => row.id !== itemId && row.paintMode === 'free' && !row.paintDate)
+    if (next) setActivePaintId(next.id)
+    else if (item.delivery.mode === 'market') setHourAsk(true)
+  }
+
   function setMode(mode: DeliveryMode) {
     onModeChange()
     setDatePickerOpen(false)
+    setHourAsk(false)
     if (mode === 'now') {
       onDelivery({
         mode: 'now',
@@ -2520,7 +2539,7 @@ function DeliveryCard({
                           name={`plan-ornament-${item.id}`}
                           value={row.id}
                           checked={row.id === cur.id}
-                          onChange={() => setActivePaintId(row.id)}
+                          onChange={() => { setHourAsk(false); setActivePaintId(row.id) }}
                         />
                         <span>
                           <strong>Custom {customIdx + 1}</strong>
@@ -2554,7 +2573,7 @@ function DeliveryCard({
                 hideLegend
                 name={`plan-mode-${cur.id}`}
                 value={curMode}
-                onChange={next => onPaintMode(cur, next)}
+                onChange={next => { setHourAsk(false); onPaintMode(cur, next) }}
                 options={[
                   { value: 'auto', label: 'Suggested' },
                   { value: 'free', label: 'Free slots' },
@@ -2571,9 +2590,10 @@ function DeliveryCard({
                 allDraftItems={draftPlanItems}
                 lastMarketDate={lastMarketDate}
                 lastPostPaintDate={lastPostPaintDate}
+                marketDays={marketDays}
                 loading={freeSlotsLoading}
                 error={freeSlotsError}
-                onPickSlot={onPickFreeSlot}
+                onPickSlot={pickSlotHere}
                 onRefresh={onRefreshFreeSlots}
               />
             ) : todayBlockedFull && todayCanMakeRoom ? (
@@ -2695,6 +2715,7 @@ function DeliveryCard({
                       manualDay: true,
                     })
                     setDatePickerOpen(false)
+                    setHourAsk(false)
                   }}
                   compact
                   choices={dayChoices.map((d) => {
@@ -2737,6 +2758,40 @@ function DeliveryCard({
             </div>
           ) : null}
         </div>
+      ) : null}
+
+      {hourAskShown && pickupDay ? (
+        <StaffDialog
+          title={`Pickup ${formatStaffShortDate(pickupDay.date)}${showMarketOnSelected && pickupMarketName ? ` · ${pickupMarketName}` : ''}`}
+          onClose={() => setHourAsk(false)}
+        >
+          <div className={styles.hourAsk}>
+            <div className={styles.hourGrid} role="group" aria-label="Pickup hour">
+              {pickupHourOptions(pickupDay.openHour, pickupDay.closeHour).map((hour) => {
+                const possible = hours.includes(hour)
+                const note = possible
+                  ? (hour === hours[0] ? 'suggested' : '')
+                  : pickupDay.date === currentDate && hour < nowHour ? 'already past' : 'not painted yet'
+                return (
+                  <button
+                    key={hour}
+                    type="button"
+                    className={styles.hourChoice}
+                    aria-pressed={item.delivery.pickupHour === hour}
+                    disabled={!possible}
+                    onClick={() => { onDelivery({ ...item.delivery, pickupHour: hour }); setHourAsk(false) }}
+                  >
+                    <strong>{formatHour(hour)}</strong>
+                    {note ? <small>{note}</small> : null}
+                  </button>
+                )
+              })}
+            </div>
+            <div className={styles.hourAskActions}>
+              <Button tone="staff" variant="secondary" onClick={() => { setHourAsk(false); setDatePickerOpen(true) }}>Another day</Button>
+            </div>
+          </div>
+        </StaffDialog>
       ) : null}
     </article>
   )
