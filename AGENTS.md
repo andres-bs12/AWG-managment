@@ -357,6 +357,7 @@ Pedido del dueño: en New sale → «Free slots» los huecos van por cantidad, n
 - **Servidor:** `POST /api/agenda/capacity`, la venta del staff y mover una sesión aceptan, en días posteriores a hoy con hueco libre por cantidad, una sesión que termina después del horario de pintura (hasta 23:45). Hoy, la tienda web y Make room siguen dentro del horario. `LeftToPaintRow.handoffMarketDayId` (día de mercado de la recogida). Editar un mercado solo rechaza horarios que sacan una sesión de ellos. Sin migración. Pruebas: `SlotsByCountApiTests`.
 - **Pantalla:** `components/staff/NewSaleFreeSlots.tsx` (reglas puras en `lib/saleBoard.ts`, pruebas `tests/sale-board.test.mjs` y `e2e/sale-slots.spec.ts` en los siete tamaños staff). Reglas del dueño en §7 de `docs/reglas-aprendidas.md`. La hora de recogida se pregunta en un diálogo de `NewSalePage` al tocar el hueco.
 - **Pendiente de decisión del dueño:** la tienda web planifica el adorno lo más cerca posible de la entrega (`ShopService.plan`); él dijo «lo ponemos en el más temprano y lo calculamos desde ahí». Es otro encargo (toca la tienda pública y el pago).
+- **Revisión cruzada:** Gemini 4 Neon, tres pasadas (9 hallazgos → 4 → 0, «SAFE TO SHIP»); informes en `tasks/audit-results/slots-by-count-gemini-*.md` y lecciones en §8 de `docs/reglas-aprendidas.md`.
 - **Sin verificar:** arrastre con el dedo en un iPad/iPhone real (probado con eventos sintéticos en Chromium).
 
 ## Estado y siguientes tareas
