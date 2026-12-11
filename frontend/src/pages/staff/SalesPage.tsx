@@ -8,14 +8,14 @@ import { Field } from '../../components/ui/Field'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
 import { formatEur } from '../../lib/money'
 import { formatDateLabel } from '../../lib/time'
-import { salePaymentLabel, viennaDate } from '../../lib/sales'
+import { saleDue, salePaymentLabel, viennaDate } from '../../lib/sales'
 import { useStaffRefresh } from '../../lib/useStaffRefresh'
 import { StaffFilters } from '../../components/staff/StaffFilters'
 import { StaffText } from '../../components/staff/StaffText'
 import styles from './SalesPage.module.css'
 
 type Period = 'today' | 'week' | 'all'
-const paymentStates = new Set(['unpaid', 'deposit', 'paid', 'pending', 'review'])
+const paymentStates = new Set(['due', 'unpaid', 'deposit', 'paid', 'pending', 'review', 'cancelled'])
 
 export function SalesPage() {
   const [params, setParams] = useSearchParams()
@@ -34,6 +34,16 @@ export function SalesPage() {
   const busy = response.key !== requestKey
   const error = busy ? '' : response.error
   const result = response.result
+
+  const filterCount = Number(Boolean(state)) + Number(Boolean(source)) + Number(Boolean(market)) + Number(period !== 'all')
+
+  function clearFilters() {
+    const next = new URLSearchParams(params)
+    for (const key of ['state', 'source', 'market', 'period', 'page']) next.delete(key)
+    setParams(next)
+    // The button hides once nothing is filtered: keep the keyboard where the filters are.
+    document.getElementById('sales-state')?.focus()
+  }
 
   function update(key: string, value: string) {
     const next = new URLSearchParams(params)
@@ -76,14 +86,14 @@ export function SalesPage() {
 
   return <section className={styles.page}>
     <h1>Sales</h1>
-    <StaffFilters count={Number(Boolean(state)) + Number(Boolean(source)) + Number(Boolean(market)) + Number(period !== 'all')} inline={
+    <StaffFilters wrap count={filterCount} inline={
       <div className={styles.period}>
         <SegmentedControl legend="Sale date" hideLegend value={period} name="sales-period" onChange={value => update('period', value)} options={[{ value: 'today', label: 'Today' }, { value: 'week', label: '7 days' }, { value: 'all', label: 'All' }]} />
       </div>
     }>
       <div className={styles.filterRow}>
         <Field label="Payment" htmlFor="sales-state"><select id="sales-state" value={state ?? ''} onChange={event => update('state', event.target.value)}>
-          <option value="">All payments</option><option value="unpaid">Unpaid</option><option value="deposit">Deposit paid</option><option value="paid">Paid</option><option value="pending">Checkout pending</option><option value="review">Payment review</option>
+          <option value="">All payments</option><option value="due">Due</option><option value="unpaid">Unpaid</option><option value="deposit">Deposit paid</option><option value="paid">Paid</option><option value="pending">Checkout pending</option><option value="review">Payment review</option><option value="cancelled">Cancelled</option>
         </select></Field>
         <Field label="Source" htmlFor="sales-source"><select id="sales-source" value={source ?? ''} onChange={event => update('source', event.target.value)}>
           <option value="">All sources</option><option value="stall">Stall</option><option value="web">Web</option>
@@ -94,13 +104,16 @@ export function SalesPage() {
           {market && !markets.some(row => row.id === market) ? <option value={market}>Selected market</option> : null}
           {markets.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select></Field>
+        <Button tone="staff" variant="secondary" data-idle={filterCount === 0 || undefined} onClick={clearFilters}>Clear</Button>
       </div>
     </StaffFilters>
     {busy && <p role="status">Loading sales…</p>}
     {error && <div role="alert"><p>{error}</p><Button tone="staff" onClick={() => setRetry(value => value + 1)}>Retry</Button></div>}
     {!busy && !error && result && <>
       {/* Money taken over the whole range and filters (every page), by how it was paid (owner, 2026-11-27). */}
-      {result.received ? <dl className={styles.received} aria-label="Received">
+      {/* Totals only when something is counted: cancelled orders and unconfirmed checkouts are not sales. */}
+      {result.received && result.received.count > 0 ? <dl className={styles.received} aria-label="Totals">
+        <div><dt>{`Total · ${result.received.count} ${result.received.count === 1 ? 'sale' : 'sales'}`}</dt><dd>{formatEur(result.received.total, 'en')}</dd></div>
         <div><dt>Card</dt><dd>{formatEur(result.received.card, 'en')}</dd></div>
         <div><dt>Cash</dt><dd>{formatEur(result.received.cash, 'en')}</dd></div>
         {result.received.other > 0 ? <div><dt>No method</dt><dd>{formatEur(result.received.other, 'en')}</dd></div> : null}
@@ -111,19 +124,21 @@ export function SalesPage() {
         const web = order.source === 'web'
         const market = web ? null : order.soldAtMarketName
         const date = formatDateLabel(viennaDate(order.createdAt))
+        const cancelled = order.status === 'CANCELLED'
+        const unconfirmed = order.checkoutStatus === 'pending' || order.checkoutStatus === 'review'
         return <li key={order.id}>
-          <Link className={styles.sale} to={`/staff/orders/${order.id}`} state={{ from: `/staff/sales?${params}` }}>
+          <Link className={styles.sale} data-cancelled={cancelled || undefined} data-uncounted={cancelled || unconfirmed || undefined} to={`/staff/orders/${order.id}`} state={{ from: `/staff/sales?${params}` }}>
             <div className={styles.identity}><strong className={styles.code}>{order.code}</strong><span>{order.customerName || 'Customer pending'}</span></div>
             {order.saleItems?.length ? <ul className={styles.items} aria-label="Ornaments">{order.saleItems.map(item =>
               <li key={item.id}><SaleItem item={item} /></li>
             )}</ul> : <span className={styles.items}>{order.items} {order.items === 1 ? 'ornament' : 'ornaments'}</span>}
             <div className={styles.location}>
               <span>{web ? 'Web shop' : market || 'Stall'}</span>
-              <span className={styles.meta}><StaffText>{`${market ? 'Stall · ' : ''}${date}${order.status === 'CANCELLED' ? ' · Cancelled' : ''}`}</StaffText></span>
+              <span className={styles.meta}><StaffText>{`${market ? 'Stall · ' : ''}${date}`}</StaffText></span>
             </div>
             <div className={styles.amount}>
               <strong className={styles.total}>{formatEur(order.total, 'en')}</strong>
-              <span className={styles.payment} data-warning={order.checkoutStatus === 'pending' || order.checkoutStatus === 'review' || undefined}><StaffText>{salePaymentLabel(order, amount => formatEur(amount, 'en'))}</StaffText></span>
+              <span className={styles.payment} data-due={saleDue(order) > 0 || undefined} data-warning={!cancelled && unconfirmed || undefined}><StaffText>{salePaymentLabel(order, amount => formatEur(amount, 'en'))}</StaffText></span>
             </div>
           </Link>
         </li>

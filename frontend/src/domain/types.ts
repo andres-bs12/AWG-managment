@@ -147,7 +147,8 @@ export type SaleItemPreview = {
 }
 
 export type SalesFilters = {
-  state?: PaymentState | 'pending' | 'review'
+  /** `due` is unpaid or deposit. A cancelled order is not a sale: it is listed only under `cancelled`, never under a payment state. */
+  state?: PaymentState | 'pending' | 'review' | 'cancelled' | 'due'
   source?: 'stall' | 'web'
   /** Market id: stall sales whose ornaments were sold at that market. */
   market?: string
@@ -158,8 +159,8 @@ export type SalesFilters = {
   size?: number
 }
 /** `received` sums money taken across every page of the filters (cancelled and unconfirmed web left out). */
-/** `due` is what is still to collect on those same sales. */
-export type SalesReceived = { card: number; cash: number; other: number; due: number }
+/** `due` is what is still to collect on those same sales, `total` what they were sold for and `count` how many they are. */
+export type SalesReceived = { card: number; cash: number; other: number; due: number; total: number; count: number }
 export type SalesPage = { orders: OrderSummary[]; page: number; size: number; totalElements: number; totalPages: number; received: SalesReceived }
 
 export type Order = {
