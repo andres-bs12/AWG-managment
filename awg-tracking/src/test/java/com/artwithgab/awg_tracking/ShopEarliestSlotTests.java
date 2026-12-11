@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * The web shop paints an order in the earliest free painting slot and works out the handoff from there (owner,
@@ -62,6 +63,7 @@ class ShopEarliestSlotTests extends ApiTestSupport {
                     String id = "cs_test_earliest_" + SESSION.incrementAndGet();
                     return new StripeClient.Session(id, "https://checkout.stripe.test/" + id);
                 });
+        when(stripe.expireOrReconcile(anyString())).thenReturn("expired");
     }
 
     private static List<Map<String, Object>> shapes(boolean... withName) {
@@ -171,6 +173,44 @@ class ShopEarliestSlotTests extends ApiTestSupport {
                 .containsExactlyInAnyOrder(at(WED, 10, 0), at(THU, 10, 0), at(THU, 11, 0));
         assertThat(items).filteredOn(OrderItem::isWithName).singleElement()
                 .satisfies(named -> assertThat(named.getPaintEnd()).isEqualTo(at(WED, 11, 15)));
+    }
+
+    @Test
+    void aCheckoutLeftUnpaidGivesItsEarlySlotBack() throws Exception {
+        MvcResult left = checkout("one@example.com", DEC_SAT, null, false);
+        assertThat(itemsOf(left).getFirst().getPaintStart()).isEqualTo(at(WED, 10, 0));
+        String code = read(left, "$.orderCode");
+        mvc.perform(withIp(post("/api/shop/checkout/" + code + "/abandon")).header("X-Form-Token", this.<String>read(left, "$.formToken")))
+                .andExpect(status().isNoContent());
+        assertThat(orders.findByCodeIgnoreCase(code)).isEmpty();
+
+        // The next order gets the same first slot: no hole stays behind.
+        assertThat(itemsOf(checkout("two@example.com", DEC_SAT, null, false)).getFirst().getPaintStart())
+                .isEqualTo(at(WED, 10, 0));
+    }
+
+    @Test
+    void aShorterOrnamentFillsAnEarlierGapAndThePickupWaitsForTheLastSession() throws Exception {
+        // A stall opens on Thu 26 Nov too, so Thursday could be a pickup day. Wed 25 Nov has one hour left
+        // (11:00-12:00): the named ornament (75 min, planned first) goes to Thursday, the plain one fills Wednesday.
+        // The last session is on Thursday, so pickups start on Fri 27 Nov, and checkout agrees.
+        String staff = login();
+        mvc.perform(post("/api/markets").header("Authorization", bearer(staff)).contentType(MediaType.APPLICATION_JSON)
+                        .content(json(MarketApiTests.marketBody("Thursday stall", THU, 12, 19))))
+                .andExpect(status().isOk());
+        saleOk(staff, customItem(false, WED, 10.0, 11.0, "market", dayId(staff, SAT), 14.0));
+
+        assertThat(pickupDates(false)).first().isEqualTo(THU);
+        assertThat(pickupDates(true, false)).first().isEqualTo(FRI);
+        MvcResult tooEarly = checkout("eva@example.com", THU, null, true, false);
+        assertThat(tooEarly.getResponse().getStatus()).isEqualTo(409);
+        assertThat(this.<String>read(tooEarly, "$.code")).isEqualTo("DAY_FULL");
+
+        List<OrderItem> items = itemsOf(checkout("eva@example.com", FRI, null, false, true));
+        assertThat(items).filteredOn(OrderItem::isWithName).singleElement()
+                .satisfies(named -> assertThat(named.getPaintStart()).isEqualTo(at(THU, 12, 0)));
+        assertThat(items).filteredOn(item -> !item.isWithName()).singleElement()
+                .satisfies(plain -> assertThat(plain.getPaintStart()).isEqualTo(at(WED, 11, 0)));
     }
 
     @Test

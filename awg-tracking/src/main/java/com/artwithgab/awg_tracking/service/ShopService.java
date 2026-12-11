@@ -204,12 +204,16 @@ public class ShopService {
         LocalDate paintFrom = props.post().paintFrom();
         // Painting starts on paintFrom at the earliest, so the parcel is ready that day at the soonest.
         if (paintFrom != null && readyOn.isBefore(paintFrom)) readyOn = paintFrom;
+        // The ornaments go in the earliest free slots whatever the collection, so they are planned once: the
+        // parcel leaves with the first collection after the last of those sessions.
+        List<HourSpanDto> slots = plan(snapshot, last, durations, paintFrom);
+        if (slots == null) return Optional.empty();
+        LocalDate painted = lastPaintDate(slots).orElse(null);
         for (var candidate = shipping.windowAfter(readyOn); candidate.isPresent();
              candidate = shipping.windowAfter(candidate.get().collectionDate())) {
             var window = candidate.get();
             if (window.collectionDate().isAfter(last)) break;
-            List<HourSpanDto> slots = plan(snapshot, window.collectionDate(), durations, paintFrom);
-            if (slots != null) return Optional.of(new ShippingPlan(window, slots));
+            if (painted == null || window.collectionDate().isAfter(painted)) return Optional.of(new ShippingPlan(window, slots));
         }
         return Optional.empty();
     }
@@ -230,9 +234,9 @@ public class ShopService {
         // The ornaments go in the earliest free slots whatever the pickup day (owner, 2026-12-11), so one plan
         // answers every day: checkout plans the same slots, and they fit before a day exactly when the last of
         // them is painted before it.
-        List<HourSpanDto> slots = plan(s, last.plusDays(1), durations);
+        List<HourSpanDto> slots = plan(s, last, durations);
         if (slots == null) return out;
-        LocalDate painted = slots.stream().map(slot -> LocalDate.parse(slot.date())).max(Comparator.naturalOrder()).orElse(today);
+        LocalDate painted = lastPaintDate(slots).orElse(today);
         for (LocalDate d = first; !d.isAfter(last); d = d.plusDays(1)) {
             // Painting is always on an earlier day, so every stall open that day can hand it over
             // (owner, 2026-11-27: Gaby paints at FRANCIS and the piece is taken to Baden).
@@ -318,6 +322,11 @@ public class ShopService {
             slots.add(found);
         }
         return slots;
+    }
+
+    /** The slots are in ornament order (longest first), not in date order: a shorter one may fill an earlier gap. */
+    private static Optional<LocalDate> lastPaintDate(List<HourSpanDto> slots) {
+        return slots.stream().map(slot -> LocalDate.parse(slot.date())).max(Comparator.naturalOrder());
     }
 
     private static List<Double> durations(List<? extends Object> items) {

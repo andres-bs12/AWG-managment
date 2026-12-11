@@ -172,6 +172,23 @@ test('planPostShipping paints in the earliest free slot and ships with the first
   })
   assert.deepEqual(late.slots, [{ date: '2026-12-05', startHour: 12, endHour: 13 }])
   assert.equal(late.quote.collectionDate, '2026-12-09')
+
+  // A longer lead time delays the collection, not the painting: ordered Sun 29 Nov with three lead days,
+  // painted Mon 30 Nov all the same, collected Fri 4 Dec instead of Tue 1 Dec.
+  const order = { today: '2026-11-29', items: [{ kind: 'custom', withName: false }], findSlot: openAll }
+  assert.equal(planPostShipping(order).quote.collectionDate, '2026-12-01')
+  const lead = planPostShipping({ ...order, leadDays: 3 })
+  assert.deepEqual(lead.slots, [{ date: '2026-11-30', startHour: 10, endHour: 11 }])
+  assert.equal(lead.quote.collectionDate, '2026-12-04')
+
+  // The paint floor still holds: nothing is painted before Wed 25 Nov.
+  const floor = planPostShipping({
+    today: '2026-11-20',
+    items: [{ kind: 'custom', withName: false }],
+    findSlot: openAll,
+  })
+  assert.deepEqual(floor.slots, [{ date: '2026-11-25', startHour: 10, endHour: 11 }])
+  assert.equal(floor.quote.collectionDate, '2026-11-27')
 })
 
 test('formats arrival ranges in German and English per contract', () => {

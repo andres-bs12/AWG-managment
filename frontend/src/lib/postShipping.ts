@@ -170,7 +170,7 @@ export type PlannedPaintSlot = { date: string; startHour: number; endHour: numbe
 /**
  * Pure Post shipping planner mirroring `ShopService.planShipping` + `ShopService.plan`:
  * sorts custom ornaments longest duration first (1.25h with name, 1.0h without) and gives each
- * the earliest free painting slot, not before `today + leadDays` (owner, 2026-12-11). The parcel
+ * the earliest free painting slot, not before tomorrow or `paintFrom` (owner, 2026-12-11). The parcel
  * leaves with the first collection after the last of those sessions: painting is always on a day
  * strictly before the collection day.
  */
@@ -190,8 +190,9 @@ export function planPostShipping(input: {
   const leadDays = Math.max(1, input.leadDays ?? 1)
   const maxDaysAhead = input.maxDaysAhead ?? 60
   const lastCollection = addUtcDays(input.today, maxDaysAhead)
-  const leadFloor = addUtcDays(input.today, leadDays)
-  const notBefore = config.paintFrom && config.paintFrom > leadFloor ? config.paintFrom : leadFloor
+  // Painting starts tomorrow whatever the lead time: `leadDays` only delays the collection (like the server).
+  const tomorrow = addUtcDays(input.today, 1)
+  const notBefore = config.paintFrom && config.paintFrom > tomorrow ? config.paintFrom : tomorrow
   const readyFloor = addUtcDays(input.today, leadDays - 1)
   const durations = input.items
     .filter(item => item.kind === 'custom')
