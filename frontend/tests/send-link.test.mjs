@@ -17,6 +17,7 @@ import {
   isValidDeposit,
   missingDetails,
   missingDetailsText,
+  onlinePaymentOverdue,
   parseDepositInput,
   presentDetailsSummary,
   safeFreeSlotDays,
@@ -240,4 +241,17 @@ test('Send link components never hard-code euro amounts', () => {
     if (matches) violations.push(`${rel}: ${matches.join(', ')}`)
   }
   assert.deepEqual(violations, [])
+})
+
+test('onlinePaymentOverdue: only a request 48 hours old or more is "No online payment · 2 days"', () => {
+  const now = Date.parse('2026-12-11T12:00:00Z')
+  assert.equal(onlinePaymentOverdue(null, now), false)
+  assert.equal(onlinePaymentOverdue(undefined, now), false)
+  assert.equal(onlinePaymentOverdue('2026-12-11T11:00:00Z', now), false)
+  assert.equal(onlinePaymentOverdue('2026-12-09T12:00:01Z', now), false)
+  assert.equal(onlinePaymentOverdue('2026-12-09T12:00:00Z', now), true)
+  // Server timestamps without a zone are UTC.
+  assert.equal(onlinePaymentOverdue('2026-12-09T11:00:00', now), true)
+  assert.equal(onlinePaymentOverdue('2026-12-10T11:00:00', now), false)
+  assert.equal(onlinePaymentOverdue('not a date', now), false)
 })

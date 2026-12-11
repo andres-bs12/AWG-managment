@@ -141,6 +141,17 @@ export function defaultDeposit(total: number): string {
   return (Math.round(total * 50) / 100).toFixed(2)
 }
 
+/** Same window as the server's Needs attention rule: a request older than 48 hours and still unpaid. */
+export const ONLINE_PAYMENT_ATTENTION_MS = 48 * 3600 * 1000
+
+/** True when an open online-payment request was sent 48 hours ago or more (timestamps without a zone are UTC). */
+export function onlinePaymentOverdue(requestedAt: string | null | undefined, now = Date.now()): boolean {
+  if (!requestedAt) return false
+  const iso = requestedAt.endsWith('Z') || /[+-]\d\d:\d\d$/.test(requestedAt) ? requestedAt : `${requestedAt}Z`
+  const sent = Date.parse(iso)
+  return Number.isFinite(sent) && now - sent >= ONLINE_PAYMENT_ATTENTION_MS
+}
+
 export function balanceLabel(hasPost: boolean): string {
   return hasPost ? 'Balance before shipping' : 'Balance at pickup'
 }

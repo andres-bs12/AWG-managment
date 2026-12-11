@@ -6,6 +6,7 @@ import type { OrderSummary } from '../../domain/types'
 import { useStaffRefresh } from '../../lib/useStaffRefresh'
 import { formatEur } from '../../lib/money'
 import { formatStaffShortDate } from '../../lib/postShipping'
+import { onlinePaymentOverdue } from '../../lib/sendLink'
 import { formatDateLabel } from '../../lib/time'
 import { Field } from '../../components/ui/Field'
 import { Button } from '../../components/ui/Button'
@@ -18,7 +19,8 @@ const PAYMENT_LABEL: Record<string, string> = { unpaid: 'Unpaid', deposit: 'Depo
 function attentionReasons(row: OrderSummary): string[] {
   const reasons: string[] = []
   if (row.onlinePaymentReview || row.checkoutStatus === 'review') reasons.push('Check payment in Stripe')
-  if (row.awaitingOnlinePayment) reasons.push('No online payment · 2 days')
+  // Needs attention also lists open requests for other reasons (photos, address): only an old one is "2 days".
+  if (row.awaitingOnlinePayment && onlinePaymentOverdue(row.onlinePaymentRequestedAt)) reasons.push('No online payment · 2 days')
   if (row.photosMissingPaintDate) reasons.push(`No photos · paints ${formatStaffShortDate(row.photosMissingPaintDate)}`)
   if (row.postAddressMissing) reasons.push('No Post address')
   if (row.needsReview) reasons.push('New web order — mark reviewed')
