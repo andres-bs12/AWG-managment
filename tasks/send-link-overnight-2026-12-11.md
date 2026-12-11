@@ -33,8 +33,11 @@ worktree `send-link-ui`). Prototipo: https://claude.ai/artifact/RGabYCb9x1AUAx6n
   `claude-ui-review-brief.md` del scratchpad (incluye bloquear por adorno en la página de Customer details). Luego: revisión de Claude del diff de Neon
   (`git diff 912901d..HEAD -- frontend/src`, pantalla por pantalla con el navegador a 390 y 1180 px); segunda pasada
   de Gemini sobre `e977a94` cuando vuelva su cuota.
-- [ ] 5. Revisión UX y de textos con Gemini (pantalla por pantalla, con las reglas del dueño); acordar y aplicar.
-- [ ] 6. Revisión de lógica con Gemini del backend desde `66437cb` y de la paridad del mock; corregir.
+- [x] 4c. Revisión de Claude del código de Neon (agente, 07:00): 14 defectos arreglados en 8 commits (`227c01b`..
+  `9e889bd`). Pendiente de probar en iPad real: «Send on WhatsApp» y «Copy link» abren/copian después de esperar
+  al servidor y Safari podría bloquearlos. Suite completa en curso (`e2e-full-ui3.log`).
+- [x] 5. Revisión UX y de textos con Gemini: 42 decisiones (4 rechazadas) aplicadas por Neon y revisadas por Claude.
+- [x] 6. Revisión de lógica con Gemini: 3 bloqueos y 4 a corregir, arreglados en `e977a94`.
 - [x] 7. Segunda pasada de Gemini sobre los arreglos (1 bloqueo, 4 a corregir, 2 menores): arreglados en `2a61477`
   (454 pruebas). Bloqueo: el guardia de revisión miraba filas ya resueltas. También bloqueo por adorno en Customer
   details y paridad del mock. Panel de pago: con enlace abierto se puede registrar dinero en revisión (`5dc6dd8`).
