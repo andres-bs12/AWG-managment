@@ -198,6 +198,7 @@ export function NewSalePage() {
   const { activeMarket, activeMarketDay, stalls } = useStaffMarket()
   const version = useStaffRefresh()
   const [prices, setPrices] = useState<Pricing | null>(null)
+  const configLoaded = useRef(false)
   const [finishedWithCustom, setFinishedWithCustom] = useState(true)
   const [inventory, setInventory] = useState<InventoryItem[]>([])
   const [marketStock, setMarketStock] = useState<{ key: string; rows: MarketOrnament[] | null; error: string } | null>(null)
@@ -314,7 +315,10 @@ export function NewSalePage() {
       api.inventory.list(),
       api.prices.get().catch(() => null),
     ]).then(async ([m, d, agenda, config, stock, serverPrices]) => {
-      if (!active) return
+      // A newer load replaces this one, except before anything has loaded: when the data changes often (another
+      // iPad, polling), every load was cancelled by the next and Continue kept saying prices were still loading.
+      if (!active && configLoaded.current) return
+      configLoaded.current = true
       if (![config.customPrice, config.customMediumPrice, config.finishedPrice, config.nameExtra].every(Number.isFinite)) throw new Error('Server prices are unavailable. Retry before creating a sale.')
       setPrices({
         customPrice: config.customPrice,
