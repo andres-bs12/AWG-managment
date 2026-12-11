@@ -365,7 +365,7 @@ test('title and lead are the same short, friendly text for one or several orname
   const lead = page.locator('main header h1 + *')
   const cases: [string, string][] = [
     ['view.item = { ...view.item, withName: false }; view.items = [view.item]; view.alreadySubmitted = false; return view', 'Danke für deine Bestellung! Damit ich dein Motiv malen kann, brauche ich nur noch ein paar Angaben von dir.'],
-    ["view.items = [view.item, { ...view.item, id: 'orn-second', withName: false }]; view.alreadySubmitted = false; return view", 'Danke für deine Bestellung! Damit ich dein Motiv malen kann, brauche ich nur noch ein paar Angaben von dir.'],
+    ["view.items = [view.item, { ...view.item, id: 'orn-second', withName: false }]; view.alreadySubmitted = false; return view", 'Danke für deine Bestellung! Damit ich deine Motive malen kann, brauche ich nur noch ein paar Angaben von dir.'],
     ['view.alreadySubmitted = true; return view', 'Danke, ich habe alles! Du kannst es noch ändern, bis ich mit dem Malen beginne.'],
   ]
   for (const [patch, text] of cases) {
@@ -663,7 +663,7 @@ test('two ornaments keep fixed variants, independent details and the bought name
   await expect(secondPhotos).toHaveAttribute('data-done', 'false')
   await send(page).click()
   await expect(page.locator(`[id="photos-${second.id}"]`)).toBeFocused()
-  await expect(page.getByRole('alert').getByRole('link')).toHaveText([/^Füge mindestens ein Foto hinzu\. · Kugel 2$/])
+  await expect(page.getByRole('alert').getByRole('link')).toHaveText([/^Kugel 2: Füge mindestens ein Foto hinzu\.$/])
   await secondPhotos.locator('input[type="file"]').setInputFiles(photo)
   await expect(secondPhotos).toHaveAttribute('data-done', 'true')
   await send(page).click()

@@ -47,7 +47,7 @@ test('staff sells three ready pieces for a discounted total', async ({ page }) =
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   const done = page.getByRole('status').filter({ hasText: /AWG/ })
   await expect(done).toContainText('€90.00')
-  await expect(done).toContainText('received · cash')
+  await expect(done).toContainText('received · Cash')
   if (process.env.PW_DISCOUNT_SHOTS) await page.screenshot({ path: `${process.env.PW_DISCOUNT_SHOTS}/discount-done-${test.info().project.name}.png`, animations: 'disabled' })
 
   // The customer's Track page lists the pieces at list price, so the discount is its own line and the receipt adds up.

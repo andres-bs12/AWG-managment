@@ -6,8 +6,18 @@ const DEMO_NOW = new Date('2026-11-28T10:00:00Z')
 async function loginMockStaff(page: Page) {
   await page.clock.setFixedTime(DEMO_NOW)
   await page.addInitScript(() => {
-    localStorage.setItem('awg-staff-token', 'mock.staff-gaby.send-link')
-    localStorage.setItem('awg-active-market-id', 'mkt-rathaus')
+    if (!sessionStorage.getItem('test-as-customer')) {
+      localStorage.setItem('awg-staff-token', 'mock.staff-gaby.send-link')
+      localStorage.setItem('awg-active-market-id', 'mkt-rathaus')
+    }
+  })
+}
+
+async function switchToCustomer(page: Page) {
+  await page.evaluate(() => {
+    sessionStorage.setItem('test-as-customer', '1')
+    localStorage.removeItem('awg-staff-token')
+    localStorage.setItem('awg-locale', 'de')
   })
 }
 
@@ -50,17 +60,23 @@ async function createCustomSaleToStep3(
     }
   }
   await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByRole('heading', { level: 2, name: /Pickup and paint|Post shipping and paint/ })).toBeVisible()
+  // Step 2 is "Schedule", with no extra heading above the card, and cards ordered Pickup or Post -> Painting -> Pickup/Post.
+  await expect(page.getByText('Schedule', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 2, name: /Pickup and paint|Post shipping and paint/ })).toHaveCount(0)
+  await expect(page.locator('legend', { hasText: 'Pickup or Post' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Painting', exact: true })).toBeVisible()
 
   if (opts.post) {
-    await page.locator('label', { hasText: /^Post \(/ }).click()
+    await page.locator('label', { hasText: /^Post · \+€/ }).click()
+    await expect(page.getByRole('heading', { name: 'Post shipping', exact: true })).toBeVisible()
     // Step 2 never asks for the Post address.
     await expect(page.getByRole('heading', { name: 'Shipping address' })).toHaveCount(0)
     await expect(page.locator('#post-line1')).toHaveCount(0)
   } else {
-    // Pick the first enabled pickup hour.
-    const hourBtn = page.locator('button:not([disabled])').filter({ hasText: /^\d{2}:00$/ }).first()
-    await hourBtn.click()
+    // Painting drives pickup: first possible day and hour are preselected automatically, with no disabled grey hours.
+    await expect(page.getByRole('heading', { name: 'Pickup', exact: true })).toBeVisible()
+    await expect(page.getByText(/^Ready .+ · from \d{2}:\d{2}$/)).toBeVisible()
+    await expect(page.locator('button[disabled]').filter({ hasText: /^\d{2}:00$/ })).toHaveCount(0)
   }
 
   if (opts.discount) {
@@ -71,22 +87,40 @@ async function createCustomSaleToStep3(
   const continueBtn = page.getByRole('button', { name: 'Continue', exact: true })
   await expect(continueBtn).toBeEnabled()
   await continueBtn.click()
-  await expect(page.getByRole('heading', { name: 'Customer details', exact: true })).toBeVisible()
   await expect(page.getByText('How does the customer pay?')).toBeVisible()
-  // "Fill on this device instead" is gone.
+  await expect(page.getByRole('heading', { name: 'Customer details', exact: true })).toBeVisible()
+  // Payment choice sits above Customer details, and empty details never say "Nothing yet".
+  const payY = await page.getByText('How does the customer pay?').boundingBox().then(b => b?.y ?? 0)
+  const detailsY = await page.getByRole('heading', { name: 'Customer details', exact: true }).boundingBox().then(b => b?.y ?? 0)
+  expect(payY).toBeLessThan(detailsY)
+  await expect(page.getByText('Nothing yet')).toHaveCount(0)
   await expect(page.getByText(/Fill on this device instead/i)).toHaveCount(0)
 }
 
-test('Customer type 1: elderly with Post filled by staff (No e-mail + No phone) + Here → no QR', async ({ page }) => {
+test('Customer type 1: elderly Post + Staff Customer details polish (validation, Back flush, compact line) + Here → no QR', async ({ page }) => {
   await loginMockStaff(page)
   await createCustomSaleToStep3(page, { post: true })
 
   await page.getByRole('button', { name: 'Add details and photos' }).click()
   await expect(page.getByRole('heading', { level: 1, name: /Customer details · AWG/ })).toBeVisible()
+  // Compact ornament line, Contact heading, no "Already chosen" or bottom Pickup/Shipping summary.
+  await expect(page.getByText('Already chosen')).toHaveCount(0)
+  await expect(page.getByText(/Big 10 cm\s*·\s*Red\s*·\s*Shiny/)).toBeVisible()
+  await expect(page.getByRole('heading', { level: 2, name: 'Contact' })).toBeVisible()
+  await expect(page.locator('dt', { hasText: /^(Pickup|Shipping)$/ })).toHaveCount(0)
 
   await page.locator('input[type="file"]').first().setInputFiles(photo)
   await expect(page.getByText('1 of 6 photos')).toBeVisible()
   await page.getByLabel('Name', { exact: true }).fill('Oma Grete')
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+
+  // Invalid e-mail clears "Saved" and blocks top ‹ Back just like Done.
+  await page.getByLabel('E-mail', { exact: true }).fill('not-an-email')
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toHaveCount(0)
+  await page.getByRole('button', { name: /Back/ }).click()
+  await expect(page.getByText('Enter a valid e-mail.')).toBeVisible()
+  await expect(page).toHaveURL(/\/details/)
+
   await page.getByRole('checkbox', { name: 'No e-mail' }).check()
   await expect(page.getByLabel('E-mail', { exact: true })).toBeDisabled()
   await page.getByRole('checkbox', { name: 'No phone' }).check()
@@ -101,38 +135,45 @@ test('Customer type 1: elderly with Post filled by staff (No e-mail + No phone) 
   await expect(page.getByText(/Oma Grete.*no phone.*no e-mail.*1 photo.*address/i)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Edit details and photos' })).toBeVisible()
 
-  // Select Here: everything is given (No e-mail & No phone count as given), so NO QR card!
+  // Select Here: everything is given (No e-mail & No phone count as given), so NO QR inside Customer details!
   await page.locator('label', { hasText: 'HereCash or card' }).click()
-  await expect(page.getByRole('heading', { name: 'Customer fills the rest' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Enlarge customer QR code' })).toHaveCount(0)
   await page.locator('label', { hasText: /^Cash$/ }).click()
   await page.getByRole('button', { name: /^Mark paid · / }).click()
+  await expect(page.getByText(/received · Cash/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'New sale' }).last()).toBeVisible()
 })
 
-test('Customer types 2 & 3: QR at stall and paid but took the QR home', async ({ page }) => {
+test('Customer types 2 & 3: inline QR in Customer details, Leave unpaid neutral state, Leave dialog on Back', async ({ page }) => {
   await loginMockStaff(page)
   await createCustomSaleToStep3(page, { withName: true })
 
-  // Type 2: Here with nothing entered → QR card shown with Missing list.
+  // Back on step 3 after order exists opens "Leave this sale?" dialog.
+  await page.getByRole('button', { name: /Back/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Leave this sale?' })).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+
+  // Type 2: Here with missing details → QR sits inside the single Customer details card (no second card).
   await page.locator('label', { hasText: 'HereCash or card' }).click()
-  await expect(page.getByRole('heading', { name: 'Customer fills the rest' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Enlarge customer QR code' })).toBeVisible()
   await expect(page.getByText(/Missing: name, e-mail, phone, photos, name on the back\./)).toBeVisible()
 
-  // Type 3: Paid at the stall while details are still missing → QR stays visible on done, and Order detail offers form link.
-  await page.locator('label', { hasText: /^Cash$/ }).click()
-  await page.getByRole('button', { name: /^Mark paid · / }).click()
-  await expect(page.getByRole('heading', { name: 'Customer fills the rest' })).toBeVisible()
-  await page.getByRole('link', { name: 'Open order' }).click()
+  // Leave unpaid shows neutral done state ("Saved as unpaid · AWG…").
+  await page.locator('label', { hasText: /^Unpaid$/ }).click()
+  await page.getByRole('button', { name: 'Leave unpaid' }).click()
+  await expect(page.getByText(/Saved as unpaid · AWG/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Enlarge customer QR code' })).toBeVisible()
 
+  // Open order → Customer details card offers form link + QR toggle.
+  await page.getByRole('link', { name: 'Open order' }).click()
   await expect(page.getByRole('heading', { name: 'Customer details', exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Customer fills the rest' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Send on WhatsApp' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible()
   await page.getByRole('button', { name: 'Show QR' }).click()
   await expect(page.getByRole('button', { name: 'Hide QR' })).toBeVisible()
 })
 
-test('Customer type 4: WhatsApp partial → Form, then payment + Post deposit (Austrian decimals) + Order detail & Agenda', async ({ page }) => {
+test('Customer type 4: WhatsApp partial → Post deposit, Order detail rules, Agenda 360px, partial lock & Post handover refusal', async ({ page }) => {
   await loginMockStaff(page)
   await createCustomSaleToStep3(page, { post: true, withName: true })
 
@@ -157,24 +198,34 @@ test('Customer type 4: WhatsApp partial → Form, then payment + Post deposit (A
   await depInput.fill('22,50')
   await expect(page.getByRole('button', { name: 'Copy link' })).toBeEnabled()
 
-  // Copy link calls requestOnlinePayment first and shows waiting card.
+  // Copy link calls requestOnlinePayment first and shows Waiting card with Copy link inside it; docked bar has 2 actions.
   await page.getByRole('button', { name: 'Copy link' }).click()
   await expect(page.getByText(/Waiting for payment · €22\.50/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Copy link|Link copied/ })).toBeVisible()
 
-  // Open order → Online payment card, painting held, Change amount, Stop online payment, Request online payment.
+  // Open order → check Balance before shipping, payment panel locked cleanly, production buttons hidden while held.
   await page.getByRole('link', { name: 'Open order' }).click()
+  await expect(page.getByText('Balance before shipping').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Online payment', exact: true })).toBeVisible()
-  await expect(page.getByText('Painting starts once the online payment is confirmed')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Painting' })).toBeDisabled()
+  await expect(page.getByText('Collect at pickup, or stop the online payment first.')).toBeVisible()
+  await expect(page.getByText('Record payment after checking the money arrived.')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Correct payment' })).toHaveCount(0)
+  await expect(page.getByText('Painting starts once the online payment is confirmed.')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Production status' })).toHaveCount(0)
 
-  // Check Agenda shows "Awaiting payment" on the session title line.
+  // Check Agenda at 360px: "Awaiting payment" wraps below the title line without overflowing.
   const schedLink = page.locator('a[href*="/staff/agenda"]').first()
   await schedLink.click()
-  await expect(page.getByText('Awaiting payment').first()).toBeVisible()
+  await page.setViewportSize({ width: 360, height: 640 })
+  const awaitingTag = page.getByText('Awaiting payment').first()
+  await expect(awaitingTag).toBeVisible()
+  await expectNoOverflow(page)
 
-  // Back to Order detail: Change amount, then Stop online payment, then Request online payment dialog.
+  // Back to Order detail at desktop width: Change amount dialog legend says "Amount", then Stop online payment.
+  await page.setViewportSize({ width: 1180, height: 820 })
   await page.goBack()
   await page.getByRole('button', { name: 'Change amount' }).click()
+  await expect(page.getByRole('dialog').locator('legend', { hasText: /^Amount$/ })).toBeVisible()
   await page.locator('#dlg-online-deposit').fill('25,00')
   await page.getByRole('button', { name: 'Save amount' }).click()
   await expect(page.getByText('€25.00').first()).toBeVisible()
@@ -183,17 +234,53 @@ test('Customer type 4: WhatsApp partial → Form, then payment + Post deposit (A
   await page.getByRole('dialog').getByRole('button', { name: 'Stop online payment' }).click()
   await expect(page.getByText('Online payment stopped.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Request online payment' })).toBeVisible()
+
+  // Record a deposit, then verify staff can record the remaining balance in Cash/Card.
+  await page.locator('label', { hasText: /^Deposit$/ }).click()
+  await page.locator('label', { hasText: /^Cash$/ }).click()
+  await page.getByRole('button', { name: /^Mark deposit · / }).click()
+  await expect(page.getByText('Deposit recorded.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Mark paid · / })).toBeVisible()
+
+  // Fill Name on the back (still leaving Post address missing), then start painting to verify partial lock!
+  await page.getByRole('button', { name: 'Edit details and photos' }).click()
+  await page.getByLabel('Name on the back').fill('LUNA')
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
+
+  // Start painting → Customer details partial lock: photos/backName/note disabled, Contact & Post address editable!
+  await page.getByRole('button', { name: 'Painting', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit details and photos' }).click()
+  await expect(page.getByText('Painting has started: photos and the name on the back are fixed.')).toBeVisible()
+  await expect(page.getByLabel('Name on the back')).toBeDisabled()
+  await expect(page.getByLabel('Note for Gaby')).toBeDisabled()
+  await expect(page.getByLabel('Street and number')).toBeEnabled()
+  await page.getByLabel('Name', { exact: true }).fill('Anna M. Huber')
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
+
+  // Mark Ready (accepting confirm + CompleteOrderDialog) and pay balance, then test Post handover refusal for missing address → shows "Add address" button!
+  page.once('dialog', dialog => void dialog.accept())
+  await page.getByRole('button', { name: 'Ready', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Mark.*ready/i }).click()
+  await expect(page.getByText('1/1 completed')).toBeVisible()
+  await page.getByRole('button', { name: /^Mark paid · / }).click()
+  await expect(page.getByText('Marked as paid.')).toBeVisible()
+  await page.getByRole('button', { name: 'Handed to Post' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Handed to Post' }).click()
+  await expect(page.getByRole('dialog').getByRole('link', { name: 'Add address' })).toBeVisible()
 })
 
-test('Customer types 5 & 6: WhatsApp complete & complete except e-mail → Payment only', async ({ page }) => {
+test('Customer types 5 & 6: Stripe asks for e-mail even with No e-mail ticked, and 503 online payment unavailable', async ({ page }) => {
   await loginMockStaff(page)
   await createCustomSaleToStep3(page, { post: false })
 
-  // Type 6: complete except e-mail → Payment only + Stripe asks for the e-mail.
+  // Complete except e-mail (even with No e-mail ticked) → Payment only + Stripe asks for the e-mail.
   await page.getByRole('button', { name: 'Add details and photos' }).click()
   await page.locator('input[type="file"]').first().setInputFiles(photo)
   await page.getByLabel('Name', { exact: true }).fill('Clara Weber')
   await page.getByLabel('Phone', { exact: true }).fill('+43 660 7654321')
+  await page.getByRole('checkbox', { name: 'No e-mail' }).check()
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
   await page.getByRole('button', { name: 'Done' }).click()
 
@@ -203,6 +290,7 @@ test('Customer types 5 & 6: WhatsApp complete & complete except e-mail → Payme
 
   // Type 5: add e-mail too → Payment only without Stripe hint.
   await page.getByRole('button', { name: 'Edit details and photos' }).click()
+  await page.getByRole('checkbox', { name: 'No e-mail' }).uncheck()
   await page.getByLabel('E-mail', { exact: true }).fill('clara@example.at')
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
   await page.getByRole('button', { name: 'Done' }).click()
@@ -211,7 +299,7 @@ test('Customer types 5 & 6: WhatsApp complete & complete except e-mail → Payme
   await expect(page.getByText('Stripe asks for the e-mail.')).toHaveCount(0)
 })
 
-test('New sale step 2: Free slots pill, multi-ornament chips, safe days, no -/+ controls', async ({ page }) => {
+test('New sale step 2: Back keeps draft, Free slots assigns tapped slot start time, Painting drives pickup', async ({ page }) => {
   await loginMockStaff(page)
   await page.goto('/staff/sales/new?fresh=1')
   await page.getByRole('button', { name: /\+ Add custom ornament/i }).click()
@@ -220,44 +308,42 @@ test('New sale step 2: Free slots pill, multi-ornament chips, safe days, no -/+ 
   await page.locator('article').nth(1).locator('label', { hasText: /Big 10 cm · €/ }).click()
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  // Switch to Free slots before choosing pickup hour: pickup day's Free button is disabled.
-  await expect(page.getByRole('article').getByText('Custom 1')).toBeVisible()
-  await expect(page.getByRole('article').getByText('Custom 2')).toBeVisible()
+  // Back on step 2 returns to step 1 without discarding the 2 ornaments.
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page.locator('article')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  // No "Change" link on Painting card, no −/+ buttons inside Free slots.
+  await expect(page.getByRole('button', { name: 'Change', exact: true })).toHaveCount(0)
+  await expect(page.getByText('Custom 1').first()).toBeVisible()
+  await expect(page.getByText('Custom 2').first()).toBeVisible()
+
   await page.locator('label', { hasText: 'Free slots' }).click()
-  await expect(page.getByRole('list', { name: 'Free slots' })).toBeVisible()
-  // No −/+ slot adjustment buttons inside New sale Free slots.
+  const freeList = page.getByRole('list', { name: 'Free slots' })
+  await expect(freeList).toBeVisible()
   await expect(page.getByRole('button', { name: /Add a slot|Remove a slot/i })).toHaveCount(0)
 
-  // Switch to Market day and pick Sun, 29 Nov so there are free slots for 2 custom ornaments.
-  await page.locator('label', { hasText: /^Market day/ }).click()
-  await page.locator('label', { hasText: /Rathausplatz · Sun, 29 Nov/ }).click()
+  // Tapping a later Free slot assigns THAT slot's own start time (not the first hour of the day).
+  const freeBtns = freeList.getByRole('button', { name: /Free slot on/ })
+  const count = await freeBtns.count()
+  expect(count).toBeGreaterThan(1)
+  const targetBtn = freeBtns.nth(Math.min(2, count - 1))
+  const targetLabel = (await targetBtn.textContent()) ?? ''
+  const targetHourMatch = targetLabel.match(/\d{2}:\d{2}/)
+  expect(targetHourMatch).toBeTruthy()
+  await targetBtn.click()
+  const oursTile = freeList.locator('[data-ours="true"]').filter({ hasText: 'Custom 1' })
+  await expect(oursTile).toBeVisible()
+  await expect(oursTile).toContainText(targetHourMatch![0])
 
-  // Pick a pickup hour, then tap a Free slot for Custom 1.
-  const hourBtn = page.locator('button:not([disabled])').filter({ hasText: /^\d{2}:00$/ }).first()
-  await expect(hourBtn).toBeVisible()
-  await hourBtn.click()
-  const freeBtn = page.getByRole('list', { name: 'Free slots' }).getByRole('button', { name: /Free slot on/ }).first()
-  await expect(freeBtn).toBeEnabled()
-  await freeBtn.click()
-  await expect(page.getByRole('list', { name: 'Free slots' }).getByText('Custom 1')).toBeVisible()
-
-  // Switch back to Suggested restores automatic mode.
+  // Switching back to Suggested restores automatic mode.
   await page.locator('label', { hasText: 'Suggested' }).click()
   await expect(page.getByRole('list', { name: 'Free slots' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Change', exact: true })).toBeVisible()
 })
 
-test('Customer /form/:token with payment open: prefilled fields, deposit summary, no Stripe wording, pays cleanly', async ({ page }) => {
+test('Customer /form/:token with 2 ornaments & payment open: plural lead, numbered errors, price rows, pays cleanly', async ({ page }) => {
   await loginMockStaff(page)
-  await createCustomSaleToStep3(page, { post: false, withName: true })
-
-  // Prefill name + phone + photo, request online deposit, grab token.
-  await page.getByRole('button', { name: 'Add details and photos' }).click()
-  await page.locator('input[type="file"]').first().setInputFiles(photo)
-  await page.getByLabel('Name', { exact: true }).fill('Anna Huber')
-  await page.getByLabel('Phone', { exact: true }).fill('+43 660 1234567')
-  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
-  await page.getByRole('button', { name: 'Done' }).click()
+  await createCustomSaleToStep3(page, { post: false, withName: true, count: 2 })
 
   const token = await page.evaluate(() => {
     const draft = JSON.parse(sessionStorage.getItem('awg-sale-draft') || '{}')
@@ -269,38 +355,41 @@ test('Customer /form/:token with payment open: prefilled fields, deposit summary
   await page.locator('#sale-online-deposit').fill('25,00')
   await page.getByRole('button', { name: 'Copy link' }).click()
   await expect(page.getByText(/Waiting for payment · €/)).toBeVisible()
+
   // Switch to customer session (clear staff token, German locale).
-  await page.evaluate(() => {
-    localStorage.removeItem('awg-staff-token')
-    localStorage.setItem('awg-locale', 'de')
-  })
+  await switchToCustomer(page)
 
   await page.goto(`/form/${token}`)
   await expect(page.getByRole('heading', { level: 1, name: 'Deine Bestellung' })).toBeVisible()
-  // Prefilled directly in the live form inputs (no summary block with "Ändern").
-  await expect(page.locator('#form-name')).toHaveValue('Anna Huber')
-  await expect(page.locator('#form-phone')).toHaveValue('+43 660 1234567')
-  await expect(page.getByText('1 von 6 Fotos')).toBeVisible()
-  await expect(page.getByText('Rest bei der Abholung')).toBeVisible()
-  // Button reads "Weiter zur Anzahlung · € 25,00" and NO Stripe wording anywhere on the page!
+  // Plural lead text for 2 ornaments.
+  await expect(page.getByText(/Damit ich deine Motive malen kann/)).toBeVisible()
+  // Price rows before the pay button: Gesamt + Rest bei der Abholung.
+  await expect(page.locator('dt', { hasText: /^Gesamt$/ })).toBeVisible()
+  await expect(page.locator('dt', { hasText: /^Rest bei der Abholung$/ })).toBeVisible()
   const payBtn = page.getByRole('button', { name: /Weiter zur Anzahlung · (€\s*25,00|25,00\s*€)/ })
   await expect(payBtn).toBeVisible()
   await expect(page.locator('main')).not.toContainText(/Stripe/i)
 
-  // Submitting with missing back name & e-mail focuses first error and does NOT start payment.
+  // Submitting with missing fields names the ornament first ("Kugel 1: Füge mindestens ein Foto hinzu.").
   await payBtn.click()
-  await expect(page.locator('input[id^="back-"]')).toBeFocused()
-  await expect(page).toHaveURL(new RegExp(`/form/${token}`))
+  await expect(page.getByRole('alert')).toContainText('Kugel 1: Füge mindestens ein Foto hinzu.')
 
-  // Fill remaining fields and submit → saves and lands on Track ?payment=done → confirmed banner!
+  // Fill both ornaments + contact and submit → lands on Track ?payment=done → confirmed banner + deposit breakdown!
+  const fileInputs = page.locator('input[type="file"]')
+  await fileInputs.nth(0).setInputFiles(photo)
+  await fileInputs.nth(1).setInputFiles(photo)
   await page.locator('input[id^="back-"]').fill('LUNA')
+  await page.locator('#form-name').fill('Anna Huber')
   await page.locator('#form-email').fill('anna@example.at')
+  await page.locator('#form-phone').fill('+43 660 1234567')
   await payBtn.click()
   await expect(page).toHaveURL(/\/track\/AWG.*\?payment=done/)
   await expect(page.getByText('Danke, deine Zahlung ist angekommen!')).toBeVisible()
+  await expect(page.locator('dt', { hasText: /^Bezahlt$/ })).toBeVisible()
+  await expect(page.locator('dt', { hasText: /^Rest bei der Abholung$/ })).toBeVisible()
 })
 
-test('Customer /pay/:token states (due, settled, changed, review, processing) and cancel return', async ({ page }) => {
+test('Customer /pay/:token states, receipt finish, and Track open payment CTA', async ({ page }) => {
   await loginMockStaff(page)
   await createCustomSaleToStep3(page, { post: false, discount: '40' })
   await page.getByRole('button', { name: 'Add details and photos' }).click()
@@ -322,14 +411,12 @@ test('Customer /pay/:token states (due, settled, changed, review, processing) an
   await page.getByRole('button', { name: 'Copy link' }).click()
   await expect(page.getByText(/Waiting for payment · €/)).toBeVisible()
 
-  await page.evaluate(() => {
-    localStorage.removeItem('awg-staff-token')
-    localStorage.setItem('awg-locale', 'de')
-  })
+  await switchToCustomer(page)
 
-  // 1. State: due (with Rabatt, Anzahlung jetzt, Rest bei der Abholung, Fotos oder Angaben ändern, no Stripe wording).
+  // 1. State: due (finish shown in receipt, Rabatt, Anzahlung jetzt, Rest bei der Abholung, Fotos oder Angaben ändern, no Stripe).
   await page.goto(`/pay/${token}`)
   await expect(page.getByRole('heading', { level: 1, name: 'Deine Bestellung' })).toBeVisible()
+  await expect(page.getByText(/Rot · Glänzend · Groß 10 cm/)).toBeVisible()
   await expect(page.getByText('Rabatt')).toBeVisible()
   await expect(page.getByText('Anzahlung jetzt')).toBeVisible()
   await expect(page.getByText('Rest bei der Abholung')).toBeVisible()
@@ -337,8 +424,15 @@ test('Customer /pay/:token states (due, settled, changed, review, processing) an
   await expect(page.getByRole('button', { name: /Weiter zur Anzahlung · (€\s*20,00|20,00\s*€)/ })).toBeVisible()
   await expect(page.locator('main')).not.toContainText(/Stripe/i)
 
+  // Track while online payment is open: chip says "Zahlung ausstehend" (not "In der Werkstatt") + primary button to /pay/:token.
+  await page.goto(`/track/${code}`)
+  await expect(page.getByText('Zahlung ausstehend').first()).toBeVisible()
+  await expect(page.getByText('In der Werkstatt')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Weiter zur Anzahlung · (€\s*20,00|20,00\s*€)/ })).toHaveAttribute('href', `/pay/${token}`)
+
   // Cancel return from Stripe goes back to saved link on this phone.
-  await page.evaluate(c => { sessionStorage.setItem(`awg-pay-return:${c.toUpperCase()}`, `/pay/${encodeURIComponent(location.pathname.split('/').pop()!)}`) }, code)
+  await page.evaluate(c => { sessionStorage.setItem(`awg-pay-return:${c.toUpperCase()}`, `/pay/${encodeURIComponent(c)}`) }, code)
+  await page.evaluate(([c, tok]) => { sessionStorage.setItem(`awg-pay-return:${c.toUpperCase()}`, `/pay/${encodeURIComponent(tok)}`) }, [code, token])
   await page.goto(`/track/${code}?payment=cancelled`)
   await expect(page).toHaveURL(new RegExp(`/pay/${token}`))
   await expect(page.getByText('Die Zahlung wurde abgebrochen und nichts abgebucht.')).toBeVisible()
@@ -355,7 +449,7 @@ test('Customer /pay/:token states (due, settled, changed, review, processing) an
   await expect(page.getByText('Deine Zahlung wird bearbeitet.')).toBeVisible()
   await expect(page.getByRole('button', { name: /Weiter zur/ })).toHaveCount(0)
 
-  // 3. State: review → "Wir prüfen deine Zahlung." without pay button.
+  // 3. State: review → "Bitte schreib uns kurz." + Instagram & e-mail contact block, no pay button.
   await page.evaluate(orderId => {
     const key = Object.keys(localStorage).find(k => k.startsWith('awg-mock-store'))!
     const raw = JSON.parse(localStorage.getItem(key) || '{}')
@@ -364,26 +458,40 @@ test('Customer /pay/:token states (due, settled, changed, review, processing) an
     localStorage.setItem(key, JSON.stringify(raw))
   }, id)
   await page.goto(`/pay/${token}`)
-  await expect(page.getByText('Wir prüfen deine Zahlung.')).toBeVisible()
+  await expect(page.getByText('Bitte schreib uns kurz.')).toBeVisible()
+  await expect(page.getByRole('main').getByRole('link', { name: 'Instagram' })).toBeVisible()
+  await expect(page.getByRole('main').getByRole('link', { name: 'artwithgab@gmail.com' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Weiter zur/ })).toHaveCount(0)
 
-  // 4. State: changed → "Der Betrag hat sich geändert. Bitte schreib uns." without pay button.
+  // 4. State: changed → "Bitte schreib uns kurz." + contact block, no pay button.
   await page.evaluate(orderId => {
     const key = Object.keys(localStorage).find(k => k.startsWith('awg-mock-store'))!
     const raw = JSON.parse(localStorage.getItem(key) || '{}')
     const ord = raw.orders?.find((o: { id: string }) => o.id === orderId)
     if (ord) {
       ord.onlinePaymentReview = false
-      ord.total = 15 // now below the €20 deposit → depositValid false, state = changed
+      ord.total = 15
       if (ord.onlinePayment) { ord.onlinePayment.deposit = 20; ord.onlinePayment.amountDue = 0; ord.onlinePayment.depositValid = false }
     }
     localStorage.setItem(key, JSON.stringify(raw))
   }, id)
   await page.goto(`/pay/${token}`)
-  await expect(page.getByText('Der Betrag hat sich geändert. Bitte schreib uns.')).toBeVisible()
+  await expect(page.getByText('Bitte schreib uns kurz.')).toBeVisible()
+  await expect(page.getByRole('main').getByRole('link', { name: 'Instagram' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Weiter zur/ })).toHaveCount(0)
 
-  // 5. State: settled → "Hier ist online nichts mehr zu zahlen." + Track button.
+  // 5. State: none (link stopped, details already submitted) → redirects to Track.
+  await page.evaluate(orderId => {
+    const key = Object.keys(localStorage).find(k => k.startsWith('awg-mock-store'))!
+    const raw = JSON.parse(localStorage.getItem(key) || '{}')
+    const ord = raw.orders?.find((o: { id: string }) => o.id === orderId)
+    if (ord) { ord.onlinePayment = null; ord.paymentState = 'unpaid'; ord.amountPaid = 0 }
+    localStorage.setItem(key, JSON.stringify(raw))
+  }, id)
+  await page.goto(`/pay/${token}`)
+  await expect(page).toHaveURL(new RegExp(`/track/${code}`))
+
+  // 6. State: settled → "Diese Bestellung ist bereits bezahlt." + Track button.
   await page.evaluate(orderId => {
     const key = Object.keys(localStorage).find(k => k.startsWith('awg-mock-store'))!
     const raw = JSON.parse(localStorage.getItem(key) || '{}')
@@ -392,11 +500,23 @@ test('Customer /pay/:token states (due, settled, changed, review, processing) an
     localStorage.setItem(key, JSON.stringify(raw))
   }, id)
   await page.goto(`/pay/${token}`)
-  await expect(page.getByText('Hier ist online nichts mehr zu zahlen.')).toBeVisible()
+  await expect(page.getByText('Diese Bestellung ist bereits bezahlt.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Bestellung verfolgen' })).toBeVisible()
+
+  // 7. State: cancelled → "Diese Bestellung wurde storniert." (no stall QR wording).
+  await page.evaluate(orderId => {
+    const key = Object.keys(localStorage).find(k => k.startsWith('awg-mock-store'))!
+    const raw = JSON.parse(localStorage.getItem(key) || '{}')
+    const ord = raw.orders?.find((o: { id: string }) => o.id === orderId)
+    if (ord) { ord.status = 'CANCELLED' }
+    localStorage.setItem(key, JSON.stringify(raw))
+  }, id)
+  await page.goto(`/pay/${token}`)
+  await expect(page.getByText('Diese Bestellung wurde storniert.')).toBeVisible()
+  await expect(page.locator('main')).not.toContainText(/Stand|QR/i)
 })
 
-test('Needs attention lists overdue online payment, online review, and missing photos before paint day', async ({ page }) => {
+test('Needs attention lists overdue online payment, Check payment in Stripe, No photos, and No Post address (opens Customer details)', async ({ page }) => {
   await loginMockStaff(page)
   await page.goto('/staff/attention')
   await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible()
@@ -443,7 +563,20 @@ test('Needs attention lists overdue online payment, online review, and missing p
       onlinePaymentReview: false,
       needsReview: false,
     }
-    raw.orders.push(overdue, review, missingPhotos)
+    const missingAddress = {
+      ...base,
+      id: 'ord-addr-test',
+      code: 'AWGADDR',
+      source: 'stall',
+      paymentState: 'paid',
+      amountPaid: 55,
+      handedOver: false,
+      status: 'ACTIVE',
+      onlinePayment: null,
+      onlinePaymentReview: false,
+      needsReview: false,
+    }
+    raw.orders.push(overdue, review, missingPhotos, missingAddress)
     const sunDay = raw.marketDays?.find((d: { date: string }) => d.date === '2026-11-29')
     if (sunDay && raw.items?.[0]) {
       raw.items.push({
@@ -462,14 +595,35 @@ test('Needs attention lists overdue online payment, online review, and missing p
         startHour: 11,
         endHour: 12,
       })
+      raw.items.push({
+        ...raw.items[0],
+        id: 'orn-addr-test',
+        orderId: 'ord-addr-test',
+        kind: 'custom',
+        productionStatus: 'not_started',
+        handedOver: false,
+        photos: [{ id: 'p-addr', name: 'ref.jpg', dataUrl: 'data:image/jpeg;base64,AA' }],
+        delivery: { kind: 'post', deliveryDate: '2026-12-01' },
+      })
+      raw.blocks.push({
+        id: 'blk-addr-test',
+        orderItemId: 'orn-addr-test',
+        marketDayId: sunDay.id,
+        startHour: 12,
+        endHour: 13,
+      })
     }
     localStorage.setItem(key, JSON.stringify(raw))
   })
 
   await page.goto('/staff/attention')
   await expect(page.getByRole('link', { name: /AWGOVRD/ })).toContainText(/No online payment · 2 days/)
-  await expect(page.getByRole('link', { name: /AWGREV1/ })).toContainText(/Online payment — check Stripe/)
+  await expect(page.getByRole('link', { name: /AWGREV1/ })).toContainText(/Check payment in Stripe/)
   await expect(page.getByRole('link', { name: /AWGPHOT/ })).toContainText(/No photos · paints Sun 29 Nov/)
+  const addrRow = page.getByRole('link', { name: /AWGADDR/ })
+  await expect(addrRow).toContainText(/No Post address/)
+  await addrRow.click()
+  await expect(page).toHaveURL(/\/staff\/orders\/ord-addr-test\/details/)
 })
 
 test('Responsive check: staff screens (1180x820, 820x1180, 390x844, 360x640) and customer pages (320, 390, 1280) have no horizontal overflow', async ({ page }) => {
@@ -531,10 +685,7 @@ test('Responsive check: staff screens (1180x820, 820x1180, 390x844, 360x640) and
   }
 
   // Customer pages at 320, 390, 1280.
-  await page.evaluate(() => {
-    localStorage.removeItem('awg-staff-token')
-    localStorage.setItem('awg-locale', 'de')
-  })
+  await switchToCustomer(page)
   for (const viewport of [
     { width: 320, height: 568 },
     { width: 390, height: 844 },

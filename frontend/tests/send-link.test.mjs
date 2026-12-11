@@ -11,6 +11,7 @@ import {
   defaultDeposit,
   firstFreeHourForDay,
   formNeeded,
+  freeHoursForDay,
   hasAnyCustomerDetails,
   isSafeCheckoutUrl,
   isValidDeposit,
@@ -72,7 +73,7 @@ test('missingDetails and formNeeded treat ticked No e-mail / No phone as given',
   }
   assert.deepEqual(missingDetails(walkIn), ['name', 'email', 'phone', 'photos'])
   assert.equal(hasAnyCustomerDetails(walkIn), false)
-  assert.equal(presentDetailsSummary(walkIn), 'Nothing yet')
+  assert.equal(presentDetailsSummary(walkIn), '')
 })
 
 test('missingDetailsText names specific ornaments when only some lack photos', () => {
@@ -88,7 +89,7 @@ test('presentDetailsSummary and hasAnyCustomerDetails reflect no e-mail / no pho
     needsAddress: false,
     address: null,
   }
-  assert.equal(presentDetailsSummary(emptyInput), 'Nothing yet')
+  assert.equal(presentDetailsSummary(emptyInput), '')
   assert.equal(hasAnyCustomerDetails(emptyInput), false)
 
   const partial = {
@@ -119,25 +120,47 @@ test('deposit parsing accepts Austrian comma decimals and enforces 0 < deposit <
   assert.equal(balanceLabel(false), 'Balance at pickup')
 })
 
-test('WhatsApp URL formats digits cleanly and contains no other personal data', () => {
+test('WhatsApp URL formats digits cleanly and uses warm DE/EN copy without names', () => {
   const link = customerLinkUrl('https://artwithgab.com/', 'tok-123', 'form')
   assert.equal(link, 'https://artwithgab.com/form/tok-123')
   assert.equal(customerLinkPath('tok-123', 'pay'), '/pay/tok-123')
 
-  const withPhone = buildWhatsAppUrl({ phone: '+43 660 123-4567', linkUrl: link, purpose: 'form_and_pay' })
-  assert.ok(withPhone.startsWith('https://wa.me/436601234567?text='))
-  const decoded = decodeURIComponent(withPhone.split('?text=')[1])
-  assert.ok(decoded.includes(link))
-  assert.ok(decoded.includes('fehlenden Angaben und bezahlst'))
+  const formAndPayFull = buildWhatsAppUrl({ phone: '+43 660 123-4567', linkUrl: link, purpose: 'form_and_pay', mode: 'full' })
+  assert.ok(formAndPayFull.startsWith('https://wa.me/436601234567?text='))
+  const decodedFull = decodeURIComponent(formAndPayFull.split('?text=')[1])
+  assert.equal(decodedFull, `Hallo! Danke für deine Bestellung! Über diesen Link kannst du deine Angaben schicken und bezahlen: ${link}`)
 
-  const withoutPhone = buildWhatsAppUrl({ phone: '', linkUrl: 'https://artwithgab.com/pay/tok-123', purpose: 'pay' })
-  assert.ok(withoutPhone.startsWith('https://wa.me/?text='))
-  const decodedPay = decodeURIComponent(withoutPhone.split('?text=')[1])
-  assert.ok(decodedPay.includes('https://artwithgab.com/pay/tok-123'))
-  assert.ok(decodedPay.includes('bezahlen'))
+  const formAndPayDeposit = buildWhatsAppUrl({ phone: '+43 660 123-4567', linkUrl: link, purpose: 'form_and_pay', mode: 'deposit' })
+  assert.equal(
+    decodeURIComponent(formAndPayDeposit.split('?text=')[1]),
+    `Hallo! Danke für deine Bestellung! Über diesen Link kannst du deine Angaben schicken und die Anzahlung machen: ${link}`,
+  )
 
-  const leadingZeros = buildWhatsAppUrl({ phone: '0043 660 111222', linkUrl: link, purpose: 'form' })
-  assert.ok(leadingZeros.startsWith('https://wa.me/43660111222?text='))
+  const payFull = buildWhatsAppUrl({ phone: '', linkUrl: 'https://artwithgab.com/pay/tok-123', purpose: 'pay', mode: 'full' })
+  assert.ok(payFull.startsWith('https://wa.me/?text='))
+  assert.equal(
+    decodeURIComponent(payFull.split('?text=')[1]),
+    'Hallo! Danke für deine Bestellung! Über diesen Link kannst du bezahlen: https://artwithgab.com/pay/tok-123',
+  )
+
+  const payDeposit = buildWhatsAppUrl({ phone: '', linkUrl: 'https://artwithgab.com/pay/tok-123', purpose: 'pay', mode: 'deposit' })
+  assert.equal(
+    decodeURIComponent(payDeposit.split('?text=')[1]),
+    'Hallo! Danke für deine Bestellung! Über diesen Link kannst du die Anzahlung machen: https://artwithgab.com/pay/tok-123',
+  )
+
+  const formMissingPhotos = buildWhatsAppUrl({ phone: '0043 660 111222', linkUrl: link, purpose: 'form', hasPhotos: false })
+  assert.ok(formMissingPhotos.startsWith('https://wa.me/43660111222?text='))
+  assert.equal(
+    decodeURIComponent(formMissingPhotos.split('?text=')[1]),
+    `Hallo! Danke für deine Bestellung! Über diesen Link kannst du noch deine Fotos und Angaben schicken: ${link}`,
+  )
+
+  const formHasPhotosEn = buildWhatsAppUrl({ phone: '', linkUrl: link, purpose: 'form', hasPhotos: true, locale: 'en' })
+  assert.equal(
+    decodeURIComponent(formHasPhotosEn.split('?text=')[1]),
+    `Hi! Thank you for your order! Use this link to send the missing details: ${link}`,
+  )
 })
 
 test('isSafeCheckoutUrl allows only checkout.stripe.com over HTTPS or same origin', () => {
@@ -150,7 +173,7 @@ test('isSafeCheckoutUrl allows only checkout.stripe.com over HTTPS or same origi
   assert.equal(isSafeCheckoutUrl('//evil.example/pay', 'https://artwithgab.com'), false)
 })
 
-test('safeFreeSlotDays keeps only safe days for market pickup and Post', () => {
+test('safeFreeSlotDays keeps open days within market season or Post paint cutoff without pickup cap', () => {
   const day = (date, closed = false) => ({
     date,
     today: date === '2026-12-10',
@@ -164,22 +187,29 @@ test('safeFreeSlotDays keeps only safe days for market pickup and Post', () => {
   })
   const all = [day('2026-12-09'), day('2026-12-10'), day('2026-12-11'), day('2026-12-12', true), day('2026-12-13'), day('2026-12-15')]
 
+  // Market pickup no longer caps free slot days by the current pickup day (painting drives pickup).
   assert.deepEqual(
-    safeFreeSlotDays(all, { today: '2026-12-10', deliveryKind: 'market', pickupDate: '2026-12-13' }).map(d => d.date),
+    safeFreeSlotDays(all, { today: '2026-12-10', deliveryKind: 'market', lastMarketDate: '2026-12-15' }).map(d => d.date),
+    ['2026-12-10', '2026-12-11', '2026-12-13', '2026-12-15'],
+  )
+  assert.deepEqual(
+    safeFreeSlotDays(all, { today: '2026-12-10', deliveryKind: 'market', lastMarketDate: '2026-12-13' }).map(d => d.date),
     ['2026-12-10', '2026-12-11', '2026-12-13'],
   )
   assert.deepEqual(
-    safeFreeSlotDays(all, { today: '2026-12-10', deliveryKind: 'market', pickupDate: '2026-12-10', sameDayBlocked: true }).map(d => d.date),
-    [],
+    safeFreeSlotDays(all, { today: '2026-12-10', deliveryKind: 'post', lastPostPaintDate: '2026-12-13' }).map(d => d.date),
+    ['2026-12-10', '2026-12-11', '2026-12-13'],
   )
   assert.deepEqual(
-    safeFreeSlotDays(all, { today: '2026-12-10', deliveryKind: 'post', postCollectionDate: '2026-12-15' }).map(d => d.date),
-    ['2026-12-10', '2026-12-11', '2026-12-13'],
+    safeFreeSlotDays(all, { today: '2026-12-10', deliveryKind: 'post', lastPostPaintDate: '2026-12-11' }).map(d => d.date),
+    ['2026-12-10', '2026-12-11'],
   )
 })
 
-test('firstFreeHourForDay finds the earliest gap fitting duration, clock and pickup limit', () => {
+test('freeHoursForDay and firstFreeHourForDay return each free tile start hour and earliest gap', () => {
   const busy = [{ startHour: 10, endHour: 11 }, { startHour: 12, endHour: 13 }]
+  assert.deepEqual(freeHoursForDay({ today: false, openHour: 10, closeHour: 15 }, 1, busy), [11, 13, 14])
+  assert.deepEqual(freeHoursForDay({ today: false, openHour: 10, closeHour: 15 }, 1.25, busy), [13])
   assert.equal(firstFreeHourForDay({ today: false, openHour: 10, closeHour: 14 }, 1, busy), 11)
   assert.equal(firstFreeHourForDay({ today: false, openHour: 10, closeHour: 14 }, 1.25, busy), null)
   assert.equal(firstFreeHourForDay({ today: false, openHour: 10, closeHour: 15 }, 1.25, busy), 13)
