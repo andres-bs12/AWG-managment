@@ -32,20 +32,16 @@
 .form :is(input, textarea)::placeholder { color: var(--color-text-muted); opacity: 1; }
 
 /* What is still missing: a short list with no indent and no marks beside the labels (the owner disliked both a
-   marker column and green check circles). A field that is filled in correctly turns green itself, with a tick inside. */
+   marker column and green check circles). A field that is filled in correctly turns green itself, with no tick
+   (owner, 2026-12-11: customers tapped the tick and got confused; the colour is enough). */
 /* A divider separates what is settled (the box above) from what the customer fills in. */
 .tasks { display: grid; gap: var(--space-5); margin: var(--space-2) 0 0; padding: var(--space-6) 0 0; border-top: var(--border-thin) solid var(--color-border); list-style: none; min-width: 0; }
 .task { min-width: 0; }
 .task > * { margin: 0; }
-/* Green border and tint plus a small tick inside the field, at its end. Only colours and inner padding change, so
-   the field keeps its size (owner: "que no les cambie el size"). */
+/* Green border and tint only. Only colours change, so the field keeps its size (owner: "que no les cambie el size"). */
 .form :global([data-field-control]) { position: relative; }
 /* `.form.form`: the shared Field rule has the same weight as a single-class selector and may load later. */
-.form.form input[data-valid='true'] { border-color: var(--color-success); background-color: var(--color-success-surface); padding-inline-end: var(--space-7); }
-.form.form :global([data-field-control]):has(input[data-valid='true'])::after { content: ''; position: absolute; inset-inline-end: var(--space-4); top: 50%; width: var(--space-2); height: var(--space-4); border-inline-end: var(--border-control) solid var(--color-success); border-bottom: var(--border-control) solid var(--color-success); transform: translateY(-50%) rotate(45deg); pointer-events: none; }
-/* The postcode field is too narrow for four digits plus a tick: it turns green without one. */
-.form.form input[id$='-postal'][data-valid='true'] { padding-inline-end: var(--space-3); }
-.form.form :global([data-field-control]):has(input[id$='-postal'][data-valid='true'])::after { content: none; }
+.form.form input[data-valid='true'] { border-color: var(--color-success); background-color: var(--color-success-surface); }
 /* At 200% text on a narrow phone one long word in the title ("Bestellung") was wider than the card and pushed every
    field past the edge. No child may widen the column, and the title breaks (with a hyphen where the browser can). */
 .form > * { min-width: 0; }
