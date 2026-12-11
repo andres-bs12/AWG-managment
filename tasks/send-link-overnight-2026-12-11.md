@@ -101,3 +101,13 @@ desplegar. Producción no se tocó.
   - Añadir al webhook `checkout.session.async_payment_failed`.
 
 **Limpieza.** Quedan 5 GB libres en el disco. Borré `test-results`, `playwright-report` y `dist`.
+
+## 11 dic, tarde: prueba con Stripe real y despliegue
+
+- Producción sirve `0049df5` desde las 14:19 (Viena), con copia previa `~/backups/pre-deploy-20261211T1418.sql.gz`.
+  El PR #36 sigue abierto: falta la orden del dueño para mezclarlo en `main`.
+- Prueba contra el sandbox de Stripe: todos los casos de pago pasaron y los 8 webhooks respondieron 200.
+- Defecto encontrado y corregido: al volver de Stripe sin pagar, el formulario mostraba «0 von 6 Fotos».
+- Reporte del dueño «Reading photos…» y luego «The photo was not added» en el panel del navegador de Claude: no se
+  pudo reproducir en Chromium ni WebKit con fotos JPEG y HEIC reales; causa sin confirmar.
+- Sin probar: un pago real en producción, «Copy link» y WhatsApp en el iPad, y los pasos del Dashboard de Stripe en vivo.
