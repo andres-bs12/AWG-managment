@@ -9,7 +9,7 @@ const server = await createServer({
 })
 after(() => server.close())
 
-const { boardTiles, handoffLine, moveCheck, sameDayPickup, shownDays } = await server.ssrLoadModule('/src/lib/saleBoard.ts')
+const { applyMove, boardTiles, handoffLine, moveCheck, sameDayPickup, shownDays } = await server.ssrLoadModule('/src/lib/saleBoard.ts')
 
 const TODAY = '2026-12-18' // a Friday
 const SAT = '2026-12-19'
@@ -147,4 +147,42 @@ test('three days first, three more per tap, and a day in use is never hidden', (
   assert.equal(shownDays(days, 6, new Set()).more, 1)
   assert.equal(shownDays(days, 9, new Set()).more, 0)
   assert.deepEqual(shownDays(days.slice(0, 2), 3, new Set()), { days: days.slice(0, 2), more: 0 })
+})
+
+const SLOT = { date: SAT, startHour: 17.25, endHour: 18.5 }
+const LATE = { kind: 'late', title: '', text: '', slot: SLOT, pickupHour: 19 }
+const steps = (fail = {}) => {
+  const calls = []
+  return {
+    calls,
+    setPickupHour: async hour => { calls.push(`hour ${hour}`); if (fail.hour?.(hour)) throw new Error('hour refused') },
+    move: async slot => { calls.push(`move ${slot.date}`); if (fail.move) throw new Error('day is full') },
+    reason: error => error.message,
+  }
+}
+
+test('a plain move is one step; a late one sets the later pickup hour first', async () => {
+  const plain = steps()
+  assert.deepEqual(await applyMove({ kind: 'plain', title: '', text: '', slot: SLOT }, 17, plain), { kind: 'moved' })
+  assert.deepEqual(plain.calls, [`move ${SAT}`])
+  const late = steps()
+  assert.deepEqual(await applyMove(LATE, 17, late), { kind: 'moved' })
+  assert.deepEqual(late.calls, ['hour 19', `move ${SAT}`])
+})
+
+test('when the later hour is refused nothing has changed', async () => {
+  const s = steps({ hour: () => true })
+  assert.deepEqual(await applyMove(LATE, 17, s), { kind: 'refused', reason: 'hour refused' })
+  assert.deepEqual(s.calls, ['hour 19'])
+})
+
+test('when the move fails after the hour changed, the agreed hour goes back', async () => {
+  const s = steps({ move: true })
+  assert.deepEqual(await applyMove(LATE, 17, s), { kind: 'refused', reason: 'day is full' })
+  assert.deepEqual(s.calls, ['hour 19', `move ${SAT}`, 'hour 17'])
+})
+
+test('only when the agreed hour cannot go back is the move reported half done', async () => {
+  const s = steps({ move: true, hour: hour => hour === 17 })
+  assert.deepEqual(await applyMove(LATE, 17, s), { kind: 'half_done', pickupHour: 19, reason: 'day is full' })
 })

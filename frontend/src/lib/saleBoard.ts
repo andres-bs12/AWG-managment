@@ -134,6 +134,47 @@ export function moveCheck(
   return { kind: 'not_possible', title: 'Not possible', text: answers.problem || `No free slot on ${day}.` }
 }
 
+/** What moving a session came to: done, refused with nothing changed, or left half done. */
+export type MoveOutcome =
+  | { kind: 'moved' }
+  | { kind: 'refused'; reason: string }
+  | { kind: 'half_done'; pickupHour: number; reason: string }
+
+export type MoveSteps = {
+  /** Sets the pickup hour of the ornament. */
+  setPickupHour: (hour: number) => Promise<unknown>
+  /** Moves the paint session. */
+  move: (slot: Span) => Promise<unknown>
+  reason: (error: unknown) => string
+}
+
+/**
+ * Moves a session, with a later pickup hour first when it would not be ready by the agreed one (the server
+ * only takes a session that ends before the pickup). When the move then fails, the agreed hour goes back:
+ * the order is never left promising a later hour for a session that did not move, unless that also fails.
+ */
+export async function applyMove(check: Exclude<MoveCheck, { kind: 'not_possible' }>, agreedHour: number | null, steps: MoveSteps): Promise<MoveOutcome> {
+  let hourChanged = false
+  try {
+    if (check.kind === 'late') {
+      await steps.setPickupHour(check.pickupHour)
+      hourChanged = true
+    }
+    await steps.move(check.slot)
+    return { kind: 'moved' }
+  } catch (error) {
+    const reason = steps.reason(error)
+    if (!hourChanged || check.kind !== 'late') return { kind: 'refused', reason }
+    if (agreedHour == null) return { kind: 'half_done', pickupHour: check.pickupHour, reason }
+    try {
+      await steps.setPickupHour(agreedHour)
+      return { kind: 'refused', reason }
+    } catch {
+      return { kind: 'half_done', pickupHour: check.pickupHour, reason }
+    }
+  }
+}
+
 /**
  * The days on screen: the first `count`, plus any later day this sale already paints on (or a booked ornament is
  * being moved from), so nothing chosen is ever hidden. `more` is how many the next tap brings.

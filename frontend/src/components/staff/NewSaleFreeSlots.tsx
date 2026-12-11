@@ -3,7 +3,7 @@ import { api } from '../../api/client'
 import type { LeftToPaintRow, MarketDay, PaymentState } from '../../domain/types'
 import { canMoveToAnotherDay, keepsHandoff, moreSlotsHours, type FreeSlotsDay } from '../../lib/freeSlots'
 import { ornamentText } from '../../lib/leftToPaint'
-import { boardTiles, handoffLine, moveCheck, sameDayPickup, shownDays, type MoveCheck, type Span } from '../../lib/saleBoard'
+import { applyMove, boardTiles, handoffLine, moveCheck, sameDayPickup, shownDays, type MoveCheck, type Span } from '../../lib/saleBoard'
 import { safeFreeSlotDays } from '../../lib/sendLink'
 import { formatStaffShortDate } from '../../lib/postShipping'
 import { formatHour, minutesToHours } from '../../lib/time'
@@ -283,34 +283,29 @@ export function NewSaleFreeSlots({
       ? { date: row.paintDate, startHour: row.startHour, endHour: row.endHour } : null
     setSaving(true)
     setAskError('')
-    let hourChanged = false
     try {
-      if (check.kind === 'late') {
-        // The later hour first: the session may only end after the old one once the pickup allows it.
-        await api.orders.changeItemHandoff(row.orderId, row.itemId, { marketDayId: row.handoffMarketDayId!, pickupHour: check.pickupHour })
-        hourChanged = true
-      }
-      await api.agenda.moveBlock(row.itemId, check.slot.date, check.slot.startHour, check.slot.endHour)
+      const outcome = await applyMove(check, row.pickupHour ?? null, {
+        setPickupHour: hour => api.orders.changeItemHandoff(row.orderId, row.itemId, { marketDayId: row.handoffMarketDayId!, pickupHour: hour }),
+        move: slot => api.agenda.moveBlock(row.itemId, slot.date, slot.startHour, slot.endHour),
+        reason: err => message(err, 'Could not move the session.'),
+      })
       if (!live.current.mounted) return
+      if (outcome.kind === 'refused') {
+        setAskError(outcome.reason)
+        return
+      }
       setAsk(null)
       setMovingId(null)
-      setMoved({
-        text: `Moved to ${formatStaffShortDate(check.slot.date)}${check.kind === 'late' ? ` · pickup ${formatHour(check.pickupHour)}` : ''}.`,
-        undo: from ? { row, from, pickupHour: check.kind === 'late' ? row.pickupHour : null } : null,
-      })
-      onRefresh?.()
-    } catch (err) {
-      if (!live.current.mounted) return
-      const reason = message(err, 'Could not move the session.')
-      if (hourChanged) {
-        // Half done must be said: the customer's hour is already the later one.
-        setAsk(null)
-        setMovingId(null)
-        setPickError(`The pickup is now from ${formatHour(check.kind === 'late' ? check.pickupHour : 0)}, but the session did not move: ${reason}`)
-        onRefresh?.()
+      if (outcome.kind === 'half_done') {
+        // Half done must be said: the order now holds the later hour.
+        setPickError(`Pickup is now ${formatHour(outcome.pickupHour)}, but the session did not move: ${outcome.reason}`)
       } else {
-        setAskError(reason)
+        setMoved({
+          text: `Moved to ${formatStaffShortDate(check.slot.date)}${check.kind === 'late' ? ` · pickup ${formatHour(check.pickupHour)}` : ''}.`,
+          undo: from ? { row, from, pickupHour: check.kind === 'late' ? row.pickupHour : null } : null,
+        })
       }
+      onRefresh?.()
     } finally {
       if (live.current.mounted) setSaving(false)
     }
