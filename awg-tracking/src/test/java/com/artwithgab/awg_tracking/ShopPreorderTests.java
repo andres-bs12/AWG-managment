@@ -121,14 +121,19 @@ class ShopPreorderTests extends ApiTestSupport {
 
     /** A Post checkout: a parcel of the season is confirmed by its arrival date, a pre-order as a pre-order. */
     private MvcResult checkout(String pickupDate, String expectedArrivalTo) throws Exception {
-        return checkout(pickupDate, expectedArrivalTo, false);
+        return checkout(pickupDate, expectedArrivalTo, false, null);
     }
 
     private MvcResult preorderCheckout() throws Exception {
-        return checkout(null, null, true);
+        return checkout(null, null, true, null);
     }
 
-    private MvcResult checkout(String pickupDate, String expectedArrivalTo, boolean preorder) throws Exception {
+    /** As the shop page sends it: the pre-order with the month it was shown with. */
+    private MvcResult preorderCheckout(String shipMonth) throws Exception {
+        return checkout(null, null, true, shipMonth);
+    }
+
+    private MvcResult checkout(String pickupDate, String expectedArrivalTo, boolean preorder, String shipMonth) throws Exception {
         var req = multipart("/api/shop/checkout");
         Map<String, Object> item = Map.of("kind", "custom", "size", "big", "withName", false,
                 "color", "red", "finish", "shiny", "photos", List.of(Map.of("id", "p0", "name", "luna.jpg")));
@@ -141,6 +146,7 @@ class ShopPreorderTests extends ApiTestSupport {
             payload.put("address", Map.of("line1", "Hauptplatz 1", "city", "Linz", "postalCode", "4020"));
             if (expectedArrivalTo != null) payload.put("expectedArrivalTo", expectedArrivalTo);
             if (preorder) payload.put("preorder", true);
+            if (shipMonth != null) payload.put("expectedShipMonth", shipMonth);
         }
         req.file(new MockMultipartFile("payload", "", "application/json", json(payload).getBytes()));
         return mvc.perform(withIp(req)).andReturn();
@@ -254,6 +260,54 @@ class ShopPreorderTests extends ApiTestSupport {
     }
 
     @Test
+    void aPreorderIsHeldToTheMonthTheCustomerWasShown() throws Exception {
+        preorder(login(), "2027-03-01", true);
+        // The page showed "from February": the plan now ships in March, so the customer is asked again.
+        MvcResult later = preorderCheckout("2027-02");
+        assertThat(later.getResponse().getStatus()).isEqualTo(409);
+        assertThat(this.<String>read(later, "$.code")).isEqualTo("SHIPPING_WINDOW_CHANGED");
+        assertThat(orders.count()).isZero();
+        // The month shown, or an earlier parcel than promised, is what was agreed.
+        assertThat(orderOf(preorderCheckout("2027-03")).isPreorder()).isTrue();
+        assertThat(orderOf(preorderCheckout("2027-04")).isPreorder()).isTrue();
+    }
+
+    @Test
+    void aPageFromBeforePreordersConfirmsThePreorderByItsDates() throws Exception {
+        // An open tab with the old code shows a pre-order as dates and sends them back: that is what was agreed.
+        preorder(login(), "2027-03-01", true);
+        Order order = orderOf(checkout(null, read(quote(), "$.arrivalTo")));
+        assertThat(order.isPreorder()).isTrue();
+        // A date that slipped is still asked again.
+        MvcResult stale = checkout(null, "2027-03-03");
+        assertThat(stale.getResponse().getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    void theShopNamesTheMonthAParcelOrderedNowWouldLeave() throws Exception {
+        preorder(login(), "2027-03-01", true);
+        // Gaby paints nothing in the first two weeks of March: the first parcel leaves later than the day after.
+        for (LocalDate date = LocalDate.parse("2027-03-01"); date.isBefore(LocalDate.parse("2027-04-01")); date = date.plusDays(1)) {
+            var day = new PaintingDay();
+            day.setDate(date);
+            day.setOpen(false);
+            paintingDays.save(day);
+        }
+        String shipsFrom = read(config(), "$.preorderShipsFrom");
+        assertThat(shipsFrom).startsWith("2027-04").isEqualTo(this.<String>read(quote(), "$.collectionDate"));
+    }
+
+    @Test
+    void aMistypedPreorderDayIsRefused() throws Exception {
+        String token = login();
+        // Last year's date would sell this season's free slots as pre-orders; a far year would create years of days.
+        assertThat(preorder(token, "2026-01-11", true).getResponse().getStatus()).isEqualTo(400);
+        assertThat(preorder(token, "2207-03-01", true).getResponse().getStatus()).isEqualTo(400);
+        assertThat(this.<Object>read(config(), "$.preorderFrom")).isNull();
+        assertThat(preorder(token, TUE, false).getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
     void aPreorderMonthsAheadIsPlannedFromItsOwnStart() throws Exception {
         // Mon 1 Mar 2027 is 97 days away, past the 60 days the shop plans ahead in the season.
         preorder(login(), "2027-03-01", true);
@@ -274,7 +328,12 @@ class ShopPreorderTests extends ApiTestSupport {
 
         MvcResult track = mvc.perform(withIp(get("/api/track/" + order.getCode()))).andReturn();
         assertThat(this.<Boolean>read(track, "$.when.preorder")).isTrue();
-        assertThat(this.<String>read(track, "$.when.date")).isEqualTo("2027-03-02");
+        // The month only: no planned day leaves the server while the parcel has not left.
+        assertThat(this.<String>read(track, "$.when.date")).isEqualTo("2027-03-01");
+        assertThat(this.<Object>read(track, "$.when.arrivalFrom")).isNull();
+        assertThat(this.<Object>read(track, "$.items[0].arrivalTo")).isNull();
+        assertThat(this.<Object>read(track, "$.delivery.deliveryDate")).isNull();
+        assertThat(track.getResponse().getContentAsString()).doesNotContain("2027-03-02", "2027-03-04", "2027-03-05");
 
         var parcel = mails.view(order).post();
         assertThat(parcel.shipsFrom()).isEqualTo("ab März 2027");
@@ -286,6 +345,31 @@ class ShopPreorderTests extends ApiTestSupport {
         // Once the parcel has left, the arrival dates are what matters again.
         order.getOrderItems().forEach(item -> item.setHandedOver(true));
         assertThat(mails.view(order).post().shipsFrom()).isNull();
+    }
+
+    @Test
+    void aPreorderHandedToThePostCountsItsDatesFromThatDay() throws Exception {
+        String token = login();
+        preorder(token, "2027-03-01", true);
+        Order order = orderOf(preorderCheckout("2027-03"));
+        // Paid and painted early: Gaby hands the parcel in today (Tue 24 Nov 2026), months before the plan.
+        order.setCheckoutStatus(com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED);
+        order.setPaymentState(com.artwithgab.awg_tracking.enums.PaymentState.PAID);
+        order.setAmountPaid(order.getTotal());
+        order.getOrderItems().forEach(item -> item.setProductionStatus(com.artwithgab.awg_tracking.enums.ProductionStatus.FINISHED));
+        orders.flush();
+
+        MvcResult handed = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/orders/" + order.getId() + "/handed-over")
+                .header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true)))).andReturn();
+        assertThat(handed.getResponse().getStatus()).as(handed.getResponse().getContentAsString()).isEqualTo(204);
+
+        OrderItem item = orders.findById(order.getId()).orElseThrow().getOrderItems().getFirst();
+        assertThat(item.getHandoffDate()).isEqualTo(LocalDate.parse(TUE));
+        // Two to three working days from the real hand-in, not the March plan.
+        assertThat(item.getArrivalFrom()).isEqualTo(LocalDate.parse("2026-11-26"));
+        MvcResult track = mvc.perform(withIp(get("/api/track/" + order.getCode()))).andReturn();
+        assertThat(this.<Boolean>read(track, "$.when.preorder")).isFalse();
+        assertThat(this.<String>read(track, "$.when.arrivalFrom")).isEqualTo("2026-11-26");
     }
 
     @Test

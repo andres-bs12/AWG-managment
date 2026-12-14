@@ -80,6 +80,11 @@ public class TrackingService {
                         d.deliveryDate(), d.arrivalFrom(), d.arrivalTo());
     }
 
+    private static DeliveryDto withoutDatesIf(DeliveryDto d, boolean hide) {
+        if (!hide || d == null) return d;
+        return new DeliveryDto(d.kind(), d.marketId(), d.marketName(), d.marketDayId(), d.pickupHour(), d.address(), null, null, null);
+    }
+
     /** Codes generated before 2026-11-05 have fewer than 6 characters after "AWG". */
     static boolean isLegacyCode(String code) {
         return code == null || code.length() < 9;
@@ -108,6 +113,8 @@ public class TrackingService {
         boolean personal = owner || !isLegacyCode(order.getCode());
         String firstName = name.isEmpty() || !personal ? "" : name.split("\\s+")[0];
         TrackWhenDto when = first == null ? new TrackWhenDto("unknown", null, null, null, null) : mapper.when(first, index);
+        // An unshipped pre-order shows its month only (`when`): the planned days stay on the server.
+        boolean month = ViewMapper.unshippedPreorder(order);
         return new TrackViewDto(
                 order.getTotal(),
                 order.getPaymentState(),
@@ -117,8 +124,8 @@ public class TrackingService {
                 items.stream().map(i -> new TrackItemDto(i.getCustomColor(), i.getCustomFinish(), i.getOrnamentSize(), i.getCost(),
                         personal ? ViewMapper.nz(i.getPetName()) : "", i.getItemKind(), i.getProductionStatus(), i.isWithName(),
                         personal ? ViewMapper.nz(i.getNameInOrnament()) : "", i.getDeliveryKind(),
-                        i.getArrivalFrom(), i.getArrivalTo(), i.isHandedOver())).toList(),
-                first == null ? null : withoutAddressUnless(mapper.delivery(first, index), owner),
+                        month ? null : i.getArrivalFrom(), month ? null : i.getArrivalTo(), i.isHandedOver())).toList(),
+                first == null ? null : withoutDatesIf(withoutAddressUnless(mapper.delivery(first, index), owner), month && first.getDeliveryKind() == DeliveryKind.POST),
                 when, personal ? AustrianPost.trackingUrl(order.getTrackingNumber()) : null,
                 order.getDiscount() == null ? BigDecimal.ZERO : order.getDiscount());
     }

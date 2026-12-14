@@ -563,6 +563,17 @@ public class OrderService {
             if (order.getPaymentState() != PaymentState.PAID) paid = applyPayment(order, PaymentState.PAID, collectMethod, null);
         }
         boolean alreadyShipped = order.isPostShipped();
+        if (shipsNow && order.isPreorder()) {
+            // A pre-order was planned months ahead and shown as a month: from here on the customer reads dates,
+            // so they are counted from the day the parcel really leaves.
+            LocalDate leaves = LocalDate.now(clock);
+            PostShipping.Window real = shippingService.preorderCalendar(pricingService.current()).arrivalFor(leaves);
+            selected.stream().filter(i -> i.getDeliveryKind() == DeliveryKind.POST && !i.isHandedOver()).forEach(i -> {
+                i.setHandoffDate(leaves);
+                i.setArrivalFrom(real.arrivalFrom());
+                i.setArrivalTo(real.arrivalTo());
+            });
+        }
         selected.forEach(i -> i.setHandedOver(handedOver));
         boolean completed = updateHandover(order);
         boolean shipped = !alreadyShipped && order.isPostShipped();
@@ -723,7 +734,8 @@ public class OrderService {
                     throw new BadRequestException("That day has already passed.").code("VALIDATION").field("postDate");
                 }
                 var prices = pricingService.current();
-                PostShipping calendar = shippingService.calendar(prices);
+                // A pre-order ships after the season: the "before Christmas" limit is not its limit.
+                PostShipping calendar = item.getOrder().isPreorder() ? shippingService.preorderCalendar(prices) : shippingService.calendar(prices);
                 // By hand any working day works; automatic planning keeps to the collection days.
                 if (!calendar.takesParcelsOn(postDate)) {
                     throw new BadRequestException("The Post does not take parcels on that day.").code("VALIDATION").field("postDate");

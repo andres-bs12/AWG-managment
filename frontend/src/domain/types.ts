@@ -618,6 +618,8 @@ export type ShopCheckoutInput = {
   expectedArrivalTo?: string | null
   /** The customer was offered a pre-order (no date shown) and agreed to it. */
   preorder?: boolean
+  /** The shipping month the pre-order was shown with ("2027-03"); a later month is asked again. */
+  expectedShipMonth?: string
   deliveryKind?: DeliveryKind
   marketDayId?: string
   /** Arrival time at the stall ('HH:mm'), market pickup only. */

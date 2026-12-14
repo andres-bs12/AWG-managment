@@ -88,20 +88,25 @@ public class ShopService {
         LocalDate from = props.shop().deliveriesFrom();
         // Pre-orders take over on their own: when not even one ornament can be sent or picked up this season.
         LocalDate preorder = p.preorderFrom();
-        if (preorder != null && !p.preorderForced() && isOpen()) {
+        LocalDate today = LocalDate.now(clock.withZone(java.time.ZoneId.of(props.zone())));
+        String shipsFrom = null;
+        if (preorder != null && isOpen()) {
+            // One snapshot answers both questions, with the plan the quote uses: the season's room and the month.
             List<ShopItemShape> one = List.of(new ShopItemShape(ItemKind.CUSTOM, false));
-            boolean seasonPost = planShipping(agendaService.snapshot(), durations(one), shippingService.calendar(p), null).isPresent();
-            if (seasonPost || !pickupDays(one).isEmpty()) preorder = null;
+            AgendaService.Snapshot snapshot = agendaService.snapshot();
+            boolean seasonRoom = !p.preorderForced() && !today.isAfter(end)
+                    && (planShipping(snapshot, durations(one), shippingService.calendar(p), null).isPresent() || !pickupDays(one, snapshot).isEmpty());
+            if (seasonRoom) preorder = null;
+            else shipsFrom = planShipping(snapshot, durations(one), shippingService.preorderCalendar(p), preorder)
+                    .map(plan -> plan.window().collectionDate().toString()).orElse(null);
         }
         // With pre-orders the shop stays open after the season.
-        boolean seasonOver = p.preorderFrom() == null && LocalDate.now(clock.withZone(java.time.ZoneId.of(props.zone()))).isAfter(end);
+        boolean seasonOver = p.preorderFrom() == null && today.isAfter(end);
         return new ShopConfigDto(isOpen(), p.customPrice(), p.customMediumPrice(), p.finishedPrice(), p.nameExtra(), p.backNameMax(), p.shippingFee(), MAX_ITEMS, colors,
                 end.toString(), seasonOver,
                 from == null ? null : from.toString(), props.shop().deliveryWindowStart().toString(),
                 props.shop().deliveryWindowEnd().toString(), mailConfigured(),
-                preorder == null ? null : preorder.toString(),
-                preorder == null ? null : shippingService.preorderCalendar(p).windowAfter(preorder)
-                        .map(window -> window.collectionDate().toString()).orElse(null));
+                preorder == null ? null : preorder.toString(), shipsFrom);
     }
 
     /** The thank-you page may only promise an e-mail the server will actually send. */
@@ -248,10 +253,13 @@ public class ShopService {
      * ornament before pickup.
      */
     public List<PickupDayDto> pickupDays(List<ShopItemShape> items) {
+        return pickupDays(items, agendaService.snapshot());
+    }
+
+    private List<PickupDayDto> pickupDays(List<ShopItemShape> items, AgendaService.Snapshot s) {
         requireCustomOnly(items);
         // Staff started the pre-orders: the season's stall days are no longer offered online.
         if (pricingService.current().preorderForced()) return List.of();
-        AgendaService.Snapshot s = agendaService.snapshot();
         List<Double> durations = durations(items);
         LocalDate today = s.index().today();
         LocalDate first = firstWebPickupDay(today);
@@ -456,11 +464,17 @@ public class ShopService {
                             .code("SHIPPING_UNAVAILABLE").field("delivery"));
             window = shipping.window();
             preorder = shipping.preorder();
-            // What the customer agreed to must still be what they get. A pre-order was shown as a month, so it only
-            // has to still be one; a date of this season must not have slipped, nor turned into a pre-order.
-            boolean agreed = preorder ? Boolean.TRUE.equals(req.preorder())
-                    : !Boolean.TRUE.equals(req.preorder()) && req.expectedArrivalTo() != null
-                            && !window.arrivalTo().isAfter(req.expectedArrivalTo());
+            // What the customer agreed to must still be what they get. A pre-order was shown as a month: it must
+            // still be one and not ship in a later month. A date must not have slipped; a page from before
+            // pre-orders existed shows a pre-order as dates, and those are held like any other date.
+            boolean dateHeld = req.expectedArrivalTo() != null && !window.arrivalTo().isAfter(req.expectedArrivalTo());
+            boolean agreed;
+            if (Boolean.TRUE.equals(req.preorder())) {
+                agreed = preorder && (req.expectedShipMonth() == null
+                        || !java.time.YearMonth.from(window.collectionDate()).isAfter(req.expectedShipMonth()));
+            } else {
+                agreed = dateHeld;
+            }
             if (!agreed) {
                 throw new ConflictException("The estimated arrival window changed. Confirm the new dates.")
                         .code("SHIPPING_WINDOW_CHANGED").field("delivery");

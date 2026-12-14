@@ -155,7 +155,9 @@ export function BuyPage() {
       if (!active) return
       setShippingQuote(quote)
       setShippingState('ready')
-      // Pre-orders go by Post only: there is no market day to fall back to.
+      // Pre-orders go by Post only: there is no market day to fall back to. If staff turned them off since the
+      // page loaded, the fresh config brings the season's choices back.
+      if (!quote.available && preorderMode) void api.shop.getConfig().then(value => { if (active) setConfig(value) }).catch(() => {})
       if (!quote.available && !preorderMode) {
         setDraft((current) => current.deliveryKind !== 'market' ? { ...current, deliveryKind: 'market', deliveryDate: '', pickupTime: '' } : current)
       }
@@ -314,6 +316,7 @@ export function BuyPage() {
       const wanted = draft.items.map(item => ({ kind: 'custom' as const, withName: item.withName }))
       let expectedArrivalTo = shippingQuote?.arrivalTo ?? null
       let preorderAgreed = false
+      let expectedShipMonth: string | undefined
       let pickupMarketDayId: string | undefined
       if (pickup) {
         const days = await api.shop.listPickupDays(wanted)
@@ -338,14 +341,17 @@ export function BuyPage() {
         const freshQuote = await api.shop.shippingQuote(wanted)
         setShippingQuote(freshQuote); setShippingState('ready')
         if (!freshQuote.available || !freshQuote.arrivalTo) {
+          if (preorderMode) void api.shop.getConfig().then(setConfig).catch(() => {})
           if (!preorderMode) setDraft(current => ({ ...current, deliveryKind: 'market', deliveryDate: '', pickupMarketDayId: '', pickupTime: '' }))
           go(1)
           showErrors({ 'buy-date': 'api:SHIPPING_UNAVAILABLE' })
           busyRef.current = false; setBusy(false)
           return
         }
-        // A pre-order was shown as a month: ask again only when it stops or starts being one.
-        if (freshQuote.preorder ? !shippingQuote?.preorder : shippingQuote?.preorder || !expectedArrivalTo || freshQuote.arrivalTo > expectedArrivalTo) {
+        // A pre-order was shown as a month: ask again when it stops or starts being one, or ships a month later.
+        const shownMonth = shippingQuote?.preorder ? shippingQuote.collectionDate?.slice(0, 7) : undefined
+        const freshMonth = freshQuote.collectionDate?.slice(0, 7)
+        if (freshQuote.preorder ? !shownMonth || !freshMonth || freshMonth > shownMonth : shippingQuote?.preorder || !expectedArrivalTo || freshQuote.arrivalTo > expectedArrivalTo) {
           go(1)
           showErrors({ 'buy-date': 'api:SHIPPING_WINDOW_CHANGED' })
           busyRef.current = false; setBusy(false)
@@ -353,6 +359,7 @@ export function BuyPage() {
         }
         expectedArrivalTo = freshQuote.preorder ? null : freshQuote.arrivalTo
         preorderAgreed = !!freshQuote.preorder
+        expectedShipMonth = shownMonth
       }
       const result = await api.shop.checkout({
         customerName: draft.customerName.trim(), email: draft.email.trim(), phone: draft.phone.trim(),
@@ -361,7 +368,7 @@ export function BuyPage() {
           : {
               deliveryKind: 'post' as const,
               address: { line1: draft.line1.trim(), line2: draft.line2.trim() || undefined, postalCode: draft.postalCode.trim(), city: draft.city.trim() },
-              ...(preorderAgreed ? { preorder: true } : { expectedArrivalTo }),
+              ...(preorderAgreed ? { preorder: true, expectedShipMonth } : { expectedArrivalTo }),
             }),
         acceptTerms: draft.acceptTerms,
         locale,

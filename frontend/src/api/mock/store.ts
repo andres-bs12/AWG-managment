@@ -337,6 +337,11 @@ export function updatePrices(input: PricesUpdate): Prices {
 /** Mirrors PricingService.setPreorder: saved apart from the prices, without touching their revision. */
 export function setPreorder(paintFrom: string | null, now: boolean): Prices {
   if (paintFrom !== null && !/^\d{4}-\d{2}-\d{2}$/.test(paintFrom)) throw Object.assign(new Error('Choose a valid date.'), { code: 'VALIDATION', status: 400 })
+  // Like PricingService: a new day lies ahead, at most 18 months; the saved day may be re-sent once it has passed.
+  if (paintFrom !== null && paintFrom !== (currentPrices().preorderPaintFrom ?? null)) {
+    const today = mockTodayIso()
+    if (paintFrom < today || paintFrom > addUtcDays(today, 548)) throw Object.assign(new Error('Choose a day from today on, at most 18 months ahead.'), { code: 'VALIDATION', field: 'paintFrom', status: 400 })
+  }
   state.prices = { ...currentPrices(), preorderPaintFrom: paintFrom, preorderNow: !!paintFrom && now }
   emit()
   return currentPrices()
@@ -362,7 +367,8 @@ export function activePreorder(seasonPickup: boolean): { from: string; shipsFrom
   if (!from) return null
   const one = [{ kind: 'custom' as const, withName: false }]
   if (!preorderForced() && (planSeasonPostShipping(one).quote.available || seasonPickup)) return null
-  return { from, shipsFrom: shippingWindowAfter(from, preorderPostConfig(from)).collectionDate }
+  // The month comes from the plan the quote uses, so the home page and the shop agree.
+  return { from, shipsFrom: planMockPostShipping(one).quote.collectionDate }
 }
 
 function mockTodayIso(): string {
@@ -724,8 +730,11 @@ export function createMockCheckout(input: ShopCheckoutInput) {
     if (!postQuote.available || !postQuote.collectionDate || !postQuote.arrivalFrom || !postQuote.arrivalTo) {
       throw Object.assign(new Error('Post shipping is no longer available.'), { code: 'SHIPPING_UNAVAILABLE', field: 'delivery', status: 409 })
     }
-    // What the customer agreed to must still be what they get: a pre-order stays one, a season date does not slip.
-    const agreed = postQuote.preorder ? !!input.preorder : !input.preorder && !!input.expectedArrivalTo && postQuote.arrivalTo <= input.expectedArrivalTo
+    // Like ShopService: a pre-order stays one and ships no later month; a date (also an old page's) does not slip.
+    const dateHeld = !!input.expectedArrivalTo && postQuote.arrivalTo <= input.expectedArrivalTo
+    const agreed = input.preorder
+      ? !!postQuote.preorder && (!input.expectedShipMonth || postQuote.collectionDate.slice(0, 7) <= input.expectedShipMonth)
+      : dateHeld
     if (!agreed) {
       throw Object.assign(new Error('The estimated arrival window changed. Confirm the new dates.'), { code: 'SHIPPING_WINDOW_CHANGED', field: 'delivery', status: 409 })
     }
@@ -2143,14 +2152,16 @@ export function getTrackByCode(code: string): TrackView {
   const day = first?.delivery.kind === 'market' ? pickupDayForItem(first) : undefined
   const market = state.markets.find(m => m.id === day?.marketId && m.kind === 'market')
   const trackingUrl = postTrackingUrl(order.trackingNumber)
+  const monthOnly = !!order.preorder && items.some(i => i.delivery.kind === 'post' && !i.handedOver)
   const when: TrackWhen =
     first?.delivery.kind === 'post'
       ? {
           kind: 'post',
-          date: deliveryDateForItem(first),
-          arrivalFrom: first.delivery.arrivalFrom ?? null,
-          arrivalTo: first.delivery.arrivalTo ?? null,
-          preorder: !!order.preorder && !first.handedOver,
+          // An unshipped pre-order is a month to the customer: no day leaves the server.
+          date: monthOnly ? `${deliveryDateForItem(first)?.slice(0, 7)}-01` : deliveryDateForItem(first),
+          arrivalFrom: monthOnly ? null : first.delivery.arrivalFrom ?? null,
+          arrivalTo: monthOnly ? null : first.delivery.arrivalTo ?? null,
+          preorder: monthOnly,
           fromHour: null,
           toHour: null,
           marketName: null,

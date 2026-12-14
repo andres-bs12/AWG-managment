@@ -31,7 +31,9 @@ public record CheckoutRequest(
         /** Language for customer e-mails; optional, German when missing. */
         @jakarta.validation.constraints.Pattern(regexp = "de|en") String locale,
         /** The customer was offered a pre-order (sent after the season, no date shown) and agreed to it. */
-        Boolean preorder
+        Boolean preorder,
+        /** The shipping month the pre-order was shown with ("2027-03"); a later month is asked again. */
+        java.time.YearMonth expectedShipMonth
 ) {
     public boolean isPickup() {
         return deliveryKind == DeliveryKind.MARKET;

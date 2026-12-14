@@ -67,11 +67,22 @@ public class PricingService {
      * season has no room left or is over; `now` starts them at once. Saved apart from the prices and leaving their
      * revision alone, so a price form open on another screen neither undoes it nor gets a conflict.
      */
+    static final int MAX_PREORDER_MONTHS = 18;
+
     @Transactional
     public PricesDto setPreorder(java.time.LocalDate paintFrom, boolean now) {
         // Same lock as a web checkout, which reads the mode under it.
         calendarService.getObject().lockSchedule();
         PricesDto before = current();
+        // A new day lies ahead and within reach: a mistyped year would sell the season's slots as pre-orders, or
+        // create years of painting days. The saved day may be re-sent once it has passed (Start now, Turn off).
+        if (paintFrom != null && !paintFrom.equals(before.preorderFrom())) {
+            java.time.LocalDate today = java.time.LocalDate.now(clock.withZone(java.time.ZoneId.of(props.zone())));
+            if (paintFrom.isBefore(today) || paintFrom.isAfter(today.plusMonths(MAX_PREORDER_MONTHS))) {
+                throw new BadRequestException("Choose a day from today on, at most " + MAX_PREORDER_MONTHS + " months ahead.")
+                        .code("VALIDATION").field("paintFrom");
+            }
+        }
         PriceSetting row = repository.findById(PriceSetting.ID).orElseGet(() -> {
             // No prices saved yet: the row starts with the defaults in force and keeps revision 0.
             PriceSetting created = new PriceSetting();

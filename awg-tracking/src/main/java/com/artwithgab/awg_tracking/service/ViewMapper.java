@@ -190,10 +190,19 @@ public class ViewMapper {
         return items.stream().map(i -> block(i, index)).filter(Objects::nonNull).toList();
     }
 
+    /** Decided for the order, like its status and its e-mails: the parcel leaves as one. */
+    public static boolean unshippedPreorder(Order order) {
+        return order.isPreorder() && !order.isPostShipped();
+    }
+
     public TrackWhenDto when(OrderItem item, CalendarIndex index) {
         if (item.getDeliveryKind() == DeliveryKind.POST) {
+            // A pre-order that has not left is a month to the customer: no day leaves the server.
+            if (unshippedPreorder(item.getOrder())) {
+                return new TrackWhenDto("post", item.getHandoffDate().withDayOfMonth(1).toString(), null, null, null, null, null, null, true);
+            }
             return new TrackWhenDto("post", item.getHandoffDate().toString(), null, null, null, null,
-                    item.getArrivalFrom(), item.getArrivalTo(), item.getOrder().isPreorder() && !item.isHandedOver());
+                    item.getArrivalFrom(), item.getArrivalTo(), false);
         }
         if (item.getDeliveryKind() == DeliveryKind.DELIVERY) {
             return new TrackWhenDto("vienna", item.getHandoffDate().toString(),

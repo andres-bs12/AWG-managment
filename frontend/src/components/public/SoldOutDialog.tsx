@@ -33,19 +33,26 @@ export function SoldOutDialog({ season, month, year, onClose, onTrack }: Props) 
   const [host, setHost] = useState<Element | null>(null)
   useLayoutEffect(() => { setHost(document.querySelector('[data-public-shell]') ?? document.body) }, [])
 
+  // Escape closes it wherever the focus is: the pop-up opens by itself, before the visitor has touched it.
+  const closeRef = useRef(onClose)
+  useEffect(() => { closeRef.current = onClose })
   useEffect(() => {
     if (!host) return
+    const before = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
     const { overflow } = document.body.style
     document.body.style.overflow = 'hidden'
     const focusTimer = window.setTimeout(() => cardRef.current?.querySelector<HTMLElement>(FIRST_ACTION)?.focus(), 220)
+    const onEscape = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') closeRef.current() }
+    document.addEventListener('keydown', onEscape)
     return () => {
       window.clearTimeout(focusTimer)
+      document.removeEventListener('keydown', onEscape)
       document.body.style.overflow = overflow
+      if (before?.isConnected) before.focus()
     }
   }, [host])
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') { event.stopPropagation(); onClose(); return }
     if (event.key !== 'Tab') return
     const nodes = cardRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE)
     if (!nodes || nodes.length === 0) return
