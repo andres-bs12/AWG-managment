@@ -9,6 +9,7 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 /** The one row of staff-edited prices (id 1). Absent until staff first save prices. */
 @Entity
@@ -36,6 +37,8 @@ public class PriceSetting {
     private String postCollectionDays;
     /** Maximum letters of the name painted on the back; null means PricingService.DEFAULT_BACK_NAME_MAX. */
     private Integer backNameMax;
+    /** Pre-order mode of the web shop: painting starts on this day. Null means the normal season. */
+    private LocalDate preorderPaintFrom;
     /** Bumped on every save; the screen sends the revision it showed to detect concurrent edits. */
     @Column(nullable = false)
     private long revision;

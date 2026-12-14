@@ -326,10 +326,31 @@ export function updatePrices(input: PricesUpdate): Prices {
     backNameMax: input.backNameMax ?? current.backNameMax,
     postCollectionDays: [...(input.postCollectionDays ?? current.postCollectionDays)],
     finishedWithCustom: current.finishedWithCustom,
+    preorderPaintFrom: current.preorderPaintFrom ?? null,
     revision: current.revision + 1,
   }
   emit()
   return currentPrices()
+}
+
+/** Mirrors PricingService.setPreorder: saved apart from the prices, without touching their revision. */
+export function setPreorder(paintFrom: string | null): Prices {
+  if (paintFrom !== null && !/^\d{4}-\d{2}-\d{2}$/.test(paintFrom)) throw Object.assign(new Error('Choose a valid date.'), { code: 'VALIDATION', status: 400 })
+  state.prices = { ...currentPrices(), preorderPaintFrom: paintFrom }
+  emit()
+  return currentPrices()
+}
+
+/** The web shop's Post rules: in pre-order mode painting starts on the pre-order day and Christmas is no limit. */
+function shopPostConfig(): Partial<PostShippingConfig> {
+  const preorder = currentPrices().preorderPaintFrom
+  return preorder ? { ...postConfig(), paintFrom: preorder, lastArrival: '9999-12-31' } : postConfig()
+}
+
+/** Pre-order mode: the first day a parcel can arrive (ShopConfigDto.preorderDeliveryFrom). */
+export function preorderDeliveryFrom(): string | null {
+  const preorder = currentPrices().preorderPaintFrom
+  return preorder ? shippingWindowAfter(preorder, shopPostConfig()).arrivalFrom : null
 }
 
 function mockTodayIso(): string {
@@ -393,7 +414,7 @@ function planMockPostShipping(items: Pick<ShopItemInput, 'kind' | 'withName'>[])
   return planPostShipping({
     today: mockTodayIso(),
     items,
-    config: postConfig(),
+    config: shopPostConfig(),
     findSlot: (date, durationHours, extraBusy) => {
       const res = findFreeSlot(date, durationHours, undefined, undefined, extraBusy)
       return res.ok ? res.slot : null
@@ -656,6 +677,9 @@ export function createMockCheckout(input: ShopCheckoutInput) {
   }
   const prices = currentPrices()
   const pickup = input.deliveryKind === 'market'
+  if (pickup && prices.preorderPaintFrom) {
+    throw Object.assign(new Error('Choose one of the offered market days.'), { code: 'PICKUP_DAY_INVALID', field: 'deliveryDate', status: 400 })
+  }
   if (input.deliveryKind === 'vienna') {
     throw Object.assign(new Error('Choose Post shipping or market pickup.'), { code: 'VALIDATION', field: 'deliveryKind', status: 400 })
   }

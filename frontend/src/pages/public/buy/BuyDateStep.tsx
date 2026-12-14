@@ -33,14 +33,17 @@ export function BuyDateStep(props: Props) {
     if (kind !== draft.deliveryKind) patch({ deliveryKind: kind, deliveryDate: '', pickupMarketDayId: '', pickupTime: '' })
   }
   const fee = config.deliveryFee ? `+${formatEur(config.deliveryFee, locale)}` : t('shopFree')
+  // Pre-orders go by Post only: the season's stalls are sold out.
+  const preorder = !!config.preorderFrom
+  const unavailable = t(preorder ? 'preorderFull' : 'postUnavailable')
   const methods: { kind: DeliveryKind; title: string; detail: string; disabled?: boolean }[] = [
     {
       kind: 'post',
       title: t('methodPost'),
-      detail: postUnavailable ? t('postUnavailable') : t('methodPostDetail', { fee }),
+      detail: postUnavailable ? unavailable : t('methodPostDetail', { fee }),
       disabled: postUnavailable,
     },
-    { kind: 'market', title: t('methodMarket'), detail: noMarketDays ? t('pickupDaysNone') : t('methodMarketDetail'), disabled: noMarketDays },
+    ...(preorder ? [] : [{ kind: 'market' as const, title: t('methodMarket'), detail: noMarketDays ? t('pickupDaysNone') : t('methodMarketDetail'), disabled: noMarketDays }]),
   ]
   return <>
     <fieldset className={styles.methodGroup}><legend className={styles.groupLegend}>{t('deliveryMethod')}</legend>
@@ -52,7 +55,7 @@ export function BuyDateStep(props: Props) {
         </label>
       })}</div>
     </fieldset>
-    {draft.deliveryKind === 'market' ? <PickupSection {...props} /> : <PostSection {...props} />}
+    {draft.deliveryKind === 'market' && !preorder ? <PickupSection {...props} /> : <PostSection {...props} unavailable={unavailable} />}
   </>
 }
 
@@ -62,7 +65,7 @@ function SelectedDate({ label, value, placeholder }: { label: string; value: str
   </div>
 }
 
-function PostSection({ t, shippingQuote, shippingState, setDatesRetry, err, described }: Props) {
+function PostSection({ t, shippingQuote, shippingState, setDatesRetry, err, described, unavailable }: Props & { unavailable: string }) {
   const { locale } = useLocale()
   const range = shippingState === 'ready' && shippingQuote?.available && shippingQuote.arrivalFrom && shippingQuote.arrivalTo
     ? formatArrivalWithWeekdays(shippingQuote.arrivalFrom, shippingQuote.arrivalTo, locale)
@@ -71,7 +74,7 @@ function PostSection({ t, shippingQuote, shippingState, setDatesRetry, err, desc
     {shippingState === 'error' && <Button variant="secondary" onClick={() => setDatesRetry(value => value + 1)}>{t('shopRetry')}</Button>}
     <div id="buy-date" tabIndex={-1} className={`${styles.selectedDate} ${styles.postRange}`} data-selected={!!range} data-selected-date role="status" aria-live="polite" aria-busy={shippingState === 'loading'} aria-invalid={!!err('buy-date') || undefined} aria-describedby={described('buy-date')}>
       <small>{t('estimatedDelivery')}</small>
-      <span>{range || (shippingState === 'loading' || shippingState === 'idle' ? t('shopDatesLoading') : shippingState === 'error' ? t('shopDatesError') : t('postUnavailable'))}</span>
+      <span>{range || (shippingState === 'loading' || shippingState === 'idle' ? t('shopDatesLoading') : shippingState === 'error' ? t('shopDatesError') : unavailable)}</span>
     </div>
     {err('buy-date') && <p className={styles.error} id="buy-date-error" role="alert">{err('buy-date')}</p>}
   </>

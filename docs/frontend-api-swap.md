@@ -35,7 +35,7 @@ Todos los cuerpos y respuestas tienen la forma de `frontend/src/domain/types.ts`
 | `paintingDays.*` | `GET /api/painting-days?from=&to=`, `PATCH /api/painting-days/{date}` | staff |
 | `marketStock.*` | `GET /api/market-stock`, `PATCH /api/market-stock/{id}`, `GET/PUT /api/market-stock/{id}/photo` | staff |
 | `stats.get` | `GET /api/stats?from=&to=` | staff |
-| `prices.*` | `GET/PUT /api/prices` | staff |
+| `prices.*` | `GET/PUT /api/prices`, `PUT /api/prices/preorder` | staff |
 | `shipping.*` | `POST /api/shipping/window`, `GET /api/shipping/collection-days?from=&to=`, `PUT /api/shipping/collection-days/{date}` | staff |
 | `orders.*` | `GET /api/orders/{id}`, `GET /api/orders` (filtros o `code=`), `GET /api/orders/{id}/bundle`, `POST /api/orders`, `PATCH /api/orders/{id}/items/{itemId}/status`, `PATCH/PUT /api/orders/{id}/handed-over`, `POST /api/orders/{id}/cancel` | staff |
 | `payments.setPaymentState` | `PATCH /api/orders/{id}/payment-state` `{ state, method?, amountPaid? }` | staff |
@@ -221,3 +221,10 @@ review), one transaction per session. Every writer of the order's payment fields
 E-mail: one order confirmation per order (`orders.confirmation_sent`, decided when the event is published). While the
 online payment is open it waits; on payment the customer gets it, or «Zahlung erhalten» if they already had it (e.g.
 staff typed the e-mail in New sale). Since V26 a form completed after a confirmation no longer sends a second one. Mock: `pay.start` pays at once and returns `/track/{code}?payment=done`.
+
+### Pre-order mode (2026-12-14)
+
+`PUT /api/prices/preorder` with `{ "paintFrom": "2027-01-25" }` turns the web shop's pre-order mode on; `{ "paintFrom": null }` turns it off. It returns the prices with `preorderPaintFrom` and leaves the price `revision` alone, so an open price form gets no conflict. `GET /api/prices` returns `preorderPaintFrom` (ISO date or null).
+
+While it is on, `GET /api/shop/config` returns `preorderFrom` (that date) and `preorderDeliveryFrom` (first day a parcel can arrive), and `seasonOver` stays false. `POST /api/shop/shipping-quote` and Post checkouts paint from that day on and ignore the "arrives before Christmas" limit. `POST /api/shop/pickup-days` returns an empty list and a pickup checkout is refused with 400 `PICKUP_DAY_INVALID`. Both config fields are null in the normal season and optional in TypeScript for older servers. Staff sales and the staff Post cutoff are unchanged.
+

@@ -51,12 +51,40 @@ public class PricingService {
                 : Arrays.asList(row.getPostCollectionDays().split(","));
         List<String> weekdays = days.stream().map(day -> day.toLowerCase(Locale.ROOT)).toList();
         if (row == null) return new PricesDto(defaults.custom(), defaults.customMedium(), defaults.finished(), defaults.nameExtra(),
-                defaults.shipping(), weekdays, props.post().finishedWithCustom(), DEFAULT_BACK_NAME_MAX, 0);
+                defaults.shipping(), weekdays, props.post().finishedWithCustom(), DEFAULT_BACK_NAME_MAX, null, 0);
         return new PricesDto(row.getCustomPrice(),
                 row.getCustomMediumPrice() == null ? defaults.customMedium() : row.getCustomMediumPrice(), row.getFinishedPrice(), row.getNameExtra(),
                 row.getShippingFee() == null ? defaults.shipping() : row.getShippingFee(), weekdays,
                 props.post().finishedWithCustom(),
-                row.getBackNameMax() == null ? DEFAULT_BACK_NAME_MAX : row.getBackNameMax(), row.getRevision());
+                row.getBackNameMax() == null ? DEFAULT_BACK_NAME_MAX : row.getBackNameMax(),
+                row.getPreorderPaintFrom() == null ? null : row.getPreorderPaintFrom().toString(), row.getRevision());
+    }
+
+    /**
+     * Turns the web shop's pre-order mode on (painting starts on `paintFrom`) or off (null). It is saved apart from
+     * the prices and leaves their revision alone, so a price form open on another screen neither undoes it nor
+     * gets a conflict.
+     */
+    @Transactional
+    public PricesDto setPreorder(java.time.LocalDate paintFrom) {
+        // Same lock as a web checkout, which reads the mode under it.
+        calendarService.getObject().lockSchedule();
+        PricesDto now = current();
+        PriceSetting row = repository.findById(PriceSetting.ID).orElseGet(() -> {
+            // No prices saved yet: the row starts with the defaults in force and keeps revision 0.
+            PriceSetting created = new PriceSetting();
+            created.setId(PriceSetting.ID);
+            created.setCustomPrice(now.customPrice());
+            created.setCustomMediumPrice(now.customMediumPrice());
+            created.setFinishedPrice(now.finishedPrice());
+            created.setNameExtra(now.nameExtra());
+            created.setUpdatedAt(clock.instant());
+            return created;
+        });
+        row.setPreorderPaintFrom(paintFrom);
+        repository.save(row);
+        log.info("Pre-order painting start changed: {} -> {}", now.preorderPaintFrom(), paintFrom);
+        return view(row);
     }
 
     /** Current letter limit for the name painted on the back. */

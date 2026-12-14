@@ -102,3 +102,11 @@ Contexto y porqué en [AGENTS.md → Estado y siguientes tareas](../AGENTS.md#es
 - [ ] **Asesor · Datenschutz:** revisar si corresponde mencionar el Data Privacy Framework (DPF) de Cloudflare.
 - [x] **Stripe (dueño 2026-11-22):** claves live desde el 23 nov; configuración live de «Send link» terminada el 11 dic y un pago real verificado (`AWGSSEVCZ`). La compra con 4242 en modo de pruebas se verificó antes (`AWG5CFZGE`).
 - [ ] **Mercados:** decidir si hace falta un campo opcional de dirección para el enlace de Google Maps. Actualmente se busca el nombre del mercado en Viena.
+
+## Preventa (2026-12-14)
+
+- [ ] Dueño: tras desplegar, poner en Stock → «Web shop pre-order» la fecha en que Gaby vuelve a pintar y contar las bases que se venden en preventa.
+- [ ] Asesor: ¿los AGB deben nombrar el plazo de entrega de los pedidos en preventa (entrega a partir de finales de enero)?
+- [ ] Antes de enero: Painting days y Statistics terminan en `SHOP_SEASON_END` (24 dic); permitir planificar los días de pintura de la preventa.
+- [ ] Sitio de arte de Gaby en artwithgab.com (Home nuevo, galería; las Kugeln como sección de temporada): diseño sin empezar.
+

@@ -56,6 +56,14 @@ ArtWithGab es una herramienta para registrar ventas y coordinar la producción y
 - Dashboard no forma parte de la fase actual. Los e-mails existen pero dependen de SMTP; el stock se edita en `/staff/inventory`. No inventes IDs (`fileKey`/`nodeId`) de Figma ni confirmes que se envió una notificación si no existe integración real.
 - No incluyas secretos en commits.
 
+## Temporada agotada y preventa (2026-12-14, rama `feat/season-sold-out-preorder-2026-12-14`, sin desplegar)
+
+- **Decisión del dueño:** la temporada 2026 está agotada; la web lo dice y acepta preventa para el año siguiente. Mismo dominio y misma app: en enero el Home pasará a ser el sitio de arte de Gaby y las Kugeln una sección de temporada (plan aparte, sin empezar).
+- **Interruptor en Stock → «Web shop pre-order»:** una fecha «Painting starts» (`price_setting.preorder_paint_from`, Flyway V27, `PUT /api/prices/preorder`). Con fecha: Home muestra «Weihnachten 2026 ausverkauft» y el botón «Für 2027 vorbestellen»; `/buy` dice desde cuándo se entrega, solo ofrece Post, pinta desde esa fecha y no aplica el tope del 23 dic; la recogida en mercado se rechaza también en el servidor. Sin fecha todo queda como en temporada. Nada de esto se escribe a mano: el año y la fecha salen de `GET /api/shop/config` (`preorderFrom`, `preorderDeliveryFrom`).
+- **Límites conocidos:** la tienda planifica como mucho 60 días adelante (`awg.shop.max-days-ahead`); con el calendario lleno `/buy` dice «Vorbestellungen sind derzeit ausgebucht.». La preventa descuenta stock: hay que contar bases en Stock para lo que se quiera vender. Las ventas del puesto y el aviso «Last Post before Christmas» no cambian.
+- **Pendiente antes de enero:** la pantalla Painting days solo deja elegir días hasta `SHOP_SEASON_END` (24 dic) y Statistics corta la temporada ahí; revisar ambas antes de pintar la preventa. Preguntar al asesor si los AGB deben nombrar el plazo de entrega de la preventa.
+- Pruebas: `ShopPreorderTests` (backend), `tests/preorder.test.mjs`, `e2e/preorder.spec.ts`.
+
 ## Modelo de dominio acordado
 
 Relaciones centrales: `Customer 1—N Order 1—N OrderItem` y `Market 1—N MarketDay`.

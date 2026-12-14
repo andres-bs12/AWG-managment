@@ -191,7 +191,7 @@ export const httpApi: Api = {
     },
   },
   inventory: { list: () => request('/api/inventory', {}, staff), update: (id, quantity, expectedQuantity) => request(`/api/inventory/${enc(id)}`, jsonInit('PATCH', { quantity, expectedQuantity }), staff) },
-  prices: { get: () => request('/api/prices', {}, staff), update: (input) => request('/api/prices', jsonInit('PUT', input), staff) },
+  prices: { get: () => request('/api/prices', {}, staff), update: (input) => request('/api/prices', jsonInit('PUT', input), staff), setPreorder: (paintFrom) => request('/api/prices/preorder', jsonInit('PUT', { paintFrom }), staff) },
   paintingDays: { list: (from, to) => request(`/api/painting-days?from=${enc(from)}&to=${enc(to)}`, {}, staff), update: (date, open, settings) => request(`/api/painting-days/${enc(date)}`, jsonInit('PATCH', { open, ...settings }), staff) },
   shipping: {
     window: (readyOn) => request<ShippingQuote>('/api/shipping/window', jsonInit('POST', { readyOn }), { ...staff, notify: false }),

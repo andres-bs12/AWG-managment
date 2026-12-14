@@ -66,6 +66,7 @@ export function InventoryPage() {
     {prices && <div className={styles.list}>
       <PricesCard initial={prices} onSaved={() => setPricesVersion(n => n + 1)} />
       <CollectionOverridesCard refreshKey={pricesVersion} />
+      <PreorderCard initial={prices.preorderPaintFrom ?? null} />
       {colors.some(color => !legacy(color)) && <h2>Custom bases</h2>}
       {colorCards(false)}
       {colors.some(legacy) && <><h2>No longer sold</h2>{colorCards(true)}</>}
@@ -398,6 +399,54 @@ function PricesCard({ initial, onSaved }: { initial: Prices; onSaved: () => void
         void flush()
       }}>Retry</Button>}
     </p>}
+  </article>
+}
+
+/** Web shop pre-order mode: with a date the public site says "sold out" and takes Post orders painted from that day on. */
+function PreorderCard({ initial }: { initial: string | null }) {
+  const clock = useStaffClock()
+  const [saved, setSaved] = useState(initial)
+  const [dateInput, setDateInput] = useState(initial ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function save(paintFrom: string | null) {
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      const updated = await api.prices.setPreorder(paintFrom)
+      const next = updated.preorderPaintFrom ?? null
+      setSaved(next)
+      setDateInput(next ?? '')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the pre-order date.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <article className={styles.stockCard} aria-labelledby="preorder-heading">
+    <h2 id="preorder-heading">Web shop pre-order</h2>
+    <p className={styles.hint} role="status">{saved ? 'On' : 'Off'}</p>
+    <div className={styles.overrideForm}>
+      <div className={styles.priceField}>
+        <label htmlFor="preorder-date">Painting starts</label>
+        <input
+          id="preorder-date"
+          type="date"
+          className={styles.dateInput}
+          value={dateInput}
+          min={clock.date}
+          disabled={busy}
+          onChange={event => { setDateInput(event.target.value); setError('') }}
+        />
+      </div>
+      <div className={styles.overrideButtons}>
+        <Button tone="staff" variant="secondary" disabled={busy || !dateInput || dateInput === saved} onClick={() => void save(dateInput)}>{saved ? 'Change date' : 'Turn on'}</Button>
+        {saved && <Button tone="staff" variant="secondary" disabled={busy} onClick={() => void save(null)}>Turn off</Button>}
+      </div>
+    </div>
+    {error && <p className={styles.error} role="alert">{error}</p>}
   </article>
 }
 

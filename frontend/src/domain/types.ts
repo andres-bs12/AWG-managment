@@ -527,9 +527,14 @@ export type Prices = {
   finishedWithCustom: boolean
   /** Letters allowed in the name painted on the back (1–20). Optional with older servers (then 5). */
   backNameMax?: number
+  /**
+   * Pre-order mode of the web shop: the season is sold out and web orders are painted from this day on, by Post
+   * only. Null or absent means the normal season. Saved on its own with `prices.setPreorder`.
+   */
+  preorderPaintFrom?: string | null
   revision: number
 }
-export type PricesUpdate = Omit<Prices, 'revision' | 'finishedWithCustom'> & { expectedRevision: number }
+export type PricesUpdate = Omit<Prices, 'revision' | 'finishedWithCustom' | 'preorderPaintFrom'> & { expectedRevision: number }
 /** A resolved Post collection date; `override` is null when only the weekday and holiday rules apply. */
 export type PostCollectionDay = { date: string; open: boolean; override: boolean | null }
 /** Decimal hours, like `HourSpanDto`. */
@@ -561,6 +566,10 @@ export type ShopConfig = {
   deliveryFee: number
   maxItems: number
   colors: ShopColorOption[]
+  /** Pre-order mode: the day painting starts again. Null or absent (older servers) in the normal season. */
+  preorderFrom?: string | null
+  /** Pre-order mode: the first day a parcel can arrive. */
+  preorderDeliveryFrom?: string | null
 }
 
 export type ShopColorOption = { color: OrnamentColor; finish: CustomFinish; size: OrnamentSize; inStock: boolean }

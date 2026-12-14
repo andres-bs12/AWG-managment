@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { knownOrders } from '../../api/formTokens'
 import { formToResume, markFormResumed } from '../../lib/formReturn'
+import { cachedPreorder, preorderOf, preorderYear, rememberPreorder } from '../../lib/preorder'
 import { api } from '../../api/client'
 import { CabinScene } from '../../components/public/CabinScene'
 import { Countdown } from '../../components/public/Countdown'
@@ -30,13 +31,26 @@ export function HomePage() {
     void navigate(`/form/${encodeURIComponent(resume.token)}`, { replace: true })
   }, [resume, navigate])
   useEffect(() => { if (!staffDevice && !resume) void api.metrics.track({ event: 'home_view' }).catch(() => {}) }, [staffDevice, resume])
+  // Sold out with pre-orders open (staff setting): the subtitle and the order button say so.
+  const [preorder, setPreorder] = useState(cachedPreorder)
+  useEffect(() => {
+    if (resume) return
+    let active = true
+    // On a failed request the page keeps what it showed: /buy asks again and has the last word.
+    api.shop.getConfig().then(config => {
+      const next = preorderOf(config)
+      rememberPreorder(next)
+      if (active) setPreorder(next)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [resume])
   if (resume) return null
 
   return (
     <div className={styles.hero}>
       <div className={styles.copyTop}>
         <h1 className={styles.title}>{t('brand')}</h1>
-        <p className={styles.subtitle}>{t('heroSubtitle')}</p>
+        <p className={styles.subtitle}>{preorder ? t('heroSoldOut', { season: preorder.season }) : t('heroSubtitle')}</p>
         <div className={styles.clock}>
           <Countdown />
         </div>
@@ -53,7 +67,7 @@ export function HomePage() {
       <div className={styles.ctas}>
         {/* One primary action (order), tracking is secondary. Text only: the scene is the illustration. */}
         <ButtonLink to="/buy" size="lg" fullWidth>
-          {t('buyCta')}
+          {!preorder ? t('buyCta') : preorderYear(preorder) ? t('preorderCta', { year: preorderYear(preorder)! }) : t('preorderCtaPlain')}
         </ButtonLink>
         <Button variant="secondary" size="lg" fullWidth onClick={() => {
           // A phone that already has an order goes to it; another code can be entered there.

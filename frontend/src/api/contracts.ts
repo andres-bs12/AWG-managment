@@ -186,7 +186,12 @@ export type Api = {
     savePhoto: (id: string, photo: Blob, revision: number) => Promise<MarketOrnament>
   }
   inventory: { list: () => Promise<InventoryItem[]>; update: (id: string, quantity: number, expectedQuantity?: number) => Promise<InventoryItem> }
-  prices: { get: () => Promise<Prices>; update: (input: PricesUpdate) => Promise<Prices> }
+  prices: {
+    get: () => Promise<Prices>
+    update: (input: PricesUpdate) => Promise<Prices>
+    /** Pre-order mode of the web shop: painting starts on `paintFrom`; null goes back to the normal season. */
+    setPreorder: (paintFrom: string | null) => Promise<Prices>
+  }
   paintingDays: { list: (from: string, to: string) => Promise<PaintingDay[]>; update: (date: string, open: boolean | undefined, settings?: { openHour?: number; closeHour?: number; paintingMarketId?: string | null }) => Promise<PaintingDay> }
   shipping: ShippingService
   auth: AuthService

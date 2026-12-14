@@ -86,10 +86,16 @@ public class ShopService {
                 .toList();
         LocalDate end = seasonEnd();
         LocalDate from = props.shop().deliveriesFrom();
+        LocalDate preorder = p.preorderFrom();
+        // Pre-orders are taken after the season too: the shop stays open until staff switch the mode off.
+        boolean seasonOver = preorder == null && LocalDate.now(clock.withZone(java.time.ZoneId.of(props.zone()))).isAfter(end);
         return new ShopConfigDto(isOpen(), p.customPrice(), p.customMediumPrice(), p.finishedPrice(), p.nameExtra(), p.backNameMax(), p.shippingFee(), MAX_ITEMS, colors,
-                end.toString(), LocalDate.now(clock.withZone(java.time.ZoneId.of(props.zone()))).isAfter(end),
+                end.toString(), seasonOver,
                 from == null ? null : from.toString(), props.shop().deliveryWindowStart().toString(),
-                props.shop().deliveryWindowEnd().toString(), mailConfigured());
+                props.shop().deliveryWindowEnd().toString(), mailConfigured(),
+                preorder == null ? null : preorder.toString(),
+                preorder == null ? null : shippingService.shopCalendar(p).windowAfter(preorder)
+                        .map(window -> window.arrivalFrom().toString()).orElse(null));
     }
 
     /** The thank-you page may only promise an e-mail the server will actually send. */
@@ -192,16 +198,18 @@ public class ShopService {
     @Transactional(readOnly = true)
     public ShippingWindowDto shippingQuote(List<ShopItemShape> items) {
         requireCustomOnly(items);
-        var shipping = shippingService.calendar(pricingService.current());
-        return ShippingWindowDto.from(planShipping(agendaService.snapshot(), durations(items), shipping)
+        var prices = pricingService.current();
+        return ShippingWindowDto.from(planShipping(agendaService.snapshot(), durations(items), shippingService.shopCalendar(prices), prices.preorderFrom())
                 .map(ShippingPlan::window));
     }
 
-    private Optional<ShippingPlan> planShipping(AgendaService.Snapshot snapshot, List<Double> durations, PostShipping shipping) {
+    /** preorderFrom: in pre-order mode nothing is painted before this day (null in the normal season). */
+    private Optional<ShippingPlan> planShipping(AgendaService.Snapshot snapshot, List<Double> durations, PostShipping shipping, LocalDate preorderFrom) {
         LocalDate today = snapshot.index().today();
         LocalDate last = today.plusDays(props.shop().maxDaysAhead());
         LocalDate readyOn = today.plusDays(Math.max(1, props.shop().leadDays()) - 1L);
         LocalDate paintFrom = props.post().paintFrom();
+        if (preorderFrom != null && (paintFrom == null || paintFrom.isBefore(preorderFrom))) paintFrom = preorderFrom;
         // Painting starts on paintFrom at the earliest, so the parcel is ready that day at the soonest.
         if (paintFrom != null && readyOn.isBefore(paintFrom)) readyOn = paintFrom;
         // The ornaments go in the earliest free slots whatever the collection, so they are planned once: the
@@ -224,6 +232,8 @@ public class ShopService {
      */
     public List<PickupDayDto> pickupDays(List<ShopItemShape> items) {
         requireCustomOnly(items);
+        // Pre-orders go by Post: the season's stalls are sold out.
+        if (pricingService.current().preorderFrom() != null) return List.of();
         AgendaService.Snapshot s = agendaService.snapshot();
         List<Double> durations = durations(items);
         LocalDate today = s.index().today();
@@ -374,8 +384,10 @@ public class ShopService {
         AgendaService.Snapshot s = agendaService.snapshot();
         LocalDate today = s.index().today();
         MarketDay pickupDay = null;
+        // Read under the schedule lock, the same lock a price or mode change takes.
+        var prices = pricingService.current();
         if (pickup) {
-            pickupDay = webPickupDay(s.index(), req.deliveryDate(), req.marketDayId()).orElse(null);
+            pickupDay = prices.preorderFrom() != null ? null : webPickupDay(s.index(), req.deliveryDate(), req.marketDayId()).orElse(null);
             if (pickupDay == null || req.deliveryDate().isBefore(firstWebPickupDay(today))
                     || req.deliveryDate().isAfter(today.plusDays(props.shop().maxDaysAhead()))
                     || req.deliveryDate().isAfter(seasonEnd()) || !hasPickupWindow(pickupDay)) {
@@ -412,7 +424,6 @@ public class ShopService {
         // Re-plan under the lock: someone may have taken the time since the dates were listed.
         List<ShopItemRequest> customs = req.items().stream().filter(i -> i.kind() == ItemKind.CUSTOM)
                 .sorted(Comparator.comparing((ShopItemRequest i) -> i.withName() ? 0 : 1)).toList();
-        var prices = pricingService.current();
         List<HourSpanDto> slots;
         PostShipping.Window window = null;
         if (pickup) {
@@ -421,7 +432,7 @@ public class ShopService {
                 throw new ConflictException("That pickup day just filled up. Choose another day.").code("DAY_FULL").field("deliveryDate");
             }
         } else {
-            var shipping = planShipping(s, durations(customs), shippingService.calendar(prices))
+            var shipping = planShipping(s, durations(customs), shippingService.shopCalendar(prices), prices.preorderFrom())
                     .orElseThrow(() -> new ConflictException("Post shipping is no longer available.")
                             .code("SHIPPING_UNAVAILABLE").field("delivery"));
             window = shipping.window();
