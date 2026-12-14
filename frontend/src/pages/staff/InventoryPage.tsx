@@ -417,7 +417,7 @@ function PreorderCard({ initial, initialNow }: { initial: string | null; initial
   const [live, setLive] = useState(false)
   useEffect(() => {
     let active = true
-    api.shop.getConfig().then(config => { if (active) setLive(!!config.preorderFrom) }).catch(() => {})
+    api.shop.getConfig().then(config => { if (active) setLive(config.enabled && !!config.preorderFrom) }).catch(() => {})
     return () => { active = false }
   }, [saved, now])
 
@@ -439,7 +439,7 @@ function PreorderCard({ initial, initialNow }: { initial: string | null; initial
 
   return <article className={styles.stockCard} aria-labelledby="preorder-heading">
     <h2 id="preorder-heading">Web shop pre-order</h2>
-    <p className={styles.hint} role="status">{!saved ? 'Off' : now || live ? 'On' : 'Starts when the season is full'}</p>
+    <p className={styles.hint} role="status">{!saved ? 'Off' : now ? 'On' : live ? 'On: the season is full' : 'Starts when the season is full'}</p>
     <div className={styles.overrideForm}>
       <div className={styles.priceField}>
         <label htmlFor="preorder-date">Painting starts</label>
@@ -455,7 +455,7 @@ function PreorderCard({ initial, initialNow }: { initial: string | null; initial
       </div>
       <div className={styles.overrideButtons}>
         <Button tone="staff" variant="secondary" disabled={busy || !dateInput || dateInput === saved} onClick={() => void save(dateInput, now)}>{saved ? 'Change date' : 'Save date'}</Button>
-        {saved && !now && !live && <Button tone="staff" variant="secondary" disabled={busy} onClick={() => void save(saved, true)}>Start now</Button>}
+        {saved && !now && <Button tone="staff" variant="secondary" disabled={busy} onClick={() => void save(saved, true)}>Start now</Button>}
         {saved && <Button tone="staff" variant="secondary" disabled={busy} onClick={() => void save(null, false)}>Turn off</Button>}
       </div>
     </div>

@@ -155,9 +155,9 @@ export function BuyPage() {
       if (!active) return
       setShippingQuote(quote)
       setShippingState('ready')
-      // Pre-orders go by Post only: there is no market day to fall back to. If staff turned them off since the
-      // page loaded, the fresh config brings the season's choices back.
-      if (!quote.available && preorderMode) void api.shop.getConfig().then(value => { if (active) setConfig(value) }).catch(() => {})
+      // Pre-orders go by Post only: there is no market day to fall back to. When the quote and the page disagree
+      // (staff turned pre-orders off or on, or the season filled up), the fresh config puts the page right.
+      if (preorderMode ? !quote.available || !quote.preorder : !!quote.preorder) void api.shop.getConfig().then(value => { if (active) setConfig(value) }).catch(() => {})
       if (!quote.available && !preorderMode) {
         setDraft((current) => current.deliveryKind !== 'market' ? { ...current, deliveryKind: 'market', deliveryDate: '', pickupTime: '' } : current)
       }
@@ -341,7 +341,7 @@ export function BuyPage() {
         const freshQuote = await api.shop.shippingQuote(wanted)
         setShippingQuote(freshQuote); setShippingState('ready')
         if (!freshQuote.available || !freshQuote.arrivalTo) {
-          if (preorderMode) void api.shop.getConfig().then(setConfig).catch(() => {})
+          void api.shop.getConfig().then(setConfig).catch(() => {})
           if (!preorderMode) setDraft(current => ({ ...current, deliveryKind: 'market', deliveryDate: '', pickupMarketDayId: '', pickupTime: '' }))
           go(1)
           showErrors({ 'buy-date': 'api:SHIPPING_UNAVAILABLE' })
@@ -351,6 +351,7 @@ export function BuyPage() {
         // A pre-order was shown as a month: ask again when it stops or starts being one, or ships a month later.
         const shownMonth = shippingQuote?.preorder ? shippingQuote.collectionDate?.slice(0, 7) : undefined
         const freshMonth = freshQuote.collectionDate?.slice(0, 7)
+        if (!!freshQuote.preorder !== preorderMode) void api.shop.getConfig().then(setConfig).catch(() => {})
         if (freshQuote.preorder ? !shownMonth || !freshMonth || freshMonth > shownMonth : shippingQuote?.preorder || !expectedArrivalTo || freshQuote.arrivalTo > expectedArrivalTo) {
           go(1)
           showErrors({ 'buy-date': 'api:SHIPPING_WINDOW_CHANGED' })
@@ -386,6 +387,7 @@ export function BuyPage() {
         try {
           const fresh = await api.shop.shippingQuote(wanted)
           setShippingQuote(fresh); setShippingState('ready')
+          if (!fresh.available || !!fresh.preorder !== preorderMode) void api.shop.getConfig().then(setConfig).catch(() => {})
           if (!fresh.available && !preorderMode) setDraft(current => current.deliveryKind !== 'market' ? { ...current, deliveryKind: 'market', deliveryDate: '', pickupTime: '' } : current)
         } catch {
           setDatesRetry(v => v + 1)

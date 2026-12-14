@@ -168,7 +168,8 @@ public class ViewMapper {
                         .toList(),
                 i.getOrder().isFormSubmitted() || i.getItemKind() == ItemKind.GENERIC,
                 i.isHandedOver(),
-                delivery(i, index),
+                // The customer form, like Track: no planned day for a pre-order that has not left.
+                staff || !(i.getDeliveryKind() == DeliveryKind.POST && unshippedPreorder(i.getOrder())) ? delivery(i, index) : withoutDates(delivery(i, index)),
                 i.getMarketOrnamentId(),
                 staff ? nz(i.getStaffNote()) : null);
     }
@@ -195,11 +196,19 @@ public class ViewMapper {
         return order.isPreorder() && !order.isPostShipped();
     }
 
+    public static DeliveryDto withoutDates(DeliveryDto d) {
+        return d == null ? null : new DeliveryDto(d.kind(), d.marketId(), d.marketName(), d.marketDayId(), d.pickupHour(), d.address(), null, null, null);
+    }
+
     public TrackWhenDto when(OrderItem item, CalendarIndex index) {
         if (item.getDeliveryKind() == DeliveryKind.POST) {
             // A pre-order that has not left is a month to the customer: no day leaves the server.
             if (unshippedPreorder(item.getOrder())) {
-                return new TrackWhenDto("post", item.getHandoffDate().withDayOfMonth(1).toString(), null, null, null, null, null, null, true);
+                // The month of what is still to leave (as the e-mails say it), also when part of the parcel left early.
+                LocalDate leaves = item.getOrder().postItems().stream().filter(i -> !i.isHandedOver())
+                        .map(OrderItem::getHandoffDate).filter(java.util.Objects::nonNull).max(java.util.Comparator.naturalOrder())
+                        .orElse(item.getHandoffDate());
+                return new TrackWhenDto("post", leaves.withDayOfMonth(1).toString(), null, null, null, null, null, null, true);
             }
             return new TrackWhenDto("post", item.getHandoffDate().toString(), null, null, null, null,
                     item.getArrivalFrom(), item.getArrivalTo(), false);

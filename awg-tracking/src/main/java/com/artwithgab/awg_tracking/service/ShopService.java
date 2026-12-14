@@ -90,6 +90,8 @@ public class ShopService {
         LocalDate preorder = p.preorderFrom();
         LocalDate today = LocalDate.now(clock.withZone(java.time.ZoneId.of(props.zone())));
         String shipsFrom = null;
+        // A closed shop takes no pre-orders either: only the forced state is reported.
+        if (preorder != null && !isOpen() && !p.preorderForced()) preorder = null;
         if (preorder != null && isOpen()) {
             // One snapshot answers both questions, with the plan the quote uses: the season's room and the month.
             List<ShopItemShape> one = List.of(new ShopItemShape(ItemKind.CUSTOM, false));

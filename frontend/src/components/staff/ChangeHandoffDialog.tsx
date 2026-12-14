@@ -82,9 +82,11 @@ export function ChangeHandoffDialog({ item, days, markets, today, nowHour, notBe
       .catch(() => { if (active) setCollectionDays([]) })
     return () => { active = false }
   }, [post, today])
-  const postDays = collectionDays === null ? null
-    : datesInRange(today, addUtcDays(today, POST_DAYS_AHEAD)).filter(date => isWorkingDay(date) || collectionDays.includes(date))
   const currentPost = wasPost ? item.delivery.deliveryDate ?? '' : ''
+  // A pre-order's Post day lies months ahead: the list reaches it and a few weeks past it.
+  const furthest = [addUtcDays(today, POST_DAYS_AHEAD), ...[currentPost, notBefore ?? ''].filter(Boolean).map(date => addUtcDays(date, 21))].sort().at(-1)!
+  const postDays = collectionDays === null ? null
+    : datesInRange(today, furthest).filter(date => isWorkingDay(date) || collectionDays.includes(date))
   const firstPost = notBefore && currentPost < notBefore
     ? postDays?.find(date => date >= notBefore)
     : postDays?.includes(currentPost) ? currentPost : undefined

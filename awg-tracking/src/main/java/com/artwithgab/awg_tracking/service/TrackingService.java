@@ -80,11 +80,6 @@ public class TrackingService {
                         d.deliveryDate(), d.arrivalFrom(), d.arrivalTo());
     }
 
-    private static DeliveryDto withoutDatesIf(DeliveryDto d, boolean hide) {
-        if (!hide || d == null) return d;
-        return new DeliveryDto(d.kind(), d.marketId(), d.marketName(), d.marketDayId(), d.pickupHour(), d.address(), null, null, null);
-    }
-
     /** Codes generated before 2026-11-05 have fewer than 6 characters after "AWG". */
     static boolean isLegacyCode(String code) {
         return code == null || code.length() < 9;
@@ -125,7 +120,7 @@ public class TrackingService {
                         personal ? ViewMapper.nz(i.getPetName()) : "", i.getItemKind(), i.getProductionStatus(), i.isWithName(),
                         personal ? ViewMapper.nz(i.getNameInOrnament()) : "", i.getDeliveryKind(),
                         month ? null : i.getArrivalFrom(), month ? null : i.getArrivalTo(), i.isHandedOver())).toList(),
-                first == null ? null : withoutDatesIf(withoutAddressUnless(mapper.delivery(first, index), owner), month && first.getDeliveryKind() == DeliveryKind.POST),
+                first == null ? null : month && first.getDeliveryKind() == DeliveryKind.POST ? ViewMapper.withoutDates(withoutAddressUnless(mapper.delivery(first, index), owner)) : withoutAddressUnless(mapper.delivery(first, index), owner),
                 when, personal ? AustrianPost.trackingUrl(order.getTrackingNumber()) : null,
                 order.getDiscount() == null ? BigDecimal.ZERO : order.getDiscount());
     }

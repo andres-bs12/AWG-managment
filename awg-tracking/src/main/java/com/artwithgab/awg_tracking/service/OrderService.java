@@ -574,6 +574,27 @@ public class OrderService {
                 i.setArrivalTo(real.arrivalTo());
             });
         }
+        if (!handedOver && order.isPreorder()) {
+            // Handed in by mistake and undone: the hand-in day must not stay as the plan. The ornament rejoins
+            // what is still to leave, or the next collection once it is painted.
+            List<OrderItem> back = selected.stream().filter(i -> i.getDeliveryKind() == DeliveryKind.POST && i.isHandedOver()).toList();
+            if (!back.isEmpty()) {
+                OrderItem waiting = order.postItems().stream().filter(i -> !i.isHandedOver() && i.getHandoffDate() != null)
+                        .max(java.util.Comparator.comparing(OrderItem::getHandoffDate)).orElse(null);
+                LocalDate ready = LocalDate.now(clock);
+                for (OrderItem i : order.postItems()) {
+                    if (i.getPaintStart() != null && i.getPaintStart().toLocalDate().isAfter(ready)) ready = i.getPaintStart().toLocalDate();
+                }
+                PostShipping.Window plan = waiting != null
+                        ? new PostShipping.Window(waiting.getHandoffDate(), waiting.getArrivalFrom(), waiting.getArrivalTo())
+                        : shippingService.preorderCalendar(pricingService.current()).windowAfter(ready).orElse(null);
+                if (plan != null) back.forEach(i -> {
+                    i.setHandoffDate(plan.collectionDate());
+                    i.setArrivalFrom(plan.arrivalFrom());
+                    i.setArrivalTo(plan.arrivalTo());
+                });
+            }
+        }
         selected.forEach(i -> i.setHandedOver(handedOver));
         boolean completed = updateHandover(order);
         boolean shipped = !alreadyShipped && order.isPostShipped();

@@ -340,7 +340,7 @@ export function setPreorder(paintFrom: string | null, now: boolean): Prices {
   // Like PricingService: a new day lies ahead, at most 18 months; the saved day may be re-sent once it has passed.
   if (paintFrom !== null && paintFrom !== (currentPrices().preorderPaintFrom ?? null)) {
     const today = mockTodayIso()
-    if (paintFrom < today || paintFrom > addUtcDays(today, 548)) throw Object.assign(new Error('Choose a day from today on, at most 18 months ahead.'), { code: 'VALIDATION', field: 'paintFrom', status: 400 })
+    if (paintFrom < today || paintFrom > plusMonths(today, 18)) throw Object.assign(new Error('Choose a day from today on, at most 18 months ahead.'), { code: 'VALIDATION', field: 'paintFrom', status: 400 })
   }
   state.prices = { ...currentPrices(), preorderPaintFrom: paintFrom, preorderNow: !!paintFrom && now }
   emit()
@@ -351,6 +351,14 @@ export function setPreorder(paintFrom: string | null, now: boolean): Prices {
 export function preorderForced(): boolean {
   const prices = currentPrices()
   return !!prices.preorderPaintFrom && !!prices.preorderNow
+}
+
+/** Like LocalDate.plusMonths: the same day of the month, or its last day. */
+function plusMonths(isoDate: string, months: number): string {
+  const [year, month, day] = isoDate.split('-').map(Number)
+  const first = new Date(Date.UTC(year, month - 1 + months, 1))
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate()
+  return `${first.getUTCFullYear()}-${String(first.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`
 }
 
 /** Pre-orders are painted from their own day on and Christmas is no limit for them. */
@@ -2110,6 +2118,18 @@ export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: st
     order.trackingUrl = postTrackingUrl(clean)
   }
   for (const item of items) item.handedOver ??= order.handedOver
+  if (order.preorder) {
+    // Mirrors OrderService.setHandedOver: a pre-order counts its dates from the day the parcel really leaves, and
+    // an undone hand-over rejoins what is still to leave (or the next collection).
+    const today = mockTodayIso()
+    const moved = selected.filter(i => i.delivery.kind === 'post' && !!i.handedOver !== handedOver)
+    const waiting = items.filter(i => i.delivery.kind === 'post' && !i.handedOver && i.delivery.deliveryDate)
+      .sort((a, b) => (a.delivery.deliveryDate ?? '').localeCompare(b.delivery.deliveryDate ?? '')).at(-1)
+    const plan = handedOver ? arrivalFor(today, postConfig())
+      : waiting ? { collectionDate: waiting.delivery.deliveryDate!, arrivalFrom: waiting.delivery.arrivalFrom!, arrivalTo: waiting.delivery.arrivalTo! }
+        : shippingWindowAfter(today, preorderPostConfig(today))
+    for (const item of moved) item.delivery = { ...item.delivery, deliveryDate: plan.collectionDate ?? undefined, arrivalFrom: plan.arrivalFrom ?? undefined, arrivalTo: plan.arrivalTo ?? undefined }
+  }
   for (const item of selected) item.handedOver = handedOver
   const complete = items.length > 0 && items.every(i => i.handedOver)
   if (complete !== order.handedOver) order.handedOverAt = complete ? new Date().toISOString() : undefined
@@ -2152,13 +2172,13 @@ export function getTrackByCode(code: string): TrackView {
   const day = first?.delivery.kind === 'market' ? pickupDayForItem(first) : undefined
   const market = state.markets.find(m => m.id === day?.marketId && m.kind === 'market')
   const trackingUrl = postTrackingUrl(order.trackingNumber)
-  const monthOnly = !!order.preorder && items.some(i => i.delivery.kind === 'post' && !i.handedOver)
+  const monthOnly = unshippedPreorder(order, items)
   const when: TrackWhen =
     first?.delivery.kind === 'post'
       ? {
           kind: 'post',
           // An unshipped pre-order is a month to the customer: no day leaves the server.
-          date: monthOnly ? `${deliveryDateForItem(first)?.slice(0, 7)}-01` : deliveryDateForItem(first),
+          date: monthOnly ? preorderMonthStart(items) : deliveryDateForItem(first),
           arrivalFrom: monthOnly ? null : first.delivery.arrivalFrom ?? null,
           arrivalTo: monthOnly ? null : first.delivery.arrivalTo ?? null,
           preorder: monthOnly,
@@ -2198,13 +2218,31 @@ export function getTrackByCode(code: string): TrackView {
       withName: i.withName,
       backName: personal ? i.backName : '',
       deliveryKind: i.delivery.kind,
-      arrivalFrom: i.delivery.arrivalFrom ?? null,
-      arrivalTo: i.delivery.arrivalTo ?? null,
+      arrivalFrom: monthOnly ? null : i.delivery.arrivalFrom ?? null,
+      arrivalTo: monthOnly ? null : i.delivery.arrivalTo ?? null,
       handedOver: i.handedOver ?? order.handedOver,
     })),
-    delivery: first ? { ...withPickupMarket(first).delivery, address: owner ? first.delivery.address : undefined } : { kind: 'market' },
+    delivery: first
+      ? { ...(monthOnly && first.delivery.kind === 'post' ? withoutPostDates(first.delivery) : withPickupMarket(first).delivery), address: owner ? first.delivery.address : undefined }
+      : { kind: 'market' },
     when,
   }
+}
+
+/** Mirrors ViewMapper.unshippedPreorder: decided for the order, the parcel leaves as one. */
+function unshippedPreorder(order: Order, items: OrderItem[]): boolean {
+  return !!order.preorder && items.some(i => i.delivery.kind === 'post' && !(i.handedOver ?? order.handedOver))
+}
+
+/** The month of what is still to leave, as its first day: no planned day reaches the customer. */
+function preorderMonthStart(items: OrderItem[]): string | null {
+  const dates = items.filter(i => i.delivery.kind === 'post' && !i.handedOver).map(i => deliveryDateForItem(i)).filter((date): date is string => !!date).sort()
+  const last = dates.at(-1)
+  return last ? `${last.slice(0, 7)}-01` : null
+}
+
+function withoutPostDates(delivery: OrderItem['delivery']): OrderItem['delivery'] {
+  return { ...delivery, deliveryDate: undefined, arrivalFrom: undefined, arrivalTo: undefined }
 }
 
 export function getForm(token: string, staff = false): CustomerFormView {
@@ -2214,7 +2252,10 @@ export function getForm(token: string, staff = false): CustomerFormView {
   if (order.handedOver && order.handedOverAt && Date.now() - Date.parse(order.handedOverAt) >= 30 * 86400000) throw Object.assign(new Error('Form expired.'), { code: 'FORM_EXPIRED', status: 404 })
   const customer = state.customers.find((c) => c.id === order.customerId)
   // The customer view never carries the staff note (mirrors `ViewMapper.customerItem`).
-  const items = state.items.filter((i) => i.orderId === order.id).map(({ staffNote: _staffNote, ...row }) => row)
+  const stored = state.items.filter((i) => i.orderId === order.id)
+  const monthOnly = unshippedPreorder(order, stored)
+  const monthStart = monthOnly ? preorderMonthStart(stored) : null
+  const items = stored.map(({ staffNote: _staffNote, ...row }) => monthOnly && row.delivery.kind === 'post' ? { ...row, delivery: withoutPostDates(row.delivery) } : row)
   const item = items.find((i) => i.kind === 'custom') ?? items[0]
   if (!customer || !item) throw new Error('Form data missing')
   return {
@@ -2228,9 +2269,10 @@ export function getForm(token: string, staff = false): CustomerFormView {
       if (row.delivery.kind === 'post') {
         return {
           kind: 'post',
-          date: deliveryDateForItem(row),
+          date: monthOnly ? monthStart : deliveryDateForItem(row),
           arrivalFrom: row.delivery.arrivalFrom ?? null,
           arrivalTo: row.delivery.arrivalTo ?? null,
+          preorder: monthOnly,
           fromHour: null,
           toHour: null,
           marketName: null,

@@ -370,6 +370,26 @@ class ShopPreorderTests extends ApiTestSupport {
         MvcResult track = mvc.perform(withIp(get("/api/track/" + order.getCode()))).andReturn();
         assertThat(this.<Boolean>read(track, "$.when.preorder")).isFalse();
         assertThat(this.<String>read(track, "$.when.arrivalFrom")).isEqualTo("2026-11-26");
+
+        // Undone: the mistaken hand-in day is not the plan; the customer reads a month again.
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/orders/" + order.getId() + "/handed-over")
+                .header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", false)))).andReturn();
+        item = orders.findById(order.getId()).orElseThrow().getOrderItems().getFirst();
+        assertThat(item.getHandoffDate()).isAfter(LocalDate.parse("2027-03-01"));
+        track = mvc.perform(withIp(get("/api/track/" + order.getCode()))).andReturn();
+        assertThat(this.<Boolean>read(track, "$.when.preorder")).isTrue();
+        assertThat(this.<String>read(track, "$.when.date")).isEqualTo("2027-03-01");
+    }
+
+    @Test
+    void theCustomerFormCarriesNoPlannedDayOfAPreorder() throws Exception {
+        preorder(login(), "2027-03-01", true);
+        Order order = orderOf(preorderCheckout("2027-03"));
+        order.setCheckoutStatus(com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED);
+        orders.flush();
+        MvcResult form = mvc.perform(withIp(get("/api/forms/" + order.getFormToken()))).andReturn();
+        assertThat(form.getResponse().getStatus()).as(form.getResponse().getContentAsString()).isEqualTo(200);
+        assertThat(form.getResponse().getContentAsString()).contains("2027-03-01").doesNotContain("2027-03-02", "2027-03-04", "2027-03-05");
     }
 
     @Test
