@@ -37,6 +37,7 @@ public class HomeDayService {
     private final AwgProperties props;
     private final Clock clock;
     private final com.artwithgab.awg_tracking.repository.ScheduleLockRepository scheduleLockRepository;
+    private final com.artwithgab.awg_tracking.repository.PriceSettingRepository priceSettingRepository;
 
     @Transactional
     public Market ensureHomeMarket() {
@@ -71,6 +72,12 @@ public class HomeDayService {
         LocalDate lastStall = stallDates.stream().max(LocalDate::compareTo).orElse(today);
         LocalDate horizon = today.plusDays(props.calendar().homeDaysAhead());
         if (lastStall.isAfter(horizon)) horizon = lastStall;
+        // Pre-orders are painted from a later day on: the home days reach as far as the shop plans from there.
+        LocalDate preorder = priceSettingRepository.findById(com.artwithgab.awg_tracking.model.PriceSetting.ID)
+                .map(com.artwithgab.awg_tracking.model.PriceSetting::getPreorderPaintFrom).orElse(null);
+        if (preorder != null && preorder.plusDays(props.shop().maxDaysAhead()).isAfter(horizon)) {
+            horizon = preorder.plusDays(props.shop().maxDaysAhead());
+        }
         List<OrderItem> items = orderItemRepository.findAllWithOrder();
 
         // Remove unused future home days on stall dates.

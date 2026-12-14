@@ -86,16 +86,22 @@ public class ShopService {
                 .toList();
         LocalDate end = seasonEnd();
         LocalDate from = props.shop().deliveriesFrom();
+        // Pre-orders take over on their own: when not even one ornament can be sent or picked up this season.
         LocalDate preorder = p.preorderFrom();
-        // Pre-orders are taken after the season too: the shop stays open until staff switch the mode off.
-        boolean seasonOver = preorder == null && LocalDate.now(clock.withZone(java.time.ZoneId.of(props.zone()))).isAfter(end);
+        if (preorder != null && !p.preorderForced() && isOpen()) {
+            List<ShopItemShape> one = List.of(new ShopItemShape(ItemKind.CUSTOM, false));
+            boolean seasonPost = planShipping(agendaService.snapshot(), durations(one), shippingService.calendar(p), null).isPresent();
+            if (seasonPost || !pickupDays(one).isEmpty()) preorder = null;
+        }
+        // With pre-orders the shop stays open after the season.
+        boolean seasonOver = p.preorderFrom() == null && LocalDate.now(clock.withZone(java.time.ZoneId.of(props.zone()))).isAfter(end);
         return new ShopConfigDto(isOpen(), p.customPrice(), p.customMediumPrice(), p.finishedPrice(), p.nameExtra(), p.backNameMax(), p.shippingFee(), MAX_ITEMS, colors,
                 end.toString(), seasonOver,
                 from == null ? null : from.toString(), props.shop().deliveryWindowStart().toString(),
                 props.shop().deliveryWindowEnd().toString(), mailConfigured(),
                 preorder == null ? null : preorder.toString(),
-                preorder == null ? null : shippingService.shopCalendar(p).windowAfter(preorder)
-                        .map(window -> window.arrivalFrom().toString()).orElse(null));
+                preorder == null ? null : shippingService.preorderCalendar(p).windowAfter(preorder)
+                        .map(window -> window.collectionDate().toString()).orElse(null));
     }
 
     /** The thank-you page may only promise an e-mail the server will actually send. */
@@ -193,20 +199,31 @@ public class ShopService {
         }
     }
 
-    private record ShippingPlan(PostShipping.Window window, List<HourSpanDto> slots) {}
+    private record ShippingPlan(PostShipping.Window window, List<HourSpanDto> slots, boolean preorder) {}
 
     @Transactional(readOnly = true)
     public ShippingWindowDto shippingQuote(List<ShopItemShape> items) {
         requireCustomOnly(items);
-        var prices = pricingService.current();
-        return ShippingWindowDto.from(planShipping(agendaService.snapshot(), durations(items), shippingService.shopCalendar(prices), prices.preorderFrom())
-                .map(ShippingPlan::window));
+        var plan = planPost(agendaService.snapshot(), durations(items), pricingService.current());
+        return ShippingWindowDto.from(plan.map(ShippingPlan::window), plan.map(ShippingPlan::preorder).orElse(false));
     }
 
-    /** preorderFrom: in pre-order mode nothing is painted before this day (null in the normal season). */
+    /**
+     * A Post parcel this season when it still fits; otherwise, when staff set a pre-order day, a pre-order painted
+     * from that day on. Every caller plans through here, so the quote and the checkout agree.
+     */
+    private Optional<ShippingPlan> planPost(AgendaService.Snapshot snapshot, List<Double> durations, com.artwithgab.awg_tracking.dto.pricing.PricesDto prices) {
+        Optional<ShippingPlan> season = prices.preorderForced() ? Optional.empty()
+                : planShipping(snapshot, durations, shippingService.calendar(prices), null);
+        if (season.isPresent() || prices.preorderFrom() == null) return season;
+        return planShipping(snapshot, durations, shippingService.preorderCalendar(prices), prices.preorderFrom());
+    }
+
+    /** preorderFrom: a pre-order, with nothing painted before this day (null for a parcel of the season). */
     private Optional<ShippingPlan> planShipping(AgendaService.Snapshot snapshot, List<Double> durations, PostShipping shipping, LocalDate preorderFrom) {
         LocalDate today = snapshot.index().today();
-        LocalDate last = today.plusDays(props.shop().maxDaysAhead());
+        // A pre-order that starts later than today is planned the same number of days from its start.
+        LocalDate last = (preorderFrom != null && preorderFrom.isAfter(today) ? preorderFrom : today).plusDays(props.shop().maxDaysAhead());
         LocalDate readyOn = today.plusDays(Math.max(1, props.shop().leadDays()) - 1L);
         LocalDate paintFrom = props.post().paintFrom();
         if (preorderFrom != null && (paintFrom == null || paintFrom.isBefore(preorderFrom))) paintFrom = preorderFrom;
@@ -221,7 +238,7 @@ public class ShopService {
              candidate = shipping.windowAfter(candidate.get().collectionDate())) {
             var window = candidate.get();
             if (window.collectionDate().isAfter(last)) break;
-            if (painted == null || window.collectionDate().isAfter(painted)) return Optional.of(new ShippingPlan(window, slots));
+            if (painted == null || window.collectionDate().isAfter(painted)) return Optional.of(new ShippingPlan(window, slots, preorderFrom != null));
         }
         return Optional.empty();
     }
@@ -232,8 +249,8 @@ public class ShopService {
      */
     public List<PickupDayDto> pickupDays(List<ShopItemShape> items) {
         requireCustomOnly(items);
-        // Pre-orders go by Post: the season's stalls are sold out.
-        if (pricingService.current().preorderFrom() != null) return List.of();
+        // Staff started the pre-orders: the season's stall days are no longer offered online.
+        if (pricingService.current().preorderForced()) return List.of();
         AgendaService.Snapshot s = agendaService.snapshot();
         List<Double> durations = durations(items);
         LocalDate today = s.index().today();
@@ -365,7 +382,8 @@ public class ShopService {
         }
         if (!pickup) {
             AustrianPost.requireAddress(req.address());
-            if (req.expectedArrivalTo() == null) {
+            // A pre-order is confirmed as such (no date was shown); a parcel of the season by its arrival date.
+            if (req.expectedArrivalTo() == null && !Boolean.TRUE.equals(req.preorder())) {
                 throw new BadRequestException("Confirm the estimated arrival date.").code("VALIDATION").field("expectedArrivalTo");
             }
         }
@@ -387,7 +405,7 @@ public class ShopService {
         // Read under the schedule lock, the same lock a price or mode change takes.
         var prices = pricingService.current();
         if (pickup) {
-            pickupDay = prices.preorderFrom() != null ? null : webPickupDay(s.index(), req.deliveryDate(), req.marketDayId()).orElse(null);
+            pickupDay = prices.preorderForced() ? null : webPickupDay(s.index(), req.deliveryDate(), req.marketDayId()).orElse(null);
             if (pickupDay == null || req.deliveryDate().isBefore(firstWebPickupDay(today))
                     || req.deliveryDate().isAfter(today.plusDays(props.shop().maxDaysAhead()))
                     || req.deliveryDate().isAfter(seasonEnd()) || !hasPickupWindow(pickupDay)) {
@@ -426,17 +444,24 @@ public class ShopService {
                 .sorted(Comparator.comparing((ShopItemRequest i) -> i.withName() ? 0 : 1)).toList();
         List<HourSpanDto> slots;
         PostShipping.Window window = null;
+        boolean preorder = false;
         if (pickup) {
             slots = plan(s, req.deliveryDate(), durations(customs));
             if (slots == null) {
                 throw new ConflictException("That pickup day just filled up. Choose another day.").code("DAY_FULL").field("deliveryDate");
             }
         } else {
-            var shipping = planShipping(s, durations(customs), shippingService.shopCalendar(prices), prices.preorderFrom())
+            var shipping = planPost(s, durations(customs), prices)
                     .orElseThrow(() -> new ConflictException("Post shipping is no longer available.")
                             .code("SHIPPING_UNAVAILABLE").field("delivery"));
             window = shipping.window();
-            if (window.arrivalTo().isAfter(req.expectedArrivalTo())) {
+            preorder = shipping.preorder();
+            // What the customer agreed to must still be what they get. A pre-order was shown as a month, so it only
+            // has to still be one; a date of this season must not have slipped, nor turned into a pre-order.
+            boolean agreed = preorder ? Boolean.TRUE.equals(req.preorder())
+                    : !Boolean.TRUE.equals(req.preorder()) && req.expectedArrivalTo() != null
+                            && !window.arrivalTo().isAfter(req.expectedArrivalTo());
+            if (!agreed) {
                 throw new ConflictException("The estimated arrival window changed. Confirm the new dates.")
                         .code("SHIPPING_WINDOW_CHANGED").field("delivery");
             }
@@ -465,6 +490,7 @@ public class ShopService {
         order.setCheckoutClientHash(clientHash);
         order.setPaymentState(PaymentState.UNPAID);
         order.setFormSubmitted(true);
+        order.setPreorder(preorder);
         if (req.locale() != null) order.setLocale(req.locale());
         BigDecimal deliveryFee = pickup ? BigDecimal.ZERO : prices.shippingFee();
         order.setDeliveryAddress(pickup ? null : OrderService.toAddress(req.address()));

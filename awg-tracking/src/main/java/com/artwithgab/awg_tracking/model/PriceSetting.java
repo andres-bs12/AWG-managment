@@ -37,8 +37,11 @@ public class PriceSetting {
     private String postCollectionDays;
     /** Maximum letters of the name painted on the back; null means PricingService.DEFAULT_BACK_NAME_MAX. */
     private Integer backNameMax;
-    /** Pre-order mode of the web shop: painting starts on this day. Null means the normal season. */
+    /** Pre-orders after the season are painted from this day on. Null means the shop takes none. */
     private LocalDate preorderPaintFrom;
+    /** Pre-orders start now, even while the season still has room. Only matters with a pre-order day. */
+    @Column(nullable = false)
+    private boolean preorderNow = false;
     /** Bumped on every save; the screen sends the revision it showed to detect concurrent edits. */
     @Column(nullable = false)
     private long revision;

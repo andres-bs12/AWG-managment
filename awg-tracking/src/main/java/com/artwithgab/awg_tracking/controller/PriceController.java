@@ -24,11 +24,14 @@ public class PriceController {
         return pricingService.update(body);
     }
 
-    /** paintFrom: the day painting starts again (pre-order mode on), or null to go back to the normal season. */
-    public record PreorderRequest(java.time.LocalDate paintFrom) {}
+    /**
+     * paintFrom: the day pre-orders are painted from, or null for none. now: start them at once instead of when
+     * the season has no room left or is over.
+     */
+    public record PreorderRequest(java.time.LocalDate paintFrom, boolean now) {}
 
     @PutMapping("/preorder")
     public PricesDto preorder(@RequestBody PreorderRequest body) {
-        return pricingService.setPreorder(body.paintFrom());
+        return pricingService.setPreorder(body.paintFrom(), body.now());
     }
 }

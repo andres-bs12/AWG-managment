@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Web order. {@code deliveryKind} is "post" (default; needs {@code address} and {@code expectedArrivalTo}) or "market"
+ * Web order. {@code deliveryKind} is "post" (default; needs {@code address} and {@code expectedArrivalTo}, or {@code preorder} for a pre-order) or "market"
  * (pickup at the stall on {@code deliveryDate} at {@code pickupTime}; no address, no delivery fee).
  * Photos come as multipart parts named photo-{id}.
  */
@@ -29,7 +29,9 @@ public record CheckoutRequest(
         @NotEmpty @Size(max = 10) @Valid List<ShopItemRequest> items,
         @AssertTrue(message = "Accept the terms to continue") boolean acceptTerms,
         /** Language for customer e-mails; optional, German when missing. */
-        @jakarta.validation.constraints.Pattern(regexp = "de|en") String locale
+        @jakarta.validation.constraints.Pattern(regexp = "de|en") String locale,
+        /** The customer was offered a pre-order (sent after the season, no date shown) and agreed to it. */
+        Boolean preorder
 ) {
     public boolean isPickup() {
         return deliveryKind == DeliveryKind.MARKET;

@@ -1,35 +1,28 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatPreorderDate, preorderOf, preorderYear } from '../src/lib/preorder.ts'
+import { formatPreorderMonth, preorderOf } from '../src/lib/preorder.ts'
 
 const season = { enabled: true, seasonEnd: '2026-12-24' }
 
-test('the normal season has no pre-order', () => {
+test('while the season is on sale there is no pre-order', () => {
   assert.equal(preorderOf({ ...season }), null)
-  assert.equal(preorderOf({ ...season, preorderFrom: null, preorderDeliveryFrom: null }), null)
+  assert.equal(preorderOf({ ...season, preorderFrom: null, preorderShipsFrom: null }), null)
 })
 
 test('a closed shop does not announce pre-orders', () => {
-  assert.equal(preorderOf({ ...season, enabled: false, preorderFrom: '2027-01-18', preorderDeliveryFrom: '2027-01-21' }), null)
+  assert.equal(preorderOf({ ...season, enabled: false, preorderFrom: '2027-03-01', preorderShipsFrom: '2027-03-02' }), null)
 })
 
-test('pre-order names the sold-out season and the first delivery day', () => {
-  const preorder = preorderOf({ ...season, preorderFrom: '2027-01-18', preorderDeliveryFrom: '2027-01-21' })
-  assert.deepEqual(preorder, { season: '2026', deliveryFrom: '2027-01-21' })
-  assert.equal(preorderYear(preorder), '2027')
+test('pre-order names the sold-out season and the day the first parcel leaves', () => {
+  assert.deepEqual(preorderOf({ ...season, preorderFrom: '2027-03-01', preorderShipsFrom: '2027-03-02' }), { season: '2026', shipsFrom: '2027-03-02' })
 })
 
-test('without a delivery day the pre-order is for the year after the season', () => {
-  const preorder = preorderOf({ ...season, preorderFrom: '2027-01-18', preorderDeliveryFrom: null })
-  assert.deepEqual(preorder, { season: '2026', deliveryFrom: null })
-  assert.equal(preorderYear(preorder), '2027')
+test('a ship day that is not a date is left out', () => {
+  assert.deepEqual(preorderOf({ ...season, preorderFrom: '2027-03-01', preorderShipsFrom: 'soon' }), { season: '2026', shipsFrom: null })
 })
 
-test('parcels that still arrive in the sold-out year get no year on the button', () => {
-  assert.equal(preorderYear({ season: '2026', deliveryFrom: '2026-12-31' }), null)
-})
-
-test('the delivery day is written with its year', () => {
-  assert.equal(formatPreorderDate('2027-01-21', 'en'), '21 Jan 2027')
-  assert.match(formatPreorderDate('2027-01-21', 'de'), /^21\. J[aä]n\.? 2027$/)
+test('customers read the month a pre-order ships, never a day', () => {
+  assert.equal(formatPreorderMonth('2027-03-02', 'en'), 'March 2027')
+  assert.equal(formatPreorderMonth('2027-03-02', 'de'), 'März 2027')
+  assert.equal(formatPreorderMonth('2027-03-31', 'en'), 'March 2027')
 })

@@ -190,7 +190,8 @@ export type Api = {
     get: () => Promise<Prices>
     update: (input: PricesUpdate) => Promise<Prices>
     /** Pre-order mode of the web shop: painting starts on `paintFrom`; null goes back to the normal season. */
-    setPreorder: (paintFrom: string | null) => Promise<Prices>
+    /** paintFrom: the day pre-orders are painted from (null: none). now: start them at once. */
+    setPreorder: (paintFrom: string | null, now: boolean) => Promise<Prices>
   }
   paintingDays: { list: (from: string, to: string) => Promise<PaintingDay[]>; update: (date: string, open: boolean | undefined, settings?: { openHour?: number; closeHour?: number; paintingMarketId?: string | null }) => Promise<PaintingDay> }
   shipping: ShippingService

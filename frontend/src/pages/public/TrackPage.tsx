@@ -19,6 +19,7 @@ import { useLocale } from '../../i18n/LocaleContext'
 import { formatDateLabel, formatHour } from '../../lib/time'
 import { deliveryDatePhrase } from '../../lib/deliveryWindow'
 import { formatArrivalRange, TRACKING_BASE_URL } from '../../lib/postShipping'
+import { formatPreorderMonth } from '../../lib/preorder'
 import { formNeeded, missingDetails } from '../../lib/sendLink'
 import type { PayView, TrackView } from '../../domain/types'
 import styles from './TrackPage.module.css'
@@ -270,7 +271,9 @@ export function TrackPage() {
       whenLines.push(t('methodPost'))
       const arrivalFrom = when.arrivalFrom ?? view.delivery?.arrivalFrom ?? view.items[0]?.arrivalFrom
       const arrivalTo = when.arrivalTo ?? view.delivery?.arrivalTo ?? view.items[0]?.arrivalTo
-      if (arrivalFrom && arrivalTo) {
+      if (when.preorder && when.date) {
+        whenLines.push(t('preorderShipsPhrase', { month: formatPreorderMonth(when.date, locale) }))
+      } else if (arrivalFrom && arrivalTo) {
         whenLines.push(t('estimatedArrivalPhrase', { range: formatArrivalRange(arrivalFrom, arrivalTo, locale) }))
       }
     } else if (when.kind === 'vienna') {

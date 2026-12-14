@@ -12,6 +12,7 @@ import { phoneValid } from '../../lib/phone'
 import { formatDateLabel, formatHour } from '../../lib/time'
 import { deliveryDatePhrase } from '../../lib/deliveryWindow'
 import { AUSTRIAN_POSTAL_REGEX, formatArrivalRange } from '../../lib/postShipping'
+import { formatPreorderMonth } from '../../lib/preorder'
 import { readPhotos } from '../../lib/photoPrepare'
 import { fitSend, photoErrorKey } from '../../lib/photoValidation'
 import { formDraftKey, restoreFormDraft, serializeFormDraft, type FormDraft, type FormItemDraft } from '../../lib/formDraft'
@@ -157,7 +158,7 @@ function CustomerForm({ token }: { token: string }) {
     return [id, allItems.length > 1 && index >= 0 ? `${t('ornamentN', { n: index + 1 })}: ${message}` : message]
   }))
   const handoffs = [...new Set((view?.handoffs ?? []).map(handoff => handoff.kind === 'post'
-    ? [t('methodPost'), handoff.arrivalFrom && handoff.arrivalTo ? t('estimatedArrivalPhrase', { range: formatArrivalRange(handoff.arrivalFrom, handoff.arrivalTo, locale) }) : ''].filter(Boolean).join(' · ')
+    ? [t('methodPost'), handoff.preorder && handoff.date ? t('preorderShipsPhrase', { month: formatPreorderMonth(handoff.date, locale) }) : handoff.arrivalFrom && handoff.arrivalTo ? t('estimatedArrivalPhrase', { range: formatArrivalRange(handoff.arrivalFrom, handoff.arrivalTo, locale) }) : ''].filter(Boolean).join(' · ')
     : handoff.kind === 'vienna'
       ? [t('whenVienna'), handoff.date ? deliveryDatePhrase(handoff.date, locale) : ''].filter(Boolean).join(' · ')
       : handoff.kind === 'unknown' ? t('whenTbd')

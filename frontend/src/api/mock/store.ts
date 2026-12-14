@@ -327,6 +327,7 @@ export function updatePrices(input: PricesUpdate): Prices {
     postCollectionDays: [...(input.postCollectionDays ?? current.postCollectionDays)],
     finishedWithCustom: current.finishedWithCustom,
     preorderPaintFrom: current.preorderPaintFrom ?? null,
+    preorderNow: !!current.preorderNow,
     revision: current.revision + 1,
   }
   emit()
@@ -334,23 +335,34 @@ export function updatePrices(input: PricesUpdate): Prices {
 }
 
 /** Mirrors PricingService.setPreorder: saved apart from the prices, without touching their revision. */
-export function setPreorder(paintFrom: string | null): Prices {
+export function setPreorder(paintFrom: string | null, now: boolean): Prices {
   if (paintFrom !== null && !/^\d{4}-\d{2}-\d{2}$/.test(paintFrom)) throw Object.assign(new Error('Choose a valid date.'), { code: 'VALIDATION', status: 400 })
-  state.prices = { ...currentPrices(), preorderPaintFrom: paintFrom }
+  state.prices = { ...currentPrices(), preorderPaintFrom: paintFrom, preorderNow: !!paintFrom && now }
   emit()
   return currentPrices()
 }
 
-/** The web shop's Post rules: in pre-order mode painting starts on the pre-order day and Christmas is no limit. */
-function shopPostConfig(): Partial<PostShippingConfig> {
-  const preorder = currentPrices().preorderPaintFrom
-  return preorder ? { ...postConfig(), paintFrom: preorder, lastArrival: '9999-12-31' } : postConfig()
+/** Staff started the pre-orders by hand: the web shop no longer sells the season's remaining room. */
+export function preorderForced(): boolean {
+  const prices = currentPrices()
+  return !!prices.preorderPaintFrom && !!prices.preorderNow
 }
 
-/** Pre-order mode: the first day a parcel can arrive (ShopConfigDto.preorderDeliveryFrom). */
-export function preorderDeliveryFrom(): string | null {
-  const preorder = currentPrices().preorderPaintFrom
-  return preorder ? shippingWindowAfter(preorder, shopPostConfig()).arrivalFrom : null
+/** Pre-orders are painted from their own day on and Christmas is no limit for them. */
+function preorderPostConfig(paintFrom: string): Partial<PostShippingConfig> {
+  return { ...postConfig(), paintFrom, lastArrival: '9999-12-31' }
+}
+
+/**
+ * Mirrors ShopService.config: the pre-order day once pre-orders have taken over (staff started them, or not even
+ * one ornament fits the season any more), with the first day a parcel leaves. Null while the season is on sale.
+ */
+export function activePreorder(seasonPickup: boolean): { from: string; shipsFrom: string | null } | null {
+  const from = currentPrices().preorderPaintFrom
+  if (!from) return null
+  const one = [{ kind: 'custom' as const, withName: false }]
+  if (!preorderForced() && (planSeasonPostShipping(one).quote.available || seasonPickup)) return null
+  return { from, shipsFrom: shippingWindowAfter(from, preorderPostConfig(from)).collectionDate }
 }
 
 function mockTodayIso(): string {
@@ -411,15 +423,26 @@ function planMockPostShipping(items: Pick<ShopItemInput, 'kind' | 'withName'>[])
   if (items.some(item => item.kind !== 'custom')) {
     throw Object.assign(new Error('Only custom pet ornaments can be ordered online.'), { status: 400 })
   }
-  return planPostShipping({
-    today: mockTodayIso(),
-    items,
-    config: shopPostConfig(),
-    findSlot: (date, durationHours, extraBusy) => {
-      const res = findFreeSlot(date, durationHours, undefined, undefined, extraBusy)
-      return res.ok ? res.slot : null
-    },
+  // Like ShopService.planPost: this season while it fits, otherwise a pre-order from the day staff set.
+  const preorderFrom = currentPrices().preorderPaintFrom
+  const season = preorderForced() ? null : planSeasonPostShipping(items)
+  if (season?.quote.available || !preorderFrom) return season ?? { quote: { available: false, collectionDate: null, arrivalFrom: null, arrivalTo: null }, slots: [] }
+  const today = mockTodayIso()
+  const planned = planPostShipping({
+    today, items, config: preorderPostConfig(preorderFrom), findSlot: findShopSlot,
+    // Planned the same number of days from the pre-order start as the season is from today.
+    maxDaysAhead: 60 + Math.max(0, Math.round((Date.parse(`${preorderFrom}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000)),
   })
+  return { ...planned, quote: { ...planned.quote, preorder: planned.quote.available } }
+}
+
+function findShopSlot(date: string, durationHours: number, extraBusy: { startHour: number; endHour: number }[]) {
+  const res = findFreeSlot(date, durationHours, undefined, undefined, extraBusy)
+  return res.ok ? res.slot : null
+}
+
+function planSeasonPostShipping(items: Pick<ShopItemInput, 'kind' | 'withName'>[]) {
+  return planPostShipping({ today: mockTodayIso(), items, config: postConfig(), findSlot: findShopSlot })
 }
 
 export function getShippingQuote(items: Pick<ShopItemInput, 'kind' | 'withName'>[]): ShippingQuote {
@@ -677,7 +700,7 @@ export function createMockCheckout(input: ShopCheckoutInput) {
   }
   const prices = currentPrices()
   const pickup = input.deliveryKind === 'market'
-  if (pickup && prices.preorderPaintFrom) {
+  if (pickup && preorderForced()) {
     throw Object.assign(new Error('Choose one of the offered market days.'), { code: 'PICKUP_DAY_INVALID', field: 'deliveryDate', status: 400 })
   }
   if (input.deliveryKind === 'vienna') {
@@ -692,7 +715,7 @@ export function createMockCheckout(input: ShopCheckoutInput) {
     if (!AUSTRIAN_POSTAL_REGEX.test(input.address.postalCode?.trim() ?? '')) {
       throw Object.assign(new Error('Enter a four-digit Austrian postcode.'), { code: 'POSTAL_INVALID', field: 'address.postalCode', status: 400 })
     }
-    if (!input.expectedArrivalTo) {
+    if (!input.expectedArrivalTo && !input.preorder) {
       throw Object.assign(new Error('Confirm the estimated arrival date.'), { code: 'VALIDATION', field: 'expectedArrivalTo', status: 400 })
     }
     const planned = planMockPostShipping(input.items)
@@ -701,7 +724,9 @@ export function createMockCheckout(input: ShopCheckoutInput) {
     if (!postQuote.available || !postQuote.collectionDate || !postQuote.arrivalFrom || !postQuote.arrivalTo) {
       throw Object.assign(new Error('Post shipping is no longer available.'), { code: 'SHIPPING_UNAVAILABLE', field: 'delivery', status: 409 })
     }
-    if (postQuote.arrivalTo > input.expectedArrivalTo) {
+    // What the customer agreed to must still be what they get: a pre-order stays one, a season date does not slip.
+    const agreed = postQuote.preorder ? !!input.preorder : !input.preorder && !!input.expectedArrivalTo && postQuote.arrivalTo <= input.expectedArrivalTo
+    if (!agreed) {
       throw Object.assign(new Error('The estimated arrival window changed. Confirm the new dates.'), { code: 'SHIPPING_WINDOW_CHANGED', field: 'delivery', status: 409 })
     }
   }
@@ -751,7 +776,7 @@ export function createMockCheckout(input: ShopCheckoutInput) {
   }
   const deliveryFee = pickup ? 0 : prices.shippingFee
   const total = Math.round((items.reduce((sum, item) => sum + item.cost, 0) + deliveryFee) * 100) / 100
-  const order: Order = { id: orderId, customerId: customer.id, code, trackToken: uid('trk'), formToken: token,
+  const order: Order = { id: orderId, customerId: customer.id, code, trackToken: uid('trk'), formToken: token, preorder: !!postQuote?.preorder,
     source: 'web', checkoutStatus: 'confirmed', paymentState: 'paid', paymentMethod: 'card', deliveryFee, amountPaid: total, total,
     createdAt: new Date().toISOString(), itemIds: items.map(item => item.id), handedOver: false, paymentEntries: [],
     reviewedAt: null, needsReview: true }
@@ -2125,6 +2150,7 @@ export function getTrackByCode(code: string): TrackView {
           date: deliveryDateForItem(first),
           arrivalFrom: first.delivery.arrivalFrom ?? null,
           arrivalTo: first.delivery.arrivalTo ?? null,
+          preorder: !!order.preorder && !first.handedOver,
           fromHour: null,
           toHour: null,
           marketName: null,

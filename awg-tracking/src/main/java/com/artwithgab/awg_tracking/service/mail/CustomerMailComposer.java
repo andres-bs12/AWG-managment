@@ -120,7 +120,7 @@ public class CustomerMailComposer {
         };
     }
 
-    CustomerMailTemplates.View view(Order order) {
+    public CustomerMailTemplates.View view(Order order) {
         boolean en = "en".equals(order.getLocale());
         ZoneId zone = ZoneId.of(props.zone());
         var calendar = new CalendarIndex(days.findAllWithMarket(), LocalDateTime.now(clock.withZone(zone)));
@@ -141,7 +141,10 @@ public class CustomerMailComposer {
             LocalDate from = post.stream().map(OrderItem::getArrivalFrom).filter(Objects::nonNull).min(Comparator.naturalOrder()).orElse(null);
             LocalDate to = post.stream().map(OrderItem::getArrivalTo).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
             String arrival = from == null || to == null ? null : AustrianPost.arrivalRange(from, to, en);
-            parcel = new CustomerMailTemplates.Post(arrival, order.getTrackingNumber(), AustrianPost.trackingUrl(order.getTrackingNumber()), address(order.getDeliveryAddress()));
+            // A pre-order that has not left yet names its shipping month only (owner, 2026-12-14): no dates.
+            LocalDate leaves = post.stream().filter(i -> !i.isHandedOver()).map(OrderItem::getHandoffDate).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
+            String shipsFrom = order.isPreorder() && leaves != null ? AustrianPost.shipsFrom(leaves, en) : null;
+            parcel = new CustomerMailTemplates.Post(arrival, order.getTrackingNumber(), AustrianPost.trackingUrl(order.getTrackingNumber()), address(order.getDeliveryAddress()), shipsFrom);
         }
 
         String method = order.getPaymentMethod() != null ? order.getPaymentMethod().name()

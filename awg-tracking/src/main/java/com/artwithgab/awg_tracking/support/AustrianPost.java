@@ -38,6 +38,11 @@ public final class AustrianPost {
         return number != null && TRACKING_NUMBER.matcher(number).matches() ? TRACKING_BASE_URL + number : null;
     }
 
+    /** A pre-order's shipping month, with no day: "from March 2027" / "ab März 2027". */
+    public static String shipsFrom(LocalDate collection, boolean english) {
+        return (english ? "from " : "ab ") + DateTimeFormatter.ofPattern("MMMM uuuu", english ? Locale.UK : Locale.GERMAN).format(collection);
+    }
+
     public static String arrivalRange(LocalDate from, LocalDate to, boolean english) {
         Locale locale = english ? Locale.UK : Locale.GERMAN;
         String day = english ? "d" : "d.";

@@ -99,7 +99,7 @@ public class ViewMapper {
                 o.getDiscount() == null ? java.math.BigDecimal.ZERO : o.getDiscount(),
                 soldOn(o).map(d -> d.getId().toString()).orElse(null),
                 soldOn(o).map(d -> d.getMarket().getName()).orElse(null),
-                onlinePayment(o), o.isOnlinePaymentReview());
+                onlinePayment(o), o.isOnlinePaymentReview(), o.isPreorder());
     }
 
     /** The Send link payment still to be made, or null. */
@@ -193,12 +193,12 @@ public class ViewMapper {
     public TrackWhenDto when(OrderItem item, CalendarIndex index) {
         if (item.getDeliveryKind() == DeliveryKind.POST) {
             return new TrackWhenDto("post", item.getHandoffDate().toString(), null, null, null, null,
-                    item.getArrivalFrom(), item.getArrivalTo());
+                    item.getArrivalFrom(), item.getArrivalTo(), item.getOrder().isPreorder() && !item.isHandedOver());
         }
         if (item.getDeliveryKind() == DeliveryKind.DELIVERY) {
             return new TrackWhenDto("vienna", item.getHandoffDate().toString(),
                     Hours.of(properties.shop().deliveryWindowStart()), null, null,
-                    Hours.of(properties.shop().deliveryWindowEnd()), null, null);
+                    Hours.of(properties.shop().deliveryWindowEnd()), null, null, false);
         }
         return index.pickupDay(item)
                 .map(day -> new TrackWhenDto(

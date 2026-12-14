@@ -45,6 +45,8 @@ public record OrderDto(
         /** Send link: the online payment requested and not made yet; null otherwise. */
         OnlinePaymentDto onlinePayment,
         /** Send link: a paid online payment staff must check in Stripe. */
-        boolean onlinePaymentReview
+        boolean onlinePaymentReview,
+        /** A web pre-order: painted and sent after the season. */
+        boolean preorder
 ) {
 }

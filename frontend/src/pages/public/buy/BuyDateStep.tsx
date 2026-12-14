@@ -5,6 +5,7 @@ import { Button } from '../../../components/ui/Button'
 import { MarketMapLink } from '../../../components/public/MarketMapLink'
 import { formatEur } from '../../../lib/money'
 import { formatArrivalWithWeekdays } from '../../../lib/postShipping'
+import { formatPreorderMonth } from '../../../lib/preorder'
 import type { DeliveryKind, ShopPickupDay } from '../../../domain/types'
 
 type Props = Pick<BuyStepProps, 't' | 'draft' | 'config' | 'shippingQuote' | 'shippingState' | 'setDatesRetry' | 'pickupDays' | 'pickupState' | 'patch' | 'formatDate' | 'err' | 'described'>
@@ -67,13 +68,16 @@ function SelectedDate({ label, value, placeholder }: { label: string; value: str
 
 function PostSection({ t, shippingQuote, shippingState, setDatesRetry, err, described, unavailable }: Props & { unavailable: string }) {
   const { locale } = useLocale()
+  // A pre-order names the month it ships; a parcel of the season its estimated arrival.
+  const preorder = !!shippingQuote?.preorder && !!shippingQuote.collectionDate
   const range = shippingState === 'ready' && shippingQuote?.available && shippingQuote.arrivalFrom && shippingQuote.arrivalTo
-    ? formatArrivalWithWeekdays(shippingQuote.arrivalFrom, shippingQuote.arrivalTo, locale)
+    ? preorder ? t('preorderFromMonth', { month: formatPreorderMonth(shippingQuote.collectionDate!, locale) })
+      : formatArrivalWithWeekdays(shippingQuote.arrivalFrom, shippingQuote.arrivalTo, locale)
     : ''
   return <>
     {shippingState === 'error' && <Button variant="secondary" onClick={() => setDatesRetry(value => value + 1)}>{t('shopRetry')}</Button>}
     <div id="buy-date" tabIndex={-1} className={`${styles.selectedDate} ${styles.postRange}`} data-selected={!!range} data-selected-date role="status" aria-live="polite" aria-busy={shippingState === 'loading'} aria-invalid={!!err('buy-date') || undefined} aria-describedby={described('buy-date')}>
-      <small>{t('estimatedDelivery')}</small>
+      <small>{t(preorder ? 'preorderShipping' : 'estimatedDelivery')}</small>
       <span>{range || (shippingState === 'loading' || shippingState === 'idle' ? t('shopDatesLoading') : shippingState === 'error' ? t('shopDatesError') : unavailable)}</span>
     </div>
     {err('buy-date') && <p className={styles.error} id="buy-date-error" role="alert">{err('buy-date')}</p>}

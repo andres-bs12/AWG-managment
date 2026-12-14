@@ -19,9 +19,9 @@ public record ShopConfigDto(boolean enabled,
                             /* True when the server can send the order confirmation e-mail (SMTP configured). */
                             boolean confirmationEmail,
                             /*
-                             * Pre-order mode (staff setting): the season is sold out, orders are painted from
-                             * preorderFrom on and sent by Post; preorderDeliveryFrom is the first day a parcel
-                             * can arrive. Both null in the normal season.
+                             * Pre-orders have taken over (staff set a day and the season has no room left or is
+                             * over): orders are painted from preorderFrom on and sent by Post; preorderShipsFrom
+                             * is the first day a parcel leaves. Both null while the season still has room.
                              */
-                            String preorderFrom, String preorderDeliveryFrom) {
+                            String preorderFrom, String preorderShipsFrom) {
 }

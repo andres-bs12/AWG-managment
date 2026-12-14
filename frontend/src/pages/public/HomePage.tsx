@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { knownOrders } from '../../api/formTokens'
 import { formToResume, markFormResumed } from '../../lib/formReturn'
-import { cachedPreorder, preorderOf, preorderYear, rememberPreorder } from '../../lib/preorder'
+import { cachedPreorder, formatPreorderMonth, preorderOf, rememberPreorder } from '../../lib/preorder'
 import { api } from '../../api/client'
 import { CabinScene } from '../../components/public/CabinScene'
 import { Countdown } from '../../components/public/Countdown'
@@ -14,7 +14,7 @@ import { useLocale } from '../../i18n/LocaleContext'
 import styles from './HomePage.module.css'
 
 export function HomePage() {
-  const { t } = useLocale()
+  const { t, locale } = useLocale()
   const navigate = useNavigate()
   const [dialogOpen, setDialogOpen] = useState(false)
   const staffDevice = useSearchParams()[0].get('staff') === '1'
@@ -51,9 +51,10 @@ export function HomePage() {
       <div className={styles.copyTop}>
         <h1 className={styles.title}>{t('brand')}</h1>
         <p className={styles.subtitle}>{preorder ? t('heroSoldOut', { season: preorder.season }) : t('heroSubtitle')}</p>
-        <div className={styles.clock}>
+        {/* Sold out: the thank-you takes the countdown's place, so the scene and both buttons keep their room. */}
+        {preorder ? <p className={styles.note}>{preorder.shipsFrom ? t('preorderThanks', { month: formatPreorderMonth(preorder.shipsFrom, locale) }) : t('preorderThanksPlain')}</p> : <div className={styles.clock}>
           <Countdown />
-        </div>
+        </div>}
       </div>
 
       {/* sky → stall on its street → clear snow for the buttons: one ground line for everything */}
@@ -67,7 +68,7 @@ export function HomePage() {
       <div className={styles.ctas}>
         {/* One primary action (order), tracking is secondary. Text only: the scene is the illustration. */}
         <ButtonLink to="/buy" size="lg" fullWidth>
-          {!preorder ? t('buyCta') : preorderYear(preorder) ? t('preorderCta', { year: preorderYear(preorder)! }) : t('preorderCtaPlain')}
+          {preorder ? t('preorderCta') : t('buyCta')}
         </ButtonLink>
         <Button variant="secondary" size="lg" fullWidth onClick={() => {
           // A phone that already has an order goes to it; another code can be entered there.

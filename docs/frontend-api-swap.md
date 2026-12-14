@@ -222,9 +222,12 @@ E-mail: one order confirmation per order (`orders.confirmation_sent`, decided wh
 online payment is open it waits; on payment the customer gets it, or «Zahlung erhalten» if they already had it (e.g.
 staff typed the e-mail in New sale). Since V26 a form completed after a confirmation no longer sends a second one. Mock: `pay.start` pays at once and returns `/track/{code}?payment=done`.
 
-### Pre-order mode (2026-12-14)
+### Pre-orders (2026-12-14)
 
-`PUT /api/prices/preorder` with `{ "paintFrom": "2027-01-25" }` turns the web shop's pre-order mode on; `{ "paintFrom": null }` turns it off. It returns the prices with `preorderPaintFrom` and leaves the price `revision` alone, so an open price form gets no conflict. `GET /api/prices` returns `preorderPaintFrom` (ISO date or null).
+`PUT /api/prices/preorder` with `{ "paintFrom": "2027-03-01", "now": false }` saves the day pre-orders are painted from; `{ "paintFrom": null }` removes it. `now: true` starts them at once. It returns the prices with `preorderPaintFrom` and `preorderNow` and leaves the price `revision` alone, so an open price form gets no conflict.
 
-While it is on, `GET /api/shop/config` returns `preorderFrom` (that date) and `preorderDeliveryFrom` (first day a parcel can arrive), and `seasonOver` stays false. `POST /api/shop/shipping-quote` and Post checkouts paint from that day on and ignore the "arrives before Christmas" limit. `POST /api/shop/pickup-days` returns an empty list and a pickup checkout is refused with 400 `PICKUP_DAY_INVALID`. Both config fields are null in the normal season and optional in TypeScript for older servers. Staff sales and the staff Post cutoff are unchanged.
+Pre-orders take over on their own when the season cannot take even one ornament (no Post plan and no pickup day) or is over, or at once with `now`. While they have, `GET /api/shop/config` returns `preorderFrom` (the painting day) and `preorderShipsFrom` (the first Post collection), and `seasonOver` stays false; both are null while the season is on sale and optional in TypeScript for older servers.
 
+`POST /api/shop/shipping-quote` returns `preorder: true` when the plan is a pre-order: painted from that day on, without the "arrives before Christmas" limit, planned up to `awg.shop.max-days-ahead` days from the pre-order day. The public pages then show the month of `collectionDate` and no dates. A Post checkout sends `preorder: true` (instead of `expectedArrivalTo`) to accept a pre-order; if what the customer accepted is no longer what the plan gives (season date became a pre-order, or the reverse, or the date slipped) it answers 409 `SHIPPING_WINDOW_CHANGED`. With `now`, `POST /api/shop/pickup-days` returns an empty list and a pickup checkout is refused with 400 `PICKUP_DAY_INVALID`.
+
+A pre-order sets `orders.preorder`; `OrderDto.preorder` exposes it, and `TrackWhen.preorder` is true until the parcel is handed to the Post. Customer e-mails and the payment confirmation then say "Versand ab März 2027" instead of the arrival range. Staff sales and the staff Post cutoff are unchanged.

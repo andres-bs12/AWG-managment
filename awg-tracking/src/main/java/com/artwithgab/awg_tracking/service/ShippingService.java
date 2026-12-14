@@ -38,11 +38,11 @@ public class ShippingService {
     }
 
     /**
-     * The calendar of the web shop. In pre-order mode the parcels are promised for after the season, so the
-     * "arrives before Christmas" limit does not apply; the shop's own planning horizon bounds the dates.
+     * The calendar for pre-orders: they are sent after the season, so the "arrives before Christmas" limit does not
+     * apply; the shop's own planning horizon bounds the dates.
      */
-    PostShipping shopCalendar(PricesDto prices) {
-        return prices.preorderFrom() == null ? calendar(prices) : calendar(prices, LocalDate.MAX);
+    PostShipping preorderCalendar(PricesDto prices) {
+        return calendar(prices, LocalDate.MAX);
     }
 
     private PostShipping calendar(PricesDto prices, LocalDate lastArrival) {

@@ -1,4 +1,4 @@
-import { formatPreorderDate, preorderOf } from '../../lib/preorder'
+import { formatPreorderMonth, preorderOf } from '../../lib/preorder'
 import { inStockFor } from '../../lib/ornamentSize'
 import { customBasePrice } from '../../lib/money'
 import { DEFAULT_BACK_NAME_MAX, paintedNameValid } from '../../lib/paintedName'
@@ -313,6 +313,7 @@ export function BuyPage() {
     try {
       const wanted = draft.items.map(item => ({ kind: 'custom' as const, withName: item.withName }))
       let expectedArrivalTo = shippingQuote?.arrivalTo ?? null
+      let preorderAgreed = false
       let pickupMarketDayId: string | undefined
       if (pickup) {
         const days = await api.shop.listPickupDays(wanted)
@@ -343,13 +344,15 @@ export function BuyPage() {
           busyRef.current = false; setBusy(false)
           return
         }
-        if (!expectedArrivalTo || freshQuote.arrivalTo > expectedArrivalTo) {
+        // A pre-order was shown as a month: ask again only when it stops or starts being one.
+        if (freshQuote.preorder ? !shippingQuote?.preorder : shippingQuote?.preorder || !expectedArrivalTo || freshQuote.arrivalTo > expectedArrivalTo) {
           go(1)
           showErrors({ 'buy-date': 'api:SHIPPING_WINDOW_CHANGED' })
           busyRef.current = false; setBusy(false)
           return
         }
-        expectedArrivalTo = freshQuote.arrivalTo
+        expectedArrivalTo = freshQuote.preorder ? null : freshQuote.arrivalTo
+        preorderAgreed = !!freshQuote.preorder
       }
       const result = await api.shop.checkout({
         customerName: draft.customerName.trim(), email: draft.email.trim(), phone: draft.phone.trim(),
@@ -358,7 +361,7 @@ export function BuyPage() {
           : {
               deliveryKind: 'post' as const,
               address: { line1: draft.line1.trim(), line2: draft.line2.trim() || undefined, postalCode: draft.postalCode.trim(), city: draft.city.trim() },
-              expectedArrivalTo,
+              ...(preorderAgreed ? { preorder: true } : { expectedArrivalTo }),
             }),
         acceptTerms: draft.acceptTerms,
         locale,
@@ -452,7 +455,7 @@ export function BuyPage() {
   }
   const activeIndex = draft.items.findIndex(item => item.uid === activeItem.uid)
   return <form data-public-page className={`${publicForm.page} ${styles.shop}`} noValidate onFocus={keepFormFocusVisible} onSubmit={(event) => { event.preventDefault(); next() }}>
-    <PageHeader title={t('shopTitle')}>{step === 0 && <p>{!preorder ? t('shopLead') : preorder.deliveryFrom ? t('preorderLead', { season: preorder.season, date: formatPreorderDate(preorder.deliveryFrom, locale) }) : t('preorderLeadNoDate', { season: preorder.season })}</p>}</PageHeader>
+    <PageHeader title={t('shopTitle')}>{step === 0 && <p>{!preorder ? t('shopLead') : preorder.shipsFrom ? t('preorderLead', { season: preorder.season, month: formatPreorderMonth(preorder.shipsFrom, locale) }) : t('preorderLeadNoDate', { season: preorder.season })}</p>}</PageHeader>
     {storageError ? <p role="status">{t('shopStorageError')}</p> : null}
     {params.get('cancelled') ? <p className={styles.notice} role="status">{t('shopCancelled')}</p> : null}
     <div ref={navRef}><ProgressSteps labels={stepLabels} current={step} label={t('progress', { n: step + 1, total: stepLabels.length })} compact /></div>
