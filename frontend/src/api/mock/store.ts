@@ -445,7 +445,7 @@ function planMockPostShipping(items: Pick<ShopItemInput, 'kind' | 'withName'>[])
   if (season?.quote.available || !preorderFrom) return season ?? none
   // Like ShopService.seasonHasRoom (Post only here: the stall days live in services.ts): a cart too big for the
   // season is not a pre-order while one ornament still fits.
-  if (!preorderForced() && items.length > 1 && planSeasonPostShipping([{ kind: 'custom', withName: false }]).quote.available) return none
+  if (!preorderForced() && planSeasonPostShipping([{ kind: 'custom', withName: false }]).quote.available) return none
   const today = mockTodayIso()
   const planned = planPostShipping({
     today, items, config: preorderPostConfig(preorderFrom), findSlot: findShopSlot,

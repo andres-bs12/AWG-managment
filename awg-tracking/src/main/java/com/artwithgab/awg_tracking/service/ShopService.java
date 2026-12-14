@@ -218,7 +218,8 @@ public class ShopService {
      * from that day on. Every caller plans through here, so the quote and the checkout agree.
      */
     private Optional<ShippingPlan> planPost(AgendaService.Snapshot snapshot, List<Double> durations, com.artwithgab.awg_tracking.dto.pricing.PricesDto prices) {
-        Optional<ShippingPlan> season = prices.preorderForced() ? Optional.empty()
+        // The same end of the season as seasonHasRoom, so the pages and the plan never disagree.
+        Optional<ShippingPlan> season = prices.preorderForced() || snapshot.index().today().isAfter(seasonEnd()) ? Optional.empty()
                 : planShipping(snapshot, durations, shippingService.calendar(prices), null);
         if (season.isPresent() || prices.preorderFrom() == null) return season;
         // Pre-orders start for everyone at once (config tells the pages): a cart too big for the season's last
