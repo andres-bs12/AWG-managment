@@ -14,6 +14,8 @@ type Props = {
   className?: string
   state?: object
   'aria-label'?: string
+  /** Runs before the navigation, e.g. to note that a pop-up was answered. */
+  onClick?: () => void
 }
 
 export function ButtonLink({

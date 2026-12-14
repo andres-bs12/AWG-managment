@@ -50,18 +50,6 @@
   margin-top: clamp(6px, 1.4vh, 12px);
 }
 
-/** Sold out: stands where the countdown does and is no taller than it, so the stall keeps its size. */
-.note {
-  max-width: 19rem;
-  margin-top: clamp(6px, 1.4vh, 12px);
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.35;
-  color: #ffffff;
-  text-shadow: 0 2px 0 rgba(17, 74, 140, 0.35), 0 2px 14px rgba(17, 74, 140, 0.55);
-  text-wrap: balance;
-}
-
 /** The svh term in --stall-w reserves room for the copy, street, both CTAs and the chrome. */
 .stage {
   display: flex;
@@ -109,8 +97,7 @@
     font-size: 1rem;
   }
 
-  .clock,
-  .note {
+  .clock {
     margin-top: 4px;
   }
 
@@ -187,20 +174,6 @@
 
   .title {
     font-size: clamp(1.9rem, 5.4vw, 3rem);
-  }
-
-  /**
-   * Side by side the copy sits over clouds and far hills: the note gets the countdown cells' navy plate so it
-   * reads on any of them.
-   */
-  .note {
-    max-width: 24rem;
-    padding: 6px 10px;
-    border-radius: 12px;
-    background: rgba(14, 58, 120, 0.66);
-    font-size: 0.9375rem;
-    text-shadow: none;
-    text-wrap: pretty;
   }
 
   /** 172px covers the header, the hero's bottom padding and the two-line footer (note, then links: 100px). */

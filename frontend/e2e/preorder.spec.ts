@@ -1,21 +1,25 @@
 import { test, expect, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import { axe, choose, next, pet } from './helpers'
 
 /**
  * Pre-orders (owner, 2026-12-14): staff set the day painting starts again on the Stock screen. Once the season is
  * full, or staff press "Start now", the public site says the season is sold out, takes orders by Post only and
- * names the month they ship, never a date. Painting from Mon 1 Mar 2027: the first parcels leave on Tue 2 Mar.
+ * names the month they ship, never a date. The home page hangs a sold-out board on the stall and greets each
+ * visitor once with a thank-you pop-up. Painting from Mon 1 Mar 2027: the first parcels leave on Tue 2 Mar.
  */
 const copy = {
   de: {
-    soldOut: 'Weihnachten 2026 ausverkauft', cta: 'Jetzt vorbestellen', seasonCta: 'Online bestellen',
-    thanks: 'Vielen Dank für alle Bestellungen! Vorbestellungen verschicke ich ab März 2027.',
+    sign: 'Ausverkauft', cta: 'Für 2027 vorbestellen', seasonCta: 'Online bestellen', close: 'Schließen', track: 'Bestellung verfolgen',
+    thanks: 'Sichere dir deine Kugel für 2027',
+    body: 'Vielen Dank für alle Bestellungen! Weihnachten 2026 ist ausverkauft. Vorbestellungen verschicke ich ab März 2027.',
     lead: 'Weihnachten 2026 ist ausverkauft. Vorbestellungen verschicke ich ab März 2027.',
     ships: 'ab März 2027', full: 'Vorbestellungen sind derzeit ausgebucht.', christmas: 'Vor Weihnachten', estimate: 'Voraussichtliche Zustellung',
   },
   en: {
-    soldOut: 'Christmas 2026 sold out', cta: 'Pre-order now', seasonCta: 'Order online',
-    thanks: 'Thank you for all your orders! Pre-orders ship from March 2027.',
+    sign: 'Sold out', cta: 'Pre-order for 2027', seasonCta: 'Order online', close: 'Close', track: 'Track my order',
+    thanks: "Don't miss yours for 2027",
+    body: 'Thank you for all your orders! Christmas 2026 is sold out. Pre-orders ship from March 2027.',
     lead: 'Christmas 2026 is sold out. Pre-orders ship from March 2027.',
     ships: 'from March 2027', full: 'Pre-orders are fully booked right now.', christmas: 'before Christmas', estimate: 'Estimated delivery',
   },
@@ -51,30 +55,61 @@ async function toDelivery(page: Page, available: boolean) {
 }
 
 for (const locale of ['de', 'en'] as const) {
-  test(`the home page says sold out and offers the pre-order (${locale})`, async ({ page }) => {
+  test(`the home page hangs a sold-out sign on the stall and offers the pre-order (${locale})`, async ({ page }) => {
     await preorderOn(page, locale)
     await page.goto('/')
-    await expect(page.getByText(copy[locale].soldOut, { exact: true })).toBeVisible()
+    await page.getByRole('dialog').getByRole('button', { name: copy[locale].close, exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const sign = page.locator('[data-sold-out-sign]')
+    await expect(sign).toBeVisible()
+    await expect(sign).toContainText(copy[locale].sign)
     const cta = page.getByRole('link', { name: copy[locale].cta, exact: true })
     await expect(cta).toBeVisible()
     await expect(cta).toHaveAttribute('href', '/buy')
     await expect(page.getByRole('link', { name: copy[locale].seasonCta, exact: true })).toHaveCount(0)
-    // The thank-you stands in the countdown's place and stays inside the screen.
-    const thanks = page.getByText(copy[locale].thanks, { exact: true })
-    await expect(thanks).toBeVisible()
-    await expect(page.getByRole('timer')).toHaveCount(0)
-    const note = (await thanks.boundingBox())!
-    expect(note.x).toBeGreaterThanOrEqual(0)
-    expect(note.x + note.width).toBeLessThanOrEqual(page.viewportSize()!.width)
-    // The order button is fully on screen without scrolling, as in the season.
-    expect((await page.getByRole('link', { name: copy[locale].cta, exact: true }).boundingBox())!.y).toBeGreaterThan(note.y + note.height)
-    // The button keeps its place and size: nothing is cut off or pushed sideways.
+    // The board stays on the stall, and the button keeps its place and size.
+    const board = (await sign.boundingBox())!
+    const stall = (await page.getByRole('img', { name: new RegExp(copy[locale].sign) }).boundingBox())!
+    expect(board.x).toBeGreaterThanOrEqual(stall.x)
+    expect(board.x + board.width).toBeLessThanOrEqual(stall.x + stall.width)
     const box = (await cta.boundingBox())!
     const viewport = page.viewportSize()!
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
     expect(await cta.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  })
+
+  test(`a visitor is greeted once with the thank-you pop-up (${locale})`, async ({ page }) => {
+    await preorderOn(page, locale)
+    await page.goto('/')
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('heading', { name: copy[locale].thanks, exact: true })).toBeVisible()
+    await expect(dialog.getByText(copy[locale].body, { exact: true })).toBeVisible()
+    // Inside the screen, with both ways on.
+    const card = (await dialog.boundingBox())!
+    const viewport = page.viewportSize()!
+    expect(card.x).toBeGreaterThanOrEqual(0)
+    expect(card.x + card.width).toBeLessThanOrEqual(viewport.width)
+    expect(card.y + card.height).toBeLessThanOrEqual(viewport.height)
+    await expect(dialog.getByRole('button', { name: copy[locale].track, exact: true })).toBeVisible()
+    // The pop-up itself: the page behind it is still fading in and is checked by the home page tests.
+    const results = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()
+    expect(results.violations).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    // Answered: the next visit goes straight to the page.
+    await page.goto('/')
+    await expect(page.locator('[data-sold-out-sign]')).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test(`the pop-up leads to the pre-order (${locale})`, async ({ page }) => {
+    await preorderOn(page, locale)
+    await page.goto('/')
+    await page.getByRole('dialog').getByRole('link', { name: copy[locale].cta, exact: true }).click()
+    await expect(page).toHaveURL(/\/buy$/)
+    await expect(page.getByText(copy[locale].lead, { exact: true })).toBeVisible()
   })
 
   test(`the shop names the month pre-orders ship, no date, and sends them by Post only (${locale})`, async ({ page }) => {
@@ -113,7 +148,8 @@ test('with a pre-order day saved but the season not full, the home page is still
   await preorderOn(page, 'de', false)
   await page.goto('/')
   await expect(page.getByRole('link', { name: 'Online bestellen', exact: true })).toBeVisible()
-  await expect(page.getByText(copy.de.soldOut, { exact: true })).toHaveCount(0)
+  await expect(page.locator('[data-sold-out-sign]')).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
 test('with pre-order off the home page is the season page', async ({ page }) => {
