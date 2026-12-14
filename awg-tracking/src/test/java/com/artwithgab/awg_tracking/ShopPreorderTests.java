@@ -372,13 +372,59 @@ class ShopPreorderTests extends ApiTestSupport {
         assertThat(this.<String>read(track, "$.when.arrivalFrom")).isEqualTo("2026-11-26");
 
         // Undone: the mistaken hand-in day is not the plan; the customer reads a month again.
-        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/orders/" + order.getId() + "/handed-over")
+        MvcResult undone = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/orders/" + order.getId() + "/handed-over")
                 .header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", false)))).andReturn();
+        assertThat(undone.getResponse().getStatus()).isEqualTo(204);
         item = orders.findById(order.getId()).orElseThrow().getOrderItems().getFirst();
         assertThat(item.getHandoffDate()).isAfter(LocalDate.parse("2027-03-01"));
         track = mvc.perform(withIp(get("/api/track/" + order.getCode()))).andReturn();
         assertThat(this.<Boolean>read(track, "$.when.preorder")).isTrue();
         assertThat(this.<String>read(track, "$.when.date")).isEqualTo("2027-03-01");
+    }
+
+    @Test
+    void partOfAPreorderParcelLeavingEarlyKeepsTheMonthOfTheRest() throws Exception {
+        String token = login();
+        preorder(token, "2027-03-01", true);
+        Order order = orderOf(preorderCheckout("2027-03"));
+        // A second ornament of the same parcel, planned like the first.
+        OrderItem first = order.getOrderItems().getFirst();
+        OrderItem second = new OrderItem();
+        second.setOrder(order);
+        second.setItemKind(first.getItemKind());
+        second.setOrnamentSize(first.getOrnamentSize());
+        second.setCustomColor(first.getCustomColor());
+        second.setCustomFinish(first.getCustomFinish());
+        second.setCost(first.getCost());
+        second.setDeliveryKind(first.getDeliveryKind());
+        second.setHandoffDate(first.getHandoffDate());
+        second.setArrivalFrom(first.getArrivalFrom());
+        second.setArrivalTo(first.getArrivalTo());
+        second.setProductionStatus(com.artwithgab.awg_tracking.enums.ProductionStatus.FINISHED);
+        order.getOrderItems().add(second);
+        first.setProductionStatus(com.artwithgab.awg_tracking.enums.ProductionStatus.FINISHED);
+        order.setCheckoutStatus(com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED);
+        order.setPaymentState(com.artwithgab.awg_tracking.enums.PaymentState.PAID);
+        order.setAmountPaid(order.getTotal());
+        orders.saveAndFlush(order);
+        LocalDate planned = first.getHandoffDate();
+
+        // Only the first leaves today: Track still names the month of what is to come.
+        MvcResult handed = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/orders/" + order.getId() + "/handed-over")
+                .header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON)
+                .content(json(Map.of("handedOver", true, "itemIds", List.of(first.getId().toString()))))).andReturn();
+        assertThat(handed.getResponse().getStatus()).as(handed.getResponse().getContentAsString()).isEqualTo(204);
+        MvcResult track = mvc.perform(withIp(get("/api/track/" + order.getCode()))).andReturn();
+        assertThat(this.<Boolean>read(track, "$.when.preorder")).isTrue();
+        assertThat(this.<String>read(track, "$.when.date")).isEqualTo("2027-03-01");
+
+        // Not finished after all: its hand-over is undone and it rejoins the plan of the rest.
+        MvcResult reopened = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/orders/" + order.getId() + "/items/" + first.getId() + "/status")
+                .header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(json(Map.of("status", "in_progress")))).andReturn();
+        assertThat(reopened.getResponse().getStatus()).as(reopened.getResponse().getContentAsString()).isLessThan(300);
+        OrderItem again = orders.findById(order.getId()).orElseThrow().getOrderItems().stream().filter(i -> i.getId().equals(first.getId())).findFirst().orElseThrow();
+        assertThat(again.isHandedOver()).isFalse();
+        assertThat(again.getHandoffDate()).isEqualTo(planned);
     }
 
     @Test

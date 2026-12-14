@@ -2091,11 +2091,32 @@ export function setItemStatus(orderId: string, itemId: string, status: Productio
   const siblings = state.items.filter((i) => i.orderId === orderId)
   if (status !== 'finished' && (item.handedOver ?? order.handedOver)) {
     for (const sibling of siblings) sibling.handedOver ??= order.handedOver
+    restorePreorderPlan(order, siblings, [item])
     item.handedOver = false
     order.handedOver = false
     order.handedOverAt = undefined
   }
   emit()
+}
+
+/** Mirrors OrderService.restorePreorderPlan: an undone Post hand-over of a pre-order goes back on its plan. */
+function restorePreorderPlan(order: Order, items: OrderItem[], undone: OrderItem[]) {
+  if (!order.preorder) return
+  const back = undone.filter(i => i.delivery.kind === 'post' && (i.handedOver ?? order.handedOver))
+  if (!back.length) return
+  const post = items.filter(i => i.delivery.kind === 'post')
+  const waiting = post.filter(i => !(i.handedOver ?? order.handedOver) && i.delivery.deliveryDate)
+    .sort((a, b) => (a.delivery.deliveryDate ?? '').localeCompare(b.delivery.deliveryDate ?? '')).at(-1)
+  let ready = mockTodayIso()
+  for (const item of post) {
+    const painted = marketDayDate(state.blocks.find(block => block.orderItemId === item.id)?.marketDayId)
+    if (painted && painted > ready) ready = painted
+  }
+  const plan = waiting
+    ? { collectionDate: waiting.delivery.deliveryDate, arrivalFrom: waiting.delivery.arrivalFrom, arrivalTo: waiting.delivery.arrivalTo }
+    : shippingWindowAfter(ready, preorderPostConfig(ready))
+  if (!plan.collectionDate) return
+  for (const item of back) item.delivery = { ...item.delivery, deliveryDate: plan.collectionDate, arrivalFrom: plan.arrivalFrom ?? undefined, arrivalTo: plan.arrivalTo ?? undefined }
 }
 
 export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: string[], trackingNumber?: string | null, collecting = false) {
@@ -2118,18 +2139,14 @@ export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: st
     order.trackingUrl = postTrackingUrl(clean)
   }
   for (const item of items) item.handedOver ??= order.handedOver
-  if (order.preorder) {
-    // Mirrors OrderService.setHandedOver: a pre-order counts its dates from the day the parcel really leaves, and
-    // an undone hand-over rejoins what is still to leave (or the next collection).
-    const today = mockTodayIso()
-    const moved = selected.filter(i => i.delivery.kind === 'post' && !!i.handedOver !== handedOver)
-    const waiting = items.filter(i => i.delivery.kind === 'post' && !i.handedOver && i.delivery.deliveryDate)
-      .sort((a, b) => (a.delivery.deliveryDate ?? '').localeCompare(b.delivery.deliveryDate ?? '')).at(-1)
-    const plan = handedOver ? arrivalFor(today, postConfig())
-      : waiting ? { collectionDate: waiting.delivery.deliveryDate!, arrivalFrom: waiting.delivery.arrivalFrom!, arrivalTo: waiting.delivery.arrivalTo! }
-        : shippingWindowAfter(today, preorderPostConfig(today))
-    for (const item of moved) item.delivery = { ...item.delivery, deliveryDate: plan.collectionDate ?? undefined, arrivalFrom: plan.arrivalFrom ?? undefined, arrivalTo: plan.arrivalTo ?? undefined }
+  if (order.preorder && handedOver) {
+    // Mirrors OrderService.setHandedOver: a pre-order counts its dates from the day the parcel really leaves.
+    const plan = arrivalFor(mockTodayIso(), postConfig())
+    for (const item of selected.filter(i => i.delivery.kind === 'post' && !i.handedOver)) {
+      item.delivery = { ...item.delivery, deliveryDate: plan.collectionDate, arrivalFrom: plan.arrivalFrom, arrivalTo: plan.arrivalTo }
+    }
   }
+  if (!handedOver) restorePreorderPlan(order, items, selected)
   for (const item of selected) item.handedOver = handedOver
   const complete = items.length > 0 && items.every(i => i.handedOver)
   if (complete !== order.handedOver) order.handedOverAt = complete ? new Date().toISOString() : undefined

@@ -73,18 +73,20 @@ export function ChangeHandoffDialog({ item, days, markets, today, nowHour, notBe
   const [collectionDays, setCollectionDays] = useState<string[] | null>(null)
   // Empty until staff choose: the first choice is the current Post day, or the first one that fits `notBefore`.
   const [postDate, setPostDate] = useState('')
+  const currentPost = wasPost ? item.delivery.deliveryDate ?? '' : ''
+  // A pre-order's Post day lies months ahead: the list reaches it and a few weeks past it.
+  const furthest = [addUtcDays(today, POST_DAYS_AHEAD), ...[currentPost, notBefore ?? ''].filter(Boolean).map(date => addUtcDays(date, 21))].sort().at(-1)!
+  // The collection marks reach as far as the server answers in one request (under 400 days).
+  const marksUntil = [furthest, addUtcDays(today, 399)].sort()[0]
   useEffect(() => {
     if (!post) return
     let active = true
-    api.shipping.collectionDays(today, addUtcDays(today, POST_DAYS_AHEAD))
+    api.shipping.collectionDays(today, marksUntil)
       .then(rows => { if (active) setCollectionDays(rows.filter(row => row.open).map(row => row.date)) })
       // The list still works without them: only the "Post collection" mark is missing.
       .catch(() => { if (active) setCollectionDays([]) })
     return () => { active = false }
-  }, [post, today])
-  const currentPost = wasPost ? item.delivery.deliveryDate ?? '' : ''
-  // A pre-order's Post day lies months ahead: the list reaches it and a few weeks past it.
-  const furthest = [addUtcDays(today, POST_DAYS_AHEAD), ...[currentPost, notBefore ?? ''].filter(Boolean).map(date => addUtcDays(date, 21))].sort().at(-1)!
+  }, [post, today, marksUntil])
   const postDays = collectionDays === null ? null
     : datesInRange(today, furthest).filter(date => isWorkingDay(date) || collectionDays.includes(date))
   const firstPost = notBefore && currentPost < notBefore
