@@ -785,9 +785,12 @@ public class OrderService {
         for (OrderItem i : order.postItems()) {
             if (i.getPaintStart() != null && i.getPaintStart().toLocalDate().isAfter(ready)) ready = i.getPaintStart().toLocalDate();
         }
+        var prices = pricingService.current();
+        // Nothing of a pre-order leaves before the pre-orders' own start, also when no session says so.
+        if (prices.preorderFrom() != null && prices.preorderFrom().isAfter(ready)) ready = prices.preorderFrom();
         PostShipping.Window plan = waiting != null
                 ? new PostShipping.Window(waiting.getHandoffDate(), waiting.getArrivalFrom(), waiting.getArrivalTo())
-                : shippingService.preorderCalendar(pricingService.current()).windowAfter(ready).orElse(null);
+                : shippingService.preorderCalendar(prices).windowAfter(ready).orElse(null);
         if (plan == null) return;
         back.forEach(i -> {
             i.setHandoffDate(plan.collectionDate());

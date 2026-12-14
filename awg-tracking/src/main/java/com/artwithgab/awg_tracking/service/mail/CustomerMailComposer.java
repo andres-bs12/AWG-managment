@@ -144,7 +144,7 @@ public class CustomerMailComposer {
             // A pre-order that has not left yet names its shipping month only (owner, 2026-12-14): no dates.
             LocalDate leaves = post.stream().filter(i -> !i.isHandedOver()).map(OrderItem::getHandoffDate).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
             String shipsFrom = order.isPreorder() && leaves != null ? AustrianPost.shipsFrom(leaves, en) : null;
-            parcel = new CustomerMailTemplates.Post(arrival, order.getTrackingNumber(), AustrianPost.trackingUrl(order.getTrackingNumber()), address(order.getDeliveryAddress()), shipsFrom);
+            parcel = new CustomerMailTemplates.Post(shipsFrom != null ? null : arrival, order.getTrackingNumber(), AustrianPost.trackingUrl(order.getTrackingNumber()), address(order.getDeliveryAddress()), shipsFrom);
         }
 
         String method = order.getPaymentMethod() != null ? order.getPaymentMethod().name()

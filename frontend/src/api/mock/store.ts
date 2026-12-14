@@ -376,7 +376,8 @@ export function activePreorder(seasonPickup: boolean): { from: string; shipsFrom
   const one = [{ kind: 'custom' as const, withName: false }]
   if (!preorderForced() && (planSeasonPostShipping(one).quote.available || seasonPickup)) return null
   // The month comes from the plan the quote uses, so the home page and the shop agree.
-  return { from, shipsFrom: planMockPostShipping(one).quote.collectionDate }
+  const leaves = planMockPostShipping(one).quote.collectionDate
+  return { from, shipsFrom: leaves ? `${leaves.slice(0, 7)}-01` : null }
 }
 
 function mockTodayIso(): string {
@@ -440,7 +441,11 @@ function planMockPostShipping(items: Pick<ShopItemInput, 'kind' | 'withName'>[])
   // Like ShopService.planPost: this season while it fits, otherwise a pre-order from the day staff set.
   const preorderFrom = currentPrices().preorderPaintFrom
   const season = preorderForced() ? null : planSeasonPostShipping(items)
-  if (season?.quote.available || !preorderFrom) return season ?? { quote: { available: false, collectionDate: null, arrivalFrom: null, arrivalTo: null }, slots: [] }
+  const none = { quote: { available: false, collectionDate: null, arrivalFrom: null, arrivalTo: null }, slots: [] }
+  if (season?.quote.available || !preorderFrom) return season ?? none
+  // Like ShopService.seasonHasRoom (Post only here: the stall days live in services.ts): a cart too big for the
+  // season is not a pre-order while one ornament still fits.
+  if (!preorderForced() && items.length > 1 && planSeasonPostShipping([{ kind: 'custom', withName: false }]).quote.available) return none
   const today = mockTodayIso()
   const planned = planPostShipping({
     today, items, config: preorderPostConfig(preorderFrom), findSlot: findShopSlot,
@@ -741,8 +746,8 @@ export function createMockCheckout(input: ShopCheckoutInput) {
     // Like ShopService: a pre-order stays one and ships no later month; a date (also an old page's) does not slip.
     const dateHeld = !!input.expectedArrivalTo && postQuote.arrivalTo <= input.expectedArrivalTo
     const agreed = input.preorder
-      ? !!postQuote.preorder && (!input.expectedShipMonth || postQuote.collectionDate.slice(0, 7) <= input.expectedShipMonth)
-      : dateHeld
+      ? !!postQuote.preorder && !!input.expectedShipMonth && postQuote.collectionDate.slice(0, 7) <= input.expectedShipMonth
+      : input.preorder === false ? !postQuote.preorder && dateHeld : dateHeld
     if (!agreed) {
       throw Object.assign(new Error('The estimated arrival window changed. Confirm the new dates.'), { code: 'SHIPPING_WINDOW_CHANGED', field: 'delivery', status: 409 })
     }

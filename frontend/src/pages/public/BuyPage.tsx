@@ -241,7 +241,7 @@ export function BuyPage() {
     if (currentStep === 1) for (const item of draft.items) {
       if (!item.photos.length) found[`photos-${item.uid}`] = 'shopNeedPhotoShop'
     }
-    if (currentStep === 2 && draft.deliveryKind !== 'market' && (shippingState !== 'ready' || !shippingQuote?.available || !shippingQuote.arrivalFrom || !shippingQuote.arrivalTo)) {
+    if (currentStep === 2 && draft.deliveryKind !== 'market' && (shippingState !== 'ready' || !shippingQuote?.available || (shippingQuote.preorder ? !shippingQuote.collectionDate : !shippingQuote.arrivalFrom || !shippingQuote.arrivalTo))) {
       found['buy-date'] = shippingState === 'ready' && !shippingQuote?.available ? preorderMode ? 'preorderFull' : 'postUnavailable' : 'shopDatesError'
     }
     if (currentStep === 2 && draft.deliveryKind === 'market') {
@@ -324,6 +324,8 @@ export function BuyPage() {
         const selected = selectedPickupDay(days, draft)
         pickupMarketDayId = selected?.marketDayId
         if (!selected) {
+          // No stall day left may mean pre-orders just started: the fresh config says so.
+          if (!days.length) void api.shop.getConfig().then(setConfig).catch(() => {})
           setDraft(current => ({ ...current, deliveryDate: '', pickupMarketDayId: '', pickupTime: '' }))
           go(1)
           showErrors({ 'buy-date': 'shopDateUnavailable' })
@@ -340,7 +342,7 @@ export function BuyPage() {
       } else {
         const freshQuote = await api.shop.shippingQuote(wanted)
         setShippingQuote(freshQuote); setShippingState('ready')
-        if (!freshQuote.available || !freshQuote.arrivalTo) {
+        if (!freshQuote.available || (freshQuote.preorder ? !freshQuote.collectionDate : !freshQuote.arrivalTo)) {
           void api.shop.getConfig().then(setConfig).catch(() => {})
           if (!preorderMode) setDraft(current => ({ ...current, deliveryKind: 'market', deliveryDate: '', pickupMarketDayId: '', pickupTime: '' }))
           go(1)
@@ -351,14 +353,14 @@ export function BuyPage() {
         // A pre-order was shown as a month: ask again when it stops or starts being one, or ships a month later.
         const shownMonth = shippingQuote?.preorder ? shippingQuote.collectionDate?.slice(0, 7) : undefined
         const freshMonth = freshQuote.collectionDate?.slice(0, 7)
-        if (!!freshQuote.preorder !== preorderMode) void api.shop.getConfig().then(setConfig).catch(() => {})
-        if (freshQuote.preorder ? !shownMonth || !freshMonth || freshMonth > shownMonth : shippingQuote?.preorder || !expectedArrivalTo || freshQuote.arrivalTo > expectedArrivalTo) {
+        if (!!freshQuote.preorder !== preorderMode || (freshQuote.preorder && freshMonth !== shownMonth)) void api.shop.getConfig().then(setConfig).catch(() => {})
+        if (freshQuote.preorder ? !shownMonth || !freshMonth || freshMonth > shownMonth : shippingQuote?.preorder || !expectedArrivalTo || !freshQuote.arrivalTo || freshQuote.arrivalTo > expectedArrivalTo) {
           go(1)
           showErrors({ 'buy-date': 'api:SHIPPING_WINDOW_CHANGED' })
           busyRef.current = false; setBusy(false)
           return
         }
-        expectedArrivalTo = freshQuote.preorder ? null : freshQuote.arrivalTo
+        expectedArrivalTo = freshQuote.preorder ? null : freshQuote.arrivalTo ?? null
         preorderAgreed = !!freshQuote.preorder
         expectedShipMonth = shownMonth
       }
@@ -369,7 +371,7 @@ export function BuyPage() {
           : {
               deliveryKind: 'post' as const,
               address: { line1: draft.line1.trim(), line2: draft.line2.trim() || undefined, postalCode: draft.postalCode.trim(), city: draft.city.trim() },
-              ...(preorderAgreed ? { preorder: true, expectedShipMonth } : { expectedArrivalTo }),
+              ...(preorderAgreed ? { preorder: true, expectedShipMonth } : { preorder: false, expectedArrivalTo }),
             }),
         acceptTerms: draft.acceptTerms,
         locale,

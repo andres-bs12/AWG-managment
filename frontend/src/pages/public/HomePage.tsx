@@ -50,14 +50,16 @@ export function HomePage() {
     api.shop.getConfig().then(config => {
       const next = preorderOf(config)
       rememberPreorder(next)
-      if (active) setPreorder(next)
+      if (active) { setPreorder(next); setConfirmed(true) }
     }).catch(() => {})
     return () => { active = false }
   }, [resume])
+  // The board and the button may show what this browser saw last; the pop-up waits for the server's word.
+  const [confirmed, setConfirmed] = useState(false)
   const [greeted, setGreeted] = useState(false)
   // The greeting waits for the opening curtain to lift, so it pops in where the visitor can see it.
   const curtainUp = useSyncExternalStore(watchIntro, introOver)
-  const greet = !!preorder && curtainUp && !staffDevice && !greeted && !dialogOpen && !soldOutSeen(preorder.season)
+  const greet = !!preorder && confirmed && curtainUp && !staffDevice && !greeted && !dialogOpen && !soldOutSeen(preorder.season)
   const closeGreeting = () => { if (preorder) markSoldOutSeen(preorder.season); setGreeted(true) }
   const track = () => {
     // A phone that already has an order goes to it; another code can be entered there.

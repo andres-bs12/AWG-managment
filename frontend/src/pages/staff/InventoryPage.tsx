@@ -455,7 +455,7 @@ function PreorderCard({ initial, initialNow }: { initial: string | null; initial
       </div>
       <div className={styles.overrideButtons}>
         <Button tone="staff" variant="secondary" disabled={busy || !dateInput || dateInput === saved} onClick={() => void save(dateInput, now)}>{saved ? 'Change date' : 'Save date'}</Button>
-        {saved && !now && <Button tone="staff" variant="secondary" disabled={busy} onClick={() => void save(saved, true)}>Start now</Button>}
+        {saved && !now && <Button tone="staff" variant="secondary" disabled={busy || dateInput !== saved} onClick={() => void save(saved, true)}>Start now</Button>}
         {saved && <Button tone="staff" variant="secondary" disabled={busy} onClick={() => void save(null, false)}>Turn off</Button>}
       </div>
     </div>

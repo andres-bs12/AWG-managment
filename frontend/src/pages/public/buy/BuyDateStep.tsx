@@ -70,9 +70,9 @@ function PostSection({ t, shippingQuote, shippingState, setDatesRetry, err, desc
   const { locale } = useLocale()
   // A pre-order names the month it ships; a parcel of the season its estimated arrival.
   const preorder = !!shippingQuote?.preorder && !!shippingQuote.collectionDate
-  const range = shippingState === 'ready' && shippingQuote?.available && shippingQuote.arrivalFrom && shippingQuote.arrivalTo
+  const range = shippingState === 'ready' && shippingQuote?.available && (shippingQuote.preorder ? shippingQuote.collectionDate : shippingQuote.arrivalFrom && shippingQuote.arrivalTo)
     ? preorder ? t('preorderFromMonth', { month: formatPreorderMonth(shippingQuote.collectionDate!, locale) })
-      : formatArrivalWithWeekdays(shippingQuote.arrivalFrom, shippingQuote.arrivalTo, locale)
+      : formatArrivalWithWeekdays(shippingQuote.arrivalFrom!, shippingQuote.arrivalTo!, locale)
     : ''
   return <>
     {shippingState === 'error' && <Button variant="secondary" onClick={() => setDatesRetry(value => value + 1)}>{t('shopRetry')}</Button>}

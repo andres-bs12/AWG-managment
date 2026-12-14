@@ -94,13 +94,11 @@ public class ShopService {
         if (preorder != null && !isOpen() && !p.preorderForced()) preorder = null;
         if (preorder != null && isOpen()) {
             // One snapshot answers both questions, with the plan the quote uses: the season's room and the month.
-            List<ShopItemShape> one = List.of(new ShopItemShape(ItemKind.CUSTOM, false));
             AgendaService.Snapshot snapshot = agendaService.snapshot();
-            boolean seasonRoom = !p.preorderForced() && !today.isAfter(end)
-                    && (planShipping(snapshot, durations(one), shippingService.calendar(p), null).isPresent() || !pickupDays(one, snapshot).isEmpty());
-            if (seasonRoom) preorder = null;
-            else shipsFrom = planShipping(snapshot, durations(one), shippingService.preorderCalendar(p), preorder)
-                    .map(plan -> plan.window().collectionDate().toString()).orElse(null);
+            if (seasonHasRoom(snapshot, p)) preorder = null;
+            // The month only (as its first day): the shop names no day.
+            else shipsFrom = planShipping(snapshot, durations(ONE_ORNAMENT), shippingService.preorderCalendar(p), preorder)
+                    .map(plan -> plan.window().collectionDate().withDayOfMonth(1).toString()).orElse(null);
         }
         // With pre-orders the shop stays open after the season.
         boolean seasonOver = p.preorderFrom() == null && today.isAfter(end);
@@ -223,7 +221,19 @@ public class ShopService {
         Optional<ShippingPlan> season = prices.preorderForced() ? Optional.empty()
                 : planShipping(snapshot, durations, shippingService.calendar(prices), null);
         if (season.isPresent() || prices.preorderFrom() == null) return season;
+        // Pre-orders start for everyone at once (config tells the pages): a cart too big for the season's last
+        // free hour is not a pre-order while one ornament still fits.
+        if (seasonHasRoom(snapshot, prices)) return Optional.empty();
         return planShipping(snapshot, durations, shippingService.preorderCalendar(prices), prices.preorderFrom());
+    }
+
+    private static final List<ShopItemShape> ONE_ORNAMENT = List.of(new ShopItemShape(ItemKind.CUSTOM, false));
+
+    /** The season can still take one ornament, by Post or at a stall: until then there are no pre-orders. */
+    private boolean seasonHasRoom(AgendaService.Snapshot snapshot, com.artwithgab.awg_tracking.dto.pricing.PricesDto prices) {
+        if (prices.preorderForced() || snapshot.index().today().isAfter(seasonEnd())) return false;
+        return planShipping(snapshot, durations(ONE_ORNAMENT), shippingService.calendar(prices), null).isPresent()
+                || !pickupDays(ONE_ORNAMENT, snapshot).isEmpty();
     }
 
     /** preorderFrom: a pre-order, with nothing painted before this day (null for a parcel of the season). */
@@ -472,8 +482,11 @@ public class ShopService {
             boolean dateHeld = req.expectedArrivalTo() != null && !window.arrivalTo().isAfter(req.expectedArrivalTo());
             boolean agreed;
             if (Boolean.TRUE.equals(req.preorder())) {
-                agreed = preorder && (req.expectedShipMonth() == null
-                        || !java.time.YearMonth.from(window.collectionDate()).isAfter(req.expectedShipMonth()));
+                agreed = preorder && req.expectedShipMonth() != null
+                        && !java.time.YearMonth.from(window.collectionDate()).isAfter(req.expectedShipMonth());
+            } else if (Boolean.FALSE.equals(req.preorder())) {
+                // The page showed this season's dates: a pre-order is not what was agreed, whatever its dates.
+                agreed = !preorder && dateHeld;
             } else {
                 agreed = dateHeld;
             }

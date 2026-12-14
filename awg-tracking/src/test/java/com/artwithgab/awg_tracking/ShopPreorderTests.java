@@ -124,14 +124,18 @@ class ShopPreorderTests extends ApiTestSupport {
         return checkout(pickupDate, expectedArrivalTo, false, null);
     }
 
+    /** A pre-order agreed whatever its month. */
     private MvcResult preorderCheckout() throws Exception {
-        return checkout(null, null, true, null);
+        return checkout(null, null, true, "2099-12");
     }
 
     /** As the shop page sends it: the pre-order with the month it was shown with. */
     private MvcResult preorderCheckout(String shipMonth) throws Exception {
         return checkout(null, null, true, shipMonth);
     }
+
+    /** The current shop page says `preorder: false` with a season date; a page from before pre-orders says nothing. */
+    private boolean seasonPage;
 
     private MvcResult checkout(String pickupDate, String expectedArrivalTo, boolean preorder, String shipMonth) throws Exception {
         var req = multipart("/api/shop/checkout");
@@ -146,6 +150,7 @@ class ShopPreorderTests extends ApiTestSupport {
             payload.put("address", Map.of("line1", "Hauptplatz 1", "city", "Linz", "postalCode", "4020"));
             if (expectedArrivalTo != null) payload.put("expectedArrivalTo", expectedArrivalTo);
             if (preorder) payload.put("preorder", true);
+            else if (seasonPage) payload.put("preorder", false);
             if (shipMonth != null) payload.put("expectedShipMonth", shipMonth);
         }
         req.file(new MockMultipartFile("payload", "", "application/json", json(payload).getBytes()));
@@ -188,7 +193,7 @@ class ShopPreorderTests extends ApiTestSupport {
         MvcResult config = config();
         assertThat(this.<String>read(config, "$.preorderFrom")).isEqualTo(PREORDER);
         // Painted Mon 28 Dec, handed to the Post on Tue 29 Dec.
-        assertThat(this.<String>read(config, "$.preorderShipsFrom")).isEqualTo("2026-12-29");
+        assertThat(this.<String>read(config, "$.preorderShipsFrom")).isEqualTo("2026-12-01");
         assertThat(this.<Boolean>read(config, "$.seasonOver")).isFalse();
 
         MvcResult quote = quote();
@@ -281,6 +286,21 @@ class ShopPreorderTests extends ApiTestSupport {
         // A date that slipped is still asked again.
         MvcResult stale = checkout(null, "2027-03-03");
         assertThat(stale.getResponse().getStatus()).isEqualTo(409);
+        // A pre-order needs the month it was shown with.
+        assertThat(checkout(null, null, true, null).getResponse().getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    void aSeasonDateNeverBecomesAPreorderEvenWithTheSameDates() throws Exception {
+        // The page showed this season's dates; staff then start pre-orders painted from tomorrow, whose parcel
+        // arrives no later than agreed. The customer agreed to a parcel of this season, not to a pre-order.
+        preorder(login(), WED, true);
+        assertThat(this.<Boolean>read(quote(), "$.preorder")).isTrue();
+        seasonPage = true;
+        MvcResult turned = checkout(null, "2099-12-31");
+        assertThat(turned.getResponse().getStatus()).isEqualTo(409);
+        assertThat(this.<String>read(turned, "$.code")).isEqualTo("SHIPPING_WINDOW_CHANGED");
+        assertThat(orders.count()).isZero();
     }
 
     @Test
@@ -294,7 +314,9 @@ class ShopPreorderTests extends ApiTestSupport {
             paintingDays.save(day);
         }
         String shipsFrom = read(config(), "$.preorderShipsFrom");
-        assertThat(shipsFrom).startsWith("2027-04").isEqualTo(this.<String>read(quote(), "$.collectionDate"));
+        // The month of the quote, as its first day: the shop names no day.
+        assertThat(shipsFrom).isEqualTo("2027-04-01");
+        assertThat(this.<String>read(quote(), "$.collectionDate")).startsWith("2027-04");
     }
 
     @Test
@@ -311,7 +333,7 @@ class ShopPreorderTests extends ApiTestSupport {
     void aPreorderMonthsAheadIsPlannedFromItsOwnStart() throws Exception {
         // Mon 1 Mar 2027 is 97 days away, past the 60 days the shop plans ahead in the season.
         preorder(login(), "2027-03-01", true);
-        assertThat(this.<String>read(config(), "$.preorderShipsFrom")).isEqualTo("2027-03-02");
+        assertThat(this.<String>read(config(), "$.preorderShipsFrom")).isEqualTo("2027-03-01");
 
         MvcResult quote = quote();
         assertThat(this.<Boolean>read(quote, "$.available")).isTrue();
