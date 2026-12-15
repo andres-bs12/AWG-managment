@@ -33,7 +33,9 @@ public record CheckoutRequest(
         /** The customer was offered a pre-order (sent after the season, no date shown) and agreed to it. */
         Boolean preorder,
         /** The shipping month the pre-order was shown with ("2027-03"); a later month is asked again. */
-        java.time.YearMonth expectedShipMonth
+        java.time.YearMonth expectedShipMonth,
+        /** Where the customer came from (UTM tags, referring host, landing page); optional. */
+        @Valid com.artwithgab.awg_tracking.dto.common.AttributionDto attribution
 ) {
     public boolean isPickup() {
         return deliveryKind == DeliveryKind.MARKET;

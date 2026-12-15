@@ -9,6 +9,24 @@ import { keepFormFocusVisible } from '../lib/publicFormFocus'
 import { formToResume } from '../lib/formReturn'
 import styles from './PublicLayout.module.css'
 
+/** The public address search engines should show, whatever host or tags the visit used. */
+const SITE = 'https://artwithgab.com'
+/** Orders, forms and one-off pages: never listed in search results. */
+const PRIVATE_PATHS = ['/form', '/track/', '/buy/thanks', '/waitlist', '/pay']
+
+function setHeadMeta(name: string, content: string | null) {
+  let el = document.head.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)
+  if (content === null) { el?.remove(); return }
+  if (!el) { el = document.createElement('meta'); el.name = name; document.head.appendChild(el) }
+  el.content = content
+}
+
+function setHeadLink(rel: string, href: string) {
+  let el = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`)
+  if (!el) { el = document.createElement('link'); el.rel = rel; document.head.appendChild(el) }
+  el.href = href
+}
+
 /** The opening curtain plays once per page load, and only when the visit starts on home. */
 let introPlayed = false
 
@@ -32,6 +50,15 @@ export function PublicLayout() {
     const page = path === '/buy/thanks' ? 'shopThanksTitle' : path.startsWith('/buy') ? 'shopTitle' : path.startsWith('/track') ? 'trackTitle'
       : path === '/impressum' ? 'impressum' : path === '/agb' ? 'terms' : path === '/datenschutz' ? 'privacy' : null
     document.title = page ? `${t(page)} · ${t('brand')}` : t('metaHomeTitle')
+  }, [location.pathname, t])
+
+  /** Search engines: one address per page (no tracking tags), a description per page and no private pages. */
+  useEffect(() => {
+    const path = location.pathname
+    setHeadLink('canonical', `${SITE}${path === '/' ? '/' : path.replace(/\/+$/, '')}`)
+    const description = path === '/' ? t('metaHomeDescription') : path === '/buy' ? t('metaBuyDescription') : null
+    if (description) setHeadMeta('description', description)
+    setHeadMeta('robots', PRIVATE_PATHS.some(prefix => path.startsWith(prefix)) ? 'noindex' : null)
   }, [location.pathname, t])
 
   /** Pauses the home entrance animations under the curtain, so they play as it lifts. */

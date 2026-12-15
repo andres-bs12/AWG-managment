@@ -1,4 +1,5 @@
 import { formatPreorderMonth, preorderOf } from '../../lib/preorder'
+import { currentAttribution } from '../../lib/attribution'
 import { inStockFor } from '../../lib/ornamentSize'
 import { customBasePrice } from '../../lib/money'
 import { DEFAULT_BACK_NAME_MAX, paintedNameValid } from '../../lib/paintedName'
@@ -375,6 +376,7 @@ export function BuyPage() {
             }),
         acceptTerms: draft.acceptTerms,
         locale,
+        attribution: currentAttribution(),
         items: draft.items.map((item) => ({ kind: 'custom', withName: item.withName, size: item.size || undefined, color: item.color || undefined, finish: item.finish || undefined, petName: item.withName ? petNameFromBack(item.backName) : '', backName: item.withName ? item.backName.trim() : undefined, note: item.note.trim() || undefined, photos: item.photos })),
       })
       // Only follow Stripe Checkout or a same-origin URL (the mock success page).

@@ -99,7 +99,14 @@ public class ViewMapper {
                 o.getDiscount() == null ? java.math.BigDecimal.ZERO : o.getDiscount(),
                 soldOn(o).map(d -> d.getId().toString()).orElse(null),
                 soldOn(o).map(d -> d.getMarket().getName()).orElse(null),
-                onlinePayment(o), o.isOnlinePaymentReview(), o.isPreorder());
+                onlinePayment(o), o.isOnlinePaymentReview(), o.isPreorder(), attribution(o));
+    }
+
+    /** Where a web order came from, or null when nothing was recorded. */
+    public static com.artwithgab.awg_tracking.dto.common.AttributionDto attribution(Order o) {
+        var a = new com.artwithgab.awg_tracking.dto.common.AttributionDto(o.getUtmSource(), o.getUtmMedium(), o.getUtmCampaign(),
+                o.getUtmContent(), o.getUtmTerm(), o.getReferrerHost(), o.getLandingPath());
+        return a.isEmpty() ? null : a;
     }
 
     /** The Send link payment still to be made, or null. */

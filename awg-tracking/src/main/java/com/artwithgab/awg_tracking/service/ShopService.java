@@ -149,6 +149,19 @@ public class ShopService {
      * is the same in every case, so it does not reveal who is on the list.
      */
     @Transactional
+    /** Stores where the customer came from; values are cleaned first, so only short plain labels are kept. */
+    static void applyAttribution(Order order, com.artwithgab.awg_tracking.dto.common.AttributionDto raw) {
+        var a = raw == null ? null : raw.cleaned();
+        if (a == null) return;
+        order.setUtmSource(a.source());
+        order.setUtmMedium(a.medium());
+        order.setUtmCampaign(a.campaign());
+        order.setUtmContent(a.content());
+        order.setUtmTerm(a.term());
+        order.setReferrerHost(a.referrerHost());
+        order.setLandingPath(a.landingPath());
+    }
+
     public void joinWaitlist(String email, String locale, String clientIp) {
         waitlistQuota.requireAvailable(clientIp);
         String normalized = email.trim().toLowerCase(Locale.ROOT);
@@ -522,6 +535,7 @@ public class ShopService {
         order.setFormSubmitted(true);
         order.setPreorder(preorder);
         if (req.locale() != null) order.setLocale(req.locale());
+        applyAttribution(order, req.attribution());
         BigDecimal deliveryFee = pickup ? BigDecimal.ZERO : prices.shippingFee();
         order.setDeliveryAddress(pickup ? null : OrderService.toAddress(req.address()));
         order.setDeliveryFee(deliveryFee);

@@ -128,6 +128,8 @@ const messages: Record<Locale, Dictionary> = {
     orderTotal: 'Order total', formSummaryTotal: 'Total', receiptDiscount: 'Discount', receiptPaid: 'Paid', payment_paid: 'Paid', payment_deposit: 'Deposit received · balance due', payment_unpaid: 'Payment pending', colorRed: 'Red', colorGrey: 'Grey', edit: 'Edit', copyCode: 'Copy code', copiedCode: 'Code copied', copyFailed: 'Could not copy. Select the code to copy it.',
     brand: 'ArtWithGab',
     metaHomeTitle: 'ArtWithGab – Hand-painted Christmas ornaments from your photo · Vienna',
+    metaHomeDescription: 'Hand-painted Christmas ornaments from your photo, painted by Gaby in Vienna. Order online, sent by Post within Austria or collected at the Christmas market.',
+    metaBuyDescription: 'Order a hand-painted Christmas ornament of your dog, cat or any pet from your photo, with its name on the back. Sent by Post within Austria.',
     buy: 'Buy',
     track: 'Track',
     buySoonBody:
@@ -413,6 +415,8 @@ const messages: Record<Locale, Dictionary> = {
     orderTotal: 'Gesamtbetrag', formSummaryTotal: 'Gesamt', receiptDiscount: 'Rabatt', receiptPaid: 'Bezahlt', payment_paid: 'Bezahlt', payment_deposit: 'Anzahlung erhalten · Restbetrag offen', payment_unpaid: 'Zahlung ausstehend', colorRed: 'Rot', colorGrey: 'Grau', edit: 'Bearbeiten', copyCode: 'Code kopieren', copiedCode: 'Code kopiert', copyFailed: 'Kopieren hat nicht geklappt. Bitte den Code markieren und kopieren.',
     brand: 'ArtWithGab',
     metaHomeTitle: 'ArtWithGab – Handbemalte Weihnachtskugeln nach deinem Foto · Wien',
+    metaHomeDescription: 'Handbemalte Weihnachtskugeln nach deinem Foto, von Gaby in Wien gemalt. Online bestellen, per Post in Österreich oder Abholung am Christkindlmarkt.',
+    metaBuyDescription: 'Bestelle eine handbemalte Weihnachtskugel von deinem Hund, deiner Katze oder jedem Haustier nach deinem Foto, mit Namen auf der Rückseite. Versand per Post in Österreich.',
     buy: 'Kaufen',
     track: 'Verfolgen',
     buySoonBody:

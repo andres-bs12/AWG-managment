@@ -9,7 +9,7 @@ import { formatEur } from '../../lib/money'
 import { formatDateLabel } from '../../lib/time'
 import { useStaffClock } from '../../lib/staffClock'
 import { useStaffRefresh } from '../../lib/useStaffRefresh'
-import { colorLabel, errorCodeLabel, fieldLabel, finishLabel, funnelRows, niceMax, percent, statsRange, stepLabel, type StatsPeriod } from '../../lib/stats'
+import { colorLabel, errorCodeLabel, fieldLabel, finishLabel, funnelRows, niceMax, percent, sourceLabel, statsRange, stepLabel, type StatsPeriod } from '../../lib/stats'
 import styles from './StatsPage.module.css'
 
 const periods: { value: StatsPeriod; label: string }[] = [
@@ -194,6 +194,12 @@ function StatsBody({ stats, view }: { stats: Stats; view: StatsView }) {
           tick={value => value.toLocaleString('en-GB')} best="Busiest day"
           table={{ headers: ['Visits'], cells: day => [String(stats.daily.find(row => row.date === day)?.visits ?? 0)] }} />
       </Card>}
+      <Card title="Where web orders come from">
+        {stats.webSources?.length ? <ul className={styles.rows}>
+          {stats.webSources.map(row => <ShareRow key={`${row.source}-${row.campaign ?? ''}`} label={sourceLabel(row.source, row.campaign)} value={eur(row.revenue)}
+            meta={plural(row.orders, 'order')} share={percent(row.orders, stats.webSources!.reduce((sum, r) => sum + r.orders, 0))} shareOf="of web orders" />)}
+        </ul> : <p className={styles.meta}>No paid web orders in this range.</p>}
+      </Card>
       <Card title="Online shop funnel">
         <p className={styles.meta}>Each step counts shop visits that got that far. A big drop between two steps shows where customers give up.</p>
         <ol className={styles.rows}>

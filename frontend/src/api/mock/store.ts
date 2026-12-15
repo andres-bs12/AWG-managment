@@ -801,7 +801,7 @@ export function createMockCheckout(input: ShopCheckoutInput) {
   const order: Order = { id: orderId, customerId: customer.id, code, trackToken: uid('trk'), formToken: token, preorder: !!postQuote?.preorder,
     source: 'web', checkoutStatus: 'confirmed', paymentState: 'paid', paymentMethod: 'card', deliveryFee, amountPaid: total, total,
     createdAt: new Date().toISOString(), itemIds: items.map(item => item.id), handedOver: false, paymentEntries: [],
-    reviewedAt: null, needsReview: true }
+    reviewedAt: null, needsReview: true, attribution: input.attribution ?? null }
   for (const [id, count] of counts) inventory.find(row => row.id === id)!.quantity -= count
   state.customers.push(customer); state.orders.push(order); state.items.push(...items); state.blocks.push(...createdBlocks)
   // The mock checkout redirects directly to success, so it simulates confirmed payment.
