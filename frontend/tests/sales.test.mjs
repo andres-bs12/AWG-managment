@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { filterSales, salePaymentLabel, viennaDate } from '../src/lib/sales.ts'
+import { filterSales, saleDue, salePaymentLabel, viennaDate } from '../src/lib/sales.ts'
 
 const sale = (id, changes = {}) => ({ id, code: `AWG${id}`, customerName: 'Alex Example', phone: '+43 (660) 12-34/567', createdAt: '2026-11-24T10:00:00Z', paymentState: 'unpaid', checkoutStatus: null, total: 49.99, items: 1, nextHandoffDate: null, handedOver: false, ...changes })
 
@@ -47,10 +47,64 @@ test('market filter and card/cash totals cover every page, without cancelled or 
     sale('g', { soldAtMarketId: 'baden', paymentMethod: null, amountPaid: 0.2 }),
   ]
   const baden = filterSales(rows, { market: 'baden', size: 1 })
-  assert.equal(baden.totalElements, 4)
   assert.equal(baden.orders.length, 1)
-  assert.deepEqual(baden.received, { card: 35, cash: 45.5, other: 0.2, due: 49.99 * 3 - 80.7 })
+  // The cancelled sale is neither listed nor counted.
+  assert.equal(baden.totalElements, 3)
+  assert.deepEqual(baden.received, { card: 35, cash: 45.5, other: 0.2, due: 49.99 * 3 - 80.7, total: 149.97, count: 3 })
   assert.equal('soldAtMarketId' in baden.orders[0], false)
   assert.equal(filterSales(rows, {}).received.cash, 95.5)
   assert.equal(filterSales(rows, {}).received.card, 35.1)
+})
+
+// Owner, 2026-12-11: a cancelled order is not due and does not appear under Unpaid.
+test('a cancelled order is listed only under Cancelled, never under a payment state', () => {
+  const rows = [
+    sale('active'),
+    sale('gone-unpaid', { status: 'CANCELLED' }),
+    sale('gone-deposit', { status: 'CANCELLED', paymentState: 'deposit', amountPaid: 20, paymentMethod: 'cash' }),
+    sale('gone-paid', { status: 'CANCELLED', paymentState: 'paid', amountPaid: 49.99, paymentMethod: 'card' }),
+    sale('gone-pending', { status: 'CANCELLED', source: 'web', checkoutStatus: 'pending' }),
+    sale('gone-review', { status: 'CANCELLED', source: 'web', checkoutStatus: 'review' }),
+  ]
+  assert.deepEqual(filterSales(rows, {}).orders.map(row => row.id), ['active'])
+  assert.deepEqual(filterSales(rows, { state: 'unpaid' }).orders.map(row => row.id), ['active'])
+  assert.deepEqual(filterSales(rows, { state: 'due' }).orders.map(row => row.id), ['active'])
+  for (const state of ['deposit', 'paid', 'pending', 'review']) assert.equal(filterSales(rows, { state }).totalElements, 0, state)
+  const cancelled = filterSales(rows, { state: 'cancelled' })
+  assert.equal(cancelled.totalElements, 5)
+  assert.deepEqual(cancelled.received, { card: 0, cash: 0, other: 0, due: 0, total: 0, count: 0 })
+  assert.equal(filterSales(rows, { state: 'cancelled', source: 'web' }).totalElements, 2)
+  assert.deepEqual(filterSales(rows, {}).received, { card: 0, cash: 0, other: 0, due: 49.99, total: 49.99, count: 1 })
+})
+
+test('a cancelled row never reads as money due', () => {
+  const eur = amount => `€${amount.toFixed(2)}`
+  assert.equal(salePaymentLabel({ status: 'CANCELLED', paymentState: 'unpaid', checkoutStatus: null, total: 50, amountPaid: 0 }, eur), 'Cancelled')
+  assert.equal(salePaymentLabel({ status: 'CANCELLED', paymentState: 'deposit', checkoutStatus: null, total: 50, amountPaid: 20 }, eur), 'Cancelled · €20.00 paid')
+  assert.equal(salePaymentLabel({ status: 'CANCELLED', paymentState: 'unpaid', checkoutStatus: 'pending', total: 50, amountPaid: 0 }, eur), 'Cancelled')
+  assert.equal(salePaymentLabel({ status: 'CANCELLED', paymentState: 'paid', checkoutStatus: null }), 'Cancelled')
+  assert.equal(salePaymentLabel({ status: 'ACTIVE', paymentState: 'deposit', checkoutStatus: null, total: 50, amountPaid: 20 }, eur), 'Deposit · €30.00 due')
+  assert.equal(saleDue({ status: 'CANCELLED', paymentState: 'deposit', checkoutStatus: null, total: 50, amountPaid: 20 }), 0)
+  assert.equal(saleDue({ status: 'ACTIVE', paymentState: 'unpaid', checkoutStatus: 'pending', total: 50, amountPaid: 0 }), 0)
+  assert.equal(saleDue({ status: 'ACTIVE', paymentState: 'deposit', checkoutStatus: null, total: 50, amountPaid: 20 }), 30)
+  assert.equal(saleDue({ status: 'ACTIVE', paymentState: 'unpaid', checkoutStatus: 'confirmed', total: 49.99 }), 49.99)
+  // A row that reads "Paid" is never marked as due, whatever amount an old record kept.
+  assert.equal(saleDue({ paymentState: 'paid', checkoutStatus: null, total: 50, amountPaid: 50 }), 0)
+  assert.equal(saleDue({ paymentState: 'paid', checkoutStatus: null, total: 50, amountPaid: 0 }), 0)
+  assert.equal(saleDue({ paymentState: 'deposit', checkoutStatus: null, total: 50, amountPaid: 60 }), 0)
+})
+
+test('Due lists unpaid sales and deposits; total and count leave unconfirmed checkouts out', () => {
+  const rows = [
+    sale('unpaid'), sale('deposit', { paymentState: 'deposit', amountPaid: 20, paymentMethod: 'cash' }),
+    sale('paid', { paymentState: 'paid', amountPaid: 49.99, paymentMethod: 'card' }),
+    sale('pending', { source: 'web', checkoutStatus: 'pending' }), sale('review', { source: 'web', checkoutStatus: 'review' }),
+  ]
+  assert.deepEqual(filterSales(rows, { state: 'due' }).orders.map(row => row.id).sort(), ['deposit', 'unpaid'])
+  assert.deepEqual(filterSales(rows, { state: 'due' }).received, { card: 0, cash: 20, other: 0, due: 79.98, total: 99.98, count: 2 })
+  const all = filterSales(rows, {})
+  assert.equal(all.totalElements, 5)
+  assert.deepEqual(all.received, { card: 49.99, cash: 20, other: 0, due: 79.98, total: 149.97, count: 3 })
+  // What came in plus what is due is the total.
+  assert.equal(Math.round((all.received.card + all.received.cash + all.received.other + all.received.due) * 100), Math.round(all.received.total * 100))
 })
