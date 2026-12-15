@@ -1,5 +1,5 @@
 import { formatPreorderMonth, preorderOf } from '../../lib/preorder'
-import { currentAttribution } from '../../lib/attribution'
+import { currentAttribution, restoreAttribution } from '../../lib/attribution'
 import { inStockFor } from '../../lib/ornamentSize'
 import { customBasePrice } from '../../lib/money'
 import { DEFAULT_BACK_NAME_MAX, paintedNameValid } from '../../lib/paintedName'
@@ -99,7 +99,7 @@ export function BuyPage() {
     try { pending = sessionStorage.getItem('awg-checkout-pending') } catch { /* storage unavailable */ }
     if (code && pending && code.toUpperCase() === pending.toUpperCase()) {
       try { sessionStorage.removeItem('awg-checkout-pending') } catch { /* storage unavailable */ }
-      void api.shop.abandonCheckout(code).catch(() => {})
+      void api.shop.abandonCheckout(code).then(restoreAttribution).catch(() => {})
     }
   }, [params])
   useEffect(() => {

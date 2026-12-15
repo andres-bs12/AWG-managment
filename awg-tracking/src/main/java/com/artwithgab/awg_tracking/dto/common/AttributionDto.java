@@ -2,6 +2,7 @@ package com.artwithgab.awg_tracking.dto.common;
 
 import jakarta.validation.constraints.Size;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -38,6 +39,8 @@ public record AttributionDto(
                 && referrerHost == null && landingPath == null;
     }
 
+    private static final List<String> SECRET_PREFIXES = List.of("/form/", "/pay/", "/track/", "/waitlist/");
+
     static String tag(String raw) {
         if (raw == null) return null;
         String s = TAG_DROP.matcher(raw.trim().toLowerCase(Locale.ROOT)).replaceAll("").replaceAll("\\s+", " ").trim();
@@ -53,7 +56,7 @@ public record AttributionDto(
         return s;
     }
 
-    static String path(String raw) {
+    public static String path(String raw) {
         if (raw == null) return null;
         String s = raw.trim();
         int cut = s.indexOf('?');
@@ -62,6 +65,10 @@ public record AttributionDto(
         if (cut >= 0) s = s.substring(0, cut);
         if (!s.startsWith("/")) return null;
         s = PATH_DROP.matcher(s).replaceAll("");
+        // Order links carry a secret token after the prefix: keep only the prefix.
+        for (String secret : SECRET_PREFIXES) {
+            if (s.toLowerCase(Locale.ROOT).startsWith(secret)) return secret.substring(0, secret.length() - 1);
+        }
         if (s.length() > PATH_MAX) s = s.substring(0, PATH_MAX);
         return s;
     }

@@ -53,3 +53,16 @@ test('statistics group paid web orders by source and campaign, most orders first
   assert.equal(attributionLabel({ source: 'instagram', medium: 'paid_social', campaign: 'reel' }), 'instagram · paid_social · reel')
   assert.equal(attributionLabel({ referrerHost: 'google.com', landingPath: '/' }), 'google.com')
 })
+
+test('an order link never sends its secret token as the first page', async () => {
+  const { landingPath } = await server.ssrLoadModule('/src/lib/attribution.ts')
+  assert.equal(readAttribution('https://artwithgab.com/form/AbC123token?staff=1', 'https://mail.google.com/').landingPath, '/form')
+  assert.equal(landingPath('/pay/xyz'), '/pay')
+  assert.equal(landingPath('/Track/AWG5CFZGE'), '/track')
+  assert.equal(landingPath('/buy'), '/buy')
+})
+
+test('a referring host longer than a real host name is dropped', () => {
+  const host = `${'a'.repeat(63)}.`.repeat(4) + 'com'
+  assert.equal(readAttribution('https://artwithgab.com/buy', `https://${host}/`), null)
+})

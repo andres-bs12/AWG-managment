@@ -41,14 +41,28 @@ export function readAttribution(href: string, referrer: string): Attribution | n
       const host = ref.hostname.replace(/^www\./, '')
       const own = url.hostname.replace(/^www\./, '')
       // Our own pages and the Stripe page the customer returns from are not a source.
-      if (host && host !== own && !host.endsWith('stripe.com')) out.referrerHost = host
+      if (host && host.length <= 255 && host !== own && !host.endsWith('stripe.com')) out.referrerHost = host
     } catch {
       /* not a URL: ignore */
     }
   }
   if (Object.keys(out).length === 0) return null
-  out.landingPath = url.pathname.slice(0, 200)
+  out.landingPath = landingPath(url.pathname)
   return out
+}
+
+const SECRET_PREFIXES = ['/form/', '/pay/', '/track/', '/waitlist/']
+
+/** Order links carry a secret token after the prefix, so only the prefix leaves the browser. */
+export function landingPath(pathname: string): string {
+  const secret = SECRET_PREFIXES.find(prefix => pathname.toLowerCase().startsWith(prefix))
+  return secret ? secret.slice(0, -1) : pathname.slice(0, 200)
+}
+
+/** After a cancelled Stripe payment the page reloads without the source; the server hands back the first order's. */
+export function restoreAttribution(previous: Attribution | null | undefined): void {
+  if (!previous || captured) return
+  captured = previous
 }
 
 /** Call once when the app starts; later calls keep the first result. */

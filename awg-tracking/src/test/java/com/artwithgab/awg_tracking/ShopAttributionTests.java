@@ -64,6 +64,8 @@ class ShopAttributionTests extends ApiTestSupport {
         return read(quote, "$.arrivalTo");
     }
 
+    private MvcResult lastCheckout;
+
     private Order checkout(Map<String, Object> attribution, String email) throws Exception {
         var req = multipart("/api/shop/checkout");
         Map<String, Object> item = Map.of("kind", "custom", "size", "big", "withName", false,
@@ -78,6 +80,7 @@ class ShopAttributionTests extends ApiTestSupport {
         req.file(new MockMultipartFile("payload", "", "application/json", json(payload).getBytes()));
         MvcResult res = mvc.perform(withIp(req)).andReturn();
         assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isEqualTo(200);
+        lastCheckout = res;
         return orders.findByCodeIgnoreCase(read(res, "$.orderCode")).orElseThrow();
     }
 
@@ -125,6 +128,38 @@ class ShopAttributionTests extends ApiTestSupport {
         assertThat(order.getUtmMedium()).isNull();
         assertThat(order.getReferrerHost()).isNull();
         assertThat(order.getLandingPath()).isEqualTo("/buy");
+    }
+
+    @Test
+    void orderLinksNeverStoreTheirSecretToken() throws Exception {
+        Order order = checkout(Map.of("referrerHost", "mail.google.com", "landingPath", "/form/AbC123secretToken_-x"), "eva5@example.com");
+        assertThat(order.getLandingPath()).isEqualTo("/form");
+        assertThat(AttributionDto.path("/pay/tok3n")).isEqualTo("/pay");
+        assertThat(AttributionDto.path("/Track/AWG5CFZGE")).isEqualTo("/track");
+        assertThat(AttributionDto.path("/track")).isEqualTo("/track");
+        assertThat(AttributionDto.path("/buy/")).isEqualTo("/buy/");
+    }
+
+    @Test
+    void cancellingAtStripeHandsTheSourceBackForTheRetry() throws Exception {
+        Order order = checkout(Map.of("source", "meta", "campaign", "preorder-2027"), "eva6@example.com");
+        String token = read(lastCheckout, "$.formToken");
+
+        MvcResult left = mvc.perform(withIp(post("/api/shop/checkout/" + order.getCode() + "/abandon")).header("X-Form-Token", token)).andReturn();
+        assertThat(left.getResponse().getStatus()).isEqualTo(200);
+        assertThat((String) read(left, "$.source")).isEqualTo("meta");
+        assertThat((String) read(left, "$.campaign")).isEqualTo("preorder-2027");
+        // Someone without the order's token learns nothing.
+        assertThat(mvc.perform(withIp(post("/api/shop/checkout/" + order.getCode() + "/abandon"))).andReturn().getResponse().getStatus()).isEqualTo(204);
+        assertThat(mvc.perform(withIp(post("/api/shop/checkout/" + order.getCode() + "/abandon")).header("X-Form-Token", "wrong-token-wrong-token"))
+                .andReturn().getResponse().getStatus()).isEqualTo(204);
+    }
+
+    @Test
+    void waitlistSignUpStaysTransactionalSoItsConfirmationMailIsSent() throws Exception {
+        // The confirmation listener runs after commit: without a transaction Spring drops the event.
+        var method = com.artwithgab.awg_tracking.service.ShopService.class.getMethod("joinWaitlist", String.class, String.class, String.class);
+        assertThat(method.isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)).isTrue();
     }
 
     @Test

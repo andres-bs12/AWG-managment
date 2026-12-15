@@ -86,10 +86,11 @@ public class ShopController {
     }
 
     @PostMapping("/checkout/{code}/abandon")
-    public ResponseEntity<Void> abandon(@PathVariable String code, HttpServletRequest request) {
+    public ResponseEntity<com.artwithgab.awg_tracking.dto.common.AttributionDto> abandon(@PathVariable String code, HttpServletRequest request) {
         rateLimiter.check("shop-abandon", request.getRemoteAddr(), 10);
-        shopService.abandon(code, request.getHeader("X-Form-Token"));
-        return ResponseEntity.noContent().build();
+        // The source goes back only to the browser holding the order's token, so a retry after Stripe keeps it.
+        var attribution = shopService.abandon(code, request.getHeader("X-Form-Token"));
+        return attribution == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(attribution);
     }
 
     @PostMapping("/waitlist")

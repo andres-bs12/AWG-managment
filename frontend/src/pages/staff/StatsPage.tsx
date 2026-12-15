@@ -196,7 +196,7 @@ function StatsBody({ stats, view }: { stats: Stats; view: StatsView }) {
       </Card>}
       <Card title="Where web orders come from">
         {stats.webSources?.length ? <ul className={styles.rows}>
-          {stats.webSources.map(row => <ShareRow key={`${row.source}-${row.campaign ?? ''}`} label={sourceLabel(row.source, row.campaign)} value={eur(row.revenue)}
+          {stats.webSources.map(row => <ShareRow key={`${row.source}\u0000${row.campaign ?? ''}`} label={sourceLabel(row.source, row.campaign)} value={eur(row.revenue)}
             meta={plural(row.orders, 'order')} share={percent(row.orders, stats.webSources!.reduce((sum, r) => sum + r.orders, 0))} shareOf="of web orders" />)}
         </ul> : <p className={styles.meta}>No paid web orders in this range.</p>}
       </Card>

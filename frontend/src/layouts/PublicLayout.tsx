@@ -54,10 +54,10 @@ export function PublicLayout() {
 
   /** Search engines: one address per page (no tracking tags), a description per page and no private pages. */
   useEffect(() => {
-    const path = location.pathname
-    setHeadLink('canonical', `${SITE}${path === '/' ? '/' : path.replace(/\/+$/, '')}`)
-    const description = path === '/' ? t('metaHomeDescription') : path === '/buy' ? t('metaBuyDescription') : null
-    if (description) setHeadMeta('description', description)
+    const path = location.pathname.replace(/(.)\/+$/, '$1')
+    setHeadLink('canonical', `${SITE}${path}`)
+    // Every other page gets the home description, so a page never keeps the previous page's text.
+    setHeadMeta('description', path === '/buy' ? t('metaBuyDescription') : t('metaHomeDescription'))
     setHeadMeta('robots', PRIVATE_PATHS.some(prefix => path.startsWith(prefix)) ? 'noindex' : null)
   }, [location.pathname, t])
 
