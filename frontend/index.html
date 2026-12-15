@@ -17,7 +17,7 @@
     <meta property="og:locale" content="de_AT" />
     <meta property="og:locale:alternate" content="en_GB" />
     <meta property="og:title" content="ArtWithGab – Handbemalte Weihnachtskugeln nach deinem Foto · Wien" />
-    <meta property="og:description" content="Von Gaby in Wien gemalt. Online bestellen, mit Lieferung in Wien oder Abholung am Christkindlmarkt." />
+    <meta property="og:description" content="Von Gaby in Wien gemalt. Online bestellen, per Post in Österreich oder Abholung am Christkindlmarkt." />
     <meta property="og:image" content="https://artwithgab.com/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -25,6 +25,32 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://artwithgab.com/og-image.png" />
     <!-- Fonts are bundled locally. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://artwithgab.com/#org",
+            "name": "ArtWithGab",
+            "url": "https://artwithgab.com/",
+            "logo": "https://artwithgab.com/favicon-192.png",
+            "image": "https://artwithgab.com/og-image.png",
+            "description": "Handbemalte Weihnachtskugeln nach deinem Foto, von Gaby in Wien gemalt.",
+            "areaServed": { "@type": "Country", "name": "Österreich" },
+            "sameAs": ["https://www.instagram.com/art_withgab_"]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://artwithgab.com/#website",
+            "url": "https://artwithgab.com/",
+            "name": "ArtWithGab",
+            "inLanguage": ["de-AT", "en-GB"],
+            "publisher": { "@id": "https://artwithgab.com/#org" }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

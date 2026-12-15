@@ -134,6 +134,31 @@ public class Order {
     @Column(nullable = false)
     private boolean preorder = false;
 
+    // ─── Attribution of a web order (V28): where the customer came from; null for stall sales ─────
+
+    @Column(length = 100)
+    private String utmSource;
+
+    @Column(length = 100)
+    private String utmMedium;
+
+    @Column(length = 100)
+    private String utmCampaign;
+
+    @Column(length = 100)
+    private String utmContent;
+
+    @Column(length = 100)
+    private String utmTerm;
+
+    /** Host of the site that linked to the shop (e.g. "instagram.com"), never the full address. */
+    @Column(length = 255)
+    private String referrerHost;
+
+    /** First page of the visit, without its query string (e.g. "/buy"). */
+    @Column(length = 200)
+    private String landingPath;
+
     /** A paid online payment staff must check in Stripe; "Mark reviewed" clears it. */
     @Column(nullable = false)
     private boolean onlinePaymentReview = false;

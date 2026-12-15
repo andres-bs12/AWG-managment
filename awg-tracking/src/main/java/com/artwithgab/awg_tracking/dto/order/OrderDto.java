@@ -47,6 +47,8 @@ public record OrderDto(
         /** Send link: a paid online payment staff must check in Stripe. */
         boolean onlinePaymentReview,
         /** A web pre-order: painted and sent after the season. */
-        boolean preorder
+        boolean preorder,
+        /** Where a web order came from; null for stall sales and orders without a source. */
+        com.artwithgab.awg_tracking.dto.common.AttributionDto attribution
 ) {
 }

@@ -3,6 +3,7 @@ import { photoFromFile } from '../../lib/photoPrepare'
 import type { Api } from '../contracts'
 import { forgetFormToken, readFormToken, rememberFormToken } from '../formTokens'
 import type {
+  Attribution,
   AgendaDay,
   LeftToPaint,
   CustomerFormView,
@@ -316,7 +317,11 @@ export const httpApi: Api = {
   metrics: { track: (metric) => request('/api/metrics/buy', jsonInit('POST', buyMetricForHttp(metric))) },
   stats: { get: (from, to) => request(`/api/stats?from=${enc(from)}&to=${enc(to)}`, {}, staff) },
   shop: {
-    abandonCheckout: async (code) => { await request(`/api/shop/checkout/${enc(code)}/abandon`, { method: 'POST', headers: formTokenHeader(code) }); forgetFormToken(code) },
+    abandonCheckout: async (code) => {
+      const previous = await request<Attribution | undefined>(`/api/shop/checkout/${enc(code)}/abandon`, { method: 'POST', headers: formTokenHeader(code) })
+      forgetFormToken(code)
+      return previous ?? null
+    },
     confirmWaitlist: (token) => request('/api/shop/waitlist/confirm', jsonInit('POST', { token })),
     unsubscribeWaitlist: (token) => request('/api/shop/waitlist/unsubscribe', jsonInit('POST', { token })),
     joinWaitlist: (email, locale) => request('/api/shop/waitlist', jsonInit('POST', { email, locale })),

@@ -125,22 +125,25 @@ public class ShopService {
      * browser). No-op when the order is already paid, under review or gone.
      */
     @Transactional
-    public void abandon(String code, String formToken) {
-        if (formToken == null || formToken.isBlank()) return;
+    /** Releases an unpaid checkout the customer left at Stripe; returns its source so the retry keeps it, or null. */
+    public com.artwithgab.awg_tracking.dto.common.AttributionDto abandon(String code, String formToken) {
+        if (formToken == null || formToken.isBlank()) return null;
         String normalizedCode = code == null ? "" : code.trim();
         String expected = orderRepository.findFormTokenByCode(normalizedCode).orElse("");
         if (expected.isEmpty() || !java.security.MessageDigest.isEqual(
                 expected.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                formToken.getBytes(java.nio.charset.StandardCharsets.UTF_8))) return;
+                formToken.getBytes(java.nio.charset.StandardCharsets.UTF_8))) return null;
         calendarService.lockSchedule();
         Optional<Order> found = orderRepository.findByCodeIgnoreCase(normalizedCode);
-        if (found.isEmpty()) return;
+        if (found.isEmpty()) return null;
         Order order = found.get();
-        if (!TrackingService.ownsOrder(order, formToken)) return;
-        if (order.isCancelled() || !order.isAwaitingPayment()) return;
+        if (!TrackingService.ownsOrder(order, formToken)) return null;
+        var attribution = ViewMapper.attribution(order);
+        if (order.isCancelled() || !order.isAwaitingPayment()) return attribution;
         // Paid meanwhile: keep it; the webhook (or the cleanup job) confirms it.
-        if (order.getStripeSessionId() != null && stripe.expireOrReconcile(order.getStripeSessionId()).equals("complete")) return;
+        if (order.getStripeSessionId() != null && stripe.expireOrReconcile(order.getStripeSessionId()).equals("complete")) return attribution;
         release(order);
+        return attribution;
     }
 
     /**
@@ -522,6 +525,7 @@ public class ShopService {
         order.setFormSubmitted(true);
         order.setPreorder(preorder);
         if (req.locale() != null) order.setLocale(req.locale());
+        applyAttribution(order, req.attribution());
         BigDecimal deliveryFee = pickup ? BigDecimal.ZERO : prices.shippingFee();
         order.setDeliveryAddress(pickup ? null : OrderService.toAddress(req.address()));
         order.setDeliveryFee(deliveryFee);
@@ -712,5 +716,16 @@ public class ShopService {
         log.info("Released unpaid web order {}", order.getCode());
     }
 
-
+    /** Stores where the customer came from; values are cleaned first, so only short plain labels are kept. */
+    static void applyAttribution(Order order, com.artwithgab.awg_tracking.dto.common.AttributionDto raw) {
+        var a = raw == null ? null : raw.cleaned();
+        if (a == null) return;
+        order.setUtmSource(a.source());
+        order.setUtmMedium(a.medium());
+        order.setUtmCampaign(a.campaign());
+        order.setUtmContent(a.content());
+        order.setUtmTerm(a.term());
+        order.setReferrerHost(a.referrerHost());
+        order.setLandingPath(a.landingPath());
+    }
 }

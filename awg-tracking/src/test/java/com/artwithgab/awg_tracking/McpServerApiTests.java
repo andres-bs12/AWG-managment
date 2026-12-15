@@ -88,7 +88,7 @@ class McpServerApiTests extends ApiTestSupport {
         List<String> names = JsonPath.read(mcp(accessToken, "tools/list", Map.of()), "$.result.tools[*].name");
         assertThat(names).contains("search_orders", "get_order", "get_agenda_day", "list_market_stock", "list_inventory",
                 "list_markets", "list_needs_attention", "create_market", "add_market_day", "get_customer_contact", "delete_market_day", "list_recent_orders", "set_painting_hours", "set_painting_market", "record_stock_sale", "next_free_stock_piece",
-                "list_late_sessions", "move_paint_session", "change_delivery");
+                "list_late_sessions", "move_paint_session", "change_delivery", "get_sales_stats");
         // The only deletion is an empty market day; no payments, cancellations or other deletes.
         assertThat(names).noneMatch(n -> n.contains("cancel") || n.contains("refund") || n.contains("payment")
                 || (n.contains("delete") && !n.equals("delete_market_day")));
@@ -483,6 +483,25 @@ class McpServerApiTests extends ApiTestSupport {
         assertThat((String) JsonPath.read(recent, "$.from")).isEqualTo("2026-11-23");
         assertThat(recent).contains(code).contains("Lena Neu").doesNotContain("7654321");
         assertThat(toolText(token, "list_recent_orders", Map.of("source", "web"))).doesNotContain(code);
+    }
+
+    @Test
+    void salesStatsMatchTheStatisticsScreenWithoutDailyRows() throws Exception {
+        String app = login();
+        String token = mcpToken();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("customerName", "Lena Neu");
+        body.put("items", List.of(customItem(false, TUE, 10.0, 11.0, "market", dayId(app, SAT), 14.0)));
+        mvc.perform(post("/api/orders").header("Authorization", bearer(app)).contentType(MediaType.APPLICATION_JSON)
+                .content(json(body))).andExpect(status().isCreated());
+
+        String stats = toolText(token, "get_sales_stats", Map.of());
+        assertThat((String) JsonPath.read(stats, "$.to")).isEqualTo("2026-11-24");
+        assertThat((String) JsonPath.read(stats, "$.from")).isEqualTo("2026-11-18");
+        assertThat((Integer) JsonPath.read(stats, "$.sales.orders")).isGreaterThanOrEqualTo(1);
+        assertThat(stats).contains("\"webSources\"").contains("\"bySource\"").doesNotContain("\"daily\"").doesNotContain("Lena Neu");
+        assertThat(mcp(token, "tools/call", Map.of("name", "get_sales_stats", "arguments", Map.of("from", "2026-11-25", "to", "2026-11-20"))))
+                .contains("must not be after");
     }
 
     @Test

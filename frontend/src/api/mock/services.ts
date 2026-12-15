@@ -235,7 +235,7 @@ export const mockApi: Api = {
     },
   },
   shop: {
-    abandonCheckout: (code) => later(() => { abandonMockCheckout(code); forgetFormToken(code) }),
+    abandonCheckout: (code) => later(() => { const previous = abandonMockCheckout(code); forgetFormToken(code); return previous }),
     confirmWaitlist: (token) => later(() => confirmWaitlist(token)),
     unsubscribeWaitlist: (token) => later(() => unsubscribeWaitlist(token)),
     joinWaitlist: (email) => later(() => joinWaitlist(email)),
