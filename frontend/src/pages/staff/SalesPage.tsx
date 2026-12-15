@@ -22,8 +22,9 @@ export function SalesPage({ preorders = false }: { preorders?: boolean }) {
   const [params, setParams] = useSearchParams()
   const query = params.get('q') ?? ''
   const state = paymentStates.has(params.get('state') ?? '') ? params.get('state') as SalesFilters['state'] : undefined
-  const source = params.get('source') === 'stall' || params.get('source') === 'web' ? params.get('source') as SalesFilters['source'] : undefined
-  const market = params.get('market') || undefined
+  // Source and market are not filters of the pre-order list: a copied Sales link must not hide rows there.
+  const source = !preorders && (params.get('source') === 'stall' || params.get('source') === 'web') ? params.get('source') as SalesFilters['source'] : undefined
+  const market = preorders ? undefined : params.get('market') || undefined
   const handover = preorders && (params.get('handover') === 'open' || params.get('handover') === 'sent') ? params.get('handover') as SalesFilters['handover'] : undefined
   const base = preorders ? '/staff/preorders' : '/staff/sales'
   const noun = preorders ? 'pre-orders' : 'sales'
@@ -140,7 +141,7 @@ export function SalesPage({ preorders = false }: { preorders?: boolean }) {
               <li key={item.id}><SaleItem item={item} /></li>
             )}</ul> : <span className={styles.items}>{order.items} {order.items === 1 ? 'ornament' : 'ornaments'}</span>}
             <div className={styles.location}>
-              <span>{preorders ? order.handedOver ? 'Sent' : order.nextHandoffDate ? `Ships ${shipMonth(order.nextHandoffDate)}` : 'Pre-order'
+              <span>{preorders ? cancelled ? 'Pre-order' : order.handedOver ? 'Sent' : !unconfirmed && order.nextHandoffDate ? `Ships ${shipMonth(order.nextHandoffDate)}` : 'Pre-order'
                 : web ? order.preorder ? 'Web shop · Pre-order' : 'Web shop' : market || 'Stall'}</span>
               <span className={styles.meta}><StaffText>{`${market ? 'Stall · ' : ''}${date}`}</StaffText></span>
             </div>

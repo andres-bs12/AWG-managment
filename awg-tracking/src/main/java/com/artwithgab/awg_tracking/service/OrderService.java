@@ -1042,7 +1042,9 @@ public class OrderService {
     }
 
     private static OrderSummaryDto summary(Order o, boolean includeSaleItems) {
-        String next = o.getOrderItems().stream().map(OrderItem::getHandoffDate).filter(Objects::nonNull)
+        // A pre-order partly sent: the date of what is still to come, not the day the first parcel left.
+        boolean waiting = o.isPreorder() && o.getOrderItems().stream().anyMatch(i -> !i.isHandedOver());
+        String next = o.getOrderItems().stream().filter(i -> !waiting || !i.isHandedOver()).map(OrderItem::getHandoffDate).filter(Objects::nonNull)
                 .min(Comparator.naturalOrder()).map(Object::toString).orElse(null);
         boolean web = o.getSource() == OrderSource.WEB;
         String soldAtMarketName = web ? null : o.getOrderItems().stream().map(OrderItem::getSoldOnDay)

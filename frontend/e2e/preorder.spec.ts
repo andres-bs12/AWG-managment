@@ -181,6 +181,10 @@ test('staff see pre-orders in their own list, with payment and parcel filters', 
   // The season's sales are not pre-orders; in Sales the pre-order is named as one.
   await page.goto('/staff/sales?q=Paula')
   await expect(page.getByRole('list', { name: 'Sales results' })).toContainText('Web shop · Pre-order')
+  // A link copied from Sales does not hide rows behind filters this page does not show.
+  await page.goto('/staff/preorders?source=stall&market=mkt-rathaus')
+  await expect(list.getByRole('link')).toHaveCount(1)
+  await axe(page)
   await page.goto('/staff/preorders?handover=sent')
   await expect(page.getByRole('status').filter({ hasText: 'No pre-orders match these filters.' })).toBeVisible()
   await page.goto('/staff/preorders?handover=open')

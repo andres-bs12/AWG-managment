@@ -2455,14 +2455,16 @@ export function searchOrders(query: string): import('../../domain/types').OrderS
 }
 function orderSummary(order: Order): import('../../domain/types').OrderSummary {
   const bundle = getOrderBundle(order.id)
-  const dates = bundle.items.map(item => item.delivery.deliveryDate ?? state.marketDays.find(day => day.id === item.delivery.marketDayId)?.date).filter((date): date is string => Boolean(date)).sort()
+  // A pre-order partly sent: the date of what is still to come, not the day the first parcel left.
+  const waiting = order.preorder && bundle.items.some(item => !item.handedOver) ? bundle.items.filter(item => !item.handedOver) : bundle.items
+  const dates = waiting.map(item => item.delivery.deliveryDate ?? state.marketDays.find(day => day.id === item.delivery.marketDayId)?.date).filter((date): date is string => Boolean(date)).sort()
   const soldOn = order.source === 'web' ? undefined : state.soldOnMarketDays?.[order.id]
   const marketId = soldOn ? state.marketDays.find(day => day.id === soldOn)?.marketId : undefined
   const soldAtMarketName = state.markets.find(market => market.id === marketId)?.name ?? null
   return { id: order.id, code: order.code, customerName: bundle.customer.name, phone: bundle.customer.phone, createdAt: order.createdAt, paymentState: order.paymentState, checkoutStatus: order.checkoutStatus ?? (order.paymentReview ? 'review' : null), total: order.total, items: bundle.items.length, nextHandoffDate: dates[0] ?? null, handedOver: order.handedOver, source: order.source ?? 'stall', status: order.status ?? 'ACTIVE', amountPaid: paymentSummary(order).paid, soldAtMarketName, saleItems: [], needsReview: (Boolean(order.needsReview) && order.status !== 'CANCELLED') || Boolean(order.onlinePaymentReview),
     awaitingOnlinePayment: awaitingOnlinePayment(order), onlinePaymentRequestedAt: awaitingOnlinePayment(order) ? order.onlinePayment?.requestedAt ?? null : null,
     onlinePaymentReview: Boolean(order.onlinePaymentReview), photosMissingPaintDate: photosMissingPaintDate(order),
-    postAddressMissing: postAddressMissing(order) }
+    postAddressMissing: postAddressMissing(order), preorder: !!order.preorder }
 }
 /** Mirrors OrderService.photosMissingPaintDate: first paint day of a personalised ornament without photos, not started. */
 function photosMissingPaintDate(order: Order): string | null {
@@ -2497,7 +2499,7 @@ export function listSales(filters: import('../../domain/types').SalesFilters): i
   const result = filterSales(state.orders.map(order => {
     const soldOn = order.source === 'web' ? undefined : state.soldOnMarketDays?.[order.id]
     const soldAtMarketId = soldOn ? state.marketDays.find(day => day.id === soldOn)?.marketId ?? null : null
-    return { ...orderSummary(order), preorder: !!order.preorder, soldAtMarketId, paymentMethod: order.paymentMethod ?? null }
+    return { ...orderSummary(order), soldAtMarketId, paymentMethod: order.paymentMethod ?? null }
   }), filters)
   for (const order of result.orders) {
     order.saleItems = state.items.filter(item => item.orderId === order.id).map(item => ({
