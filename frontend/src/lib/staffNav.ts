@@ -10,6 +10,7 @@ const HUBS: Record<string, string> = {
   '/staff/painting-days': 'Painting days',
   '/staff/sales/new': 'New sale',
   '/staff/sales': 'Sales',
+  '/staff/preorders': 'Pre-orders',
 }
 
 function hubFor(path: string) {

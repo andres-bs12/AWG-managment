@@ -113,7 +113,8 @@ Contexto y porqué en [AGENTS.md → Estado y siguientes tareas](../AGENTS.md#es
 
 - [ ] Dueño: tras desplegar, poner en Stock → «Web shop pre-order» la fecha en que Gaby vuelve a pintar (1 mar 2027) y contar las bases que se venden en preventa. Entra sola al llenarse la temporada o pasar Navidad; «Start now» la enciende ya.
 - [ ] Asesor: ¿los AGB deben nombrar el plazo de entrega de los pedidos en preventa (la web solo dice el mes de envío, «ab März 2027»)?
-- [ ] Ficha de staff y Deliveries: marcar los pedidos en preventa (`OrderDto.preorder` ya existe).
+- [x] Staff: sección Pre-orders con filtros y etiqueta «Pre-order» en la ficha (15 dic, PR aparte, sin desplegar).
+- [ ] Deliveries: marcar los pedidos en preventa.
 - [ ] Antes de enero: Painting days y Statistics terminan en `SHOP_SEASON_END` (24 dic); permitir planificar los días de pintura de la preventa.
 - [ ] Sitio de arte de Gaby en artwithgab.com (Home nuevo, galería; las Kugeln como sección de temporada): diseño sin empezar.
 

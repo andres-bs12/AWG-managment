@@ -82,6 +82,7 @@ export default function App() {
                 <Route path="/staff/markets/:id" element={<MarketEditorPage />} />
                 <Route path="/staff/sales/new" element={<NewSalePage />} />
                 <Route path="/staff/sales" element={<SalesPage />} />
+                <Route path="/staff/preorders" element={<SalesPage preorders />} />
                 <Route path="/staff/stats" element={<StatsPage />} />
                 <Route path="/staff/orders/:id" element={<OrderDetailPage />} />
                 <Route path="/staff/orders/:id/details" element={<StaffCustomerDetailsPage />} />

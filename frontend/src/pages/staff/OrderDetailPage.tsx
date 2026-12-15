@@ -232,7 +232,7 @@ function OrderDetail({ id }: { id: string }) {
   return <article className={styles.page}>
     <StaffBackLink />
     <header className={styles.hero}>
-      <div><h1 title={order.code}>{order.code}</h1><p className={styles.customer} title={customer.name}>{customer.name || 'Customer details pending'}</p></div>
+      <div><h1 title={order.code}>{order.code}</h1><p className={styles.customer} title={customer.name}>{customer.name || 'Customer details pending'}</p>{order.preorder ? <p className={styles.customer}>Pre-order</p> : null}</div>
       <span className={styles.status} data-ready={allFinished || order.handedOver} data-warn={awaitingOnline || order.onlinePaymentReview ? 'true' : undefined}>{production}</span>
     </header>
     {order.needsReview ? <InsetNote tone="warning"><p role="status">New web order, paid online. Check the photos and the pickup or Post details.</p><Button tone="staff" disabled={busy} onClick={() => void runAction(() => api.orders.markReviewed(order.id), 'Marked as reviewed.')}>Mark reviewed</Button></InsetNote> : null}

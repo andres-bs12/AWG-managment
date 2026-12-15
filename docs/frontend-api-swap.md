@@ -234,4 +234,6 @@ The pre-order checkout also sends `expectedShipMonth` (`"2027-03"`, the month sh
 
 While a pre-order has not been handed to the Post, the public track view carries no planned day: `when.date` is the first of the shipping month, and `arrivalFrom`/`arrivalTo`/`delivery.deliveryDate` are null. The customer form (`GET /api/forms/{token}`) follows the same rule for `handoffs` and the items' `delivery`. On hand-over the hand-off day and the arrival range are counted from that day; undoing it puts the ornament back on what is still to leave, or on the next collection. A closed shop reports `preorderFrom` only when staff started pre-orders.
 
+`GET /api/orders` (staff Sales) takes `preorder=true|false` and `handover=open|sent` (all of the order handed over or sent, or not yet); each row carries `preorder`. The staff Pre-orders page is that list with `preorder=true`.
+
 A pre-order sets `orders.preorder`; `OrderDto.preorder` exposes it, and `TrackWhen.preorder` is true until the parcel is handed to the Post. Customer e-mails and the payment confirmation then say "Versand ab März 2027" instead of the arrival range. Staff sales and the staff Post cutoff are unchanged.

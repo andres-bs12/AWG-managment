@@ -450,6 +450,29 @@ class ShopPreorderTests extends ApiTestSupport {
     }
 
     @Test
+    void staffListPreordersApartFromTheSeasonsSales() throws Exception {
+        String token = login();
+        Order season = orderOf(checkout(null, read(quote(), "$.arrivalTo")));
+        preorder(token, "2027-03-01", true);
+        Order pre = orderOf(preorderCheckout("2027-03"));
+        for (Order order : List.of(season, pre)) order.setCheckoutStatus(com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED);
+        orders.flush();
+
+        MvcResult only = mvc.perform(get("/api/orders?preorder=true").header("Authorization", bearer(token))).andReturn();
+        assertThat(this.<Integer>read(only, "$.totalElements")).isEqualTo(1);
+        assertThat(this.<String>read(only, "$.orders[0].code")).isEqualTo(pre.getCode());
+        assertThat(this.<Boolean>read(only, "$.orders[0].preorder")).isTrue();
+        MvcResult rest = mvc.perform(get("/api/orders?preorder=false").header("Authorization", bearer(token))).andReturn();
+        assertThat(this.<String>read(rest, "$.orders[0].code")).isEqualTo(season.getCode());
+        assertThat(this.<Integer>read(rest, "$.totalElements")).isEqualTo(1);
+        // Nothing of the pre-order has been sent yet.
+        assertThat(this.<Integer>read(mvc.perform(get("/api/orders?preorder=true&handover=open").header("Authorization", bearer(token))).andReturn(), "$.totalElements")).isEqualTo(1);
+        assertThat(this.<Integer>read(mvc.perform(get("/api/orders?preorder=true&handover=sent").header("Authorization", bearer(token))).andReturn(), "$.totalElements")).isZero();
+        assertThat(mvc.perform(get("/api/orders?handover=later").header("Authorization", bearer(token))).andReturn().getResponse().getStatus()).isEqualTo(400);
+        assertThat(mvc.perform(get("/api/orders?preorder=true")).andReturn().getResponse().getStatus()).isEqualTo(401);
+    }
+
+    @Test
     void theCustomerFormCarriesNoPlannedDayOfAPreorder() throws Exception {
         preorder(login(), "2027-03-01", true);
         Order order = orderOf(preorderCheckout("2027-03"));

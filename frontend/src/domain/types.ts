@@ -100,6 +100,8 @@ export type OrderSummary = {
   photosMissingPaintDate?: string | null
   /** A Post parcel is still to ship and the order has no address yet. */
   postAddressMissing?: boolean
+  /** A pre-order of the web shop: painted and sent after the season. */
+  preorder?: boolean
 }
 
 export type OnlinePaymentMode = 'full' | 'deposit'
@@ -152,6 +154,10 @@ export type SalesFilters = {
   source?: 'stall' | 'web'
   /** Market id: stall sales whose ornaments were sold at that market. */
   market?: string
+  /** Only the web shop's pre-orders (true) or only the rest (false). */
+  preorder?: boolean
+  /** `open` while something is still to hand over or send, `sent` once all of it is. */
+  handover?: 'open' | 'sent'
   from?: string
   to?: string
   query?: string

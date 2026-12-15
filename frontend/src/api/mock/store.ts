@@ -2497,7 +2497,7 @@ export function listSales(filters: import('../../domain/types').SalesFilters): i
   const result = filterSales(state.orders.map(order => {
     const soldOn = order.source === 'web' ? undefined : state.soldOnMarketDays?.[order.id]
     const soldAtMarketId = soldOn ? state.marketDays.find(day => day.id === soldOn)?.marketId ?? null : null
-    return { ...orderSummary(order), soldAtMarketId, paymentMethod: order.paymentMethod ?? null }
+    return { ...orderSummary(order), preorder: !!order.preorder, soldAtMarketId, paymentMethod: order.paymentMethod ?? null }
   }), filters)
   for (const order of result.orders) {
     order.saleItems = state.items.filter(item => item.orderId === order.id).map(item => ({
