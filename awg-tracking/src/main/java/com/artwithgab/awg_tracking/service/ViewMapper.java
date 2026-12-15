@@ -99,7 +99,7 @@ public class ViewMapper {
                 o.getDiscount() == null ? java.math.BigDecimal.ZERO : o.getDiscount(),
                 soldOn(o).map(d -> d.getId().toString()).orElse(null),
                 soldOn(o).map(d -> d.getMarket().getName()).orElse(null),
-                onlinePayment(o), o.isOnlinePaymentReview());
+                onlinePayment(o), o.isOnlinePaymentReview(), o.isPreorder());
     }
 
     /** The Send link payment still to be made, or null. */
@@ -168,7 +168,8 @@ public class ViewMapper {
                         .toList(),
                 i.getOrder().isFormSubmitted() || i.getItemKind() == ItemKind.GENERIC,
                 i.isHandedOver(),
-                delivery(i, index),
+                // The customer form, like Track: no planned day for a pre-order that has not left.
+                staff || !(i.getDeliveryKind() == DeliveryKind.POST && unshippedPreorder(i.getOrder())) ? delivery(i, index) : withoutDates(delivery(i, index)),
                 i.getMarketOrnamentId(),
                 staff ? nz(i.getStaffNote()) : null);
     }
@@ -190,15 +191,32 @@ public class ViewMapper {
         return items.stream().map(i -> block(i, index)).filter(Objects::nonNull).toList();
     }
 
+    /** Decided for the order, like its status and its e-mails: the parcel leaves as one. */
+    public static boolean unshippedPreorder(Order order) {
+        return order.isPreorder() && !order.isPostShipped();
+    }
+
+    public static DeliveryDto withoutDates(DeliveryDto d) {
+        return d == null ? null : new DeliveryDto(d.kind(), d.marketId(), d.marketName(), d.marketDayId(), d.pickupHour(), d.address(), null, null, null);
+    }
+
     public TrackWhenDto when(OrderItem item, CalendarIndex index) {
         if (item.getDeliveryKind() == DeliveryKind.POST) {
+            // A pre-order that has not left is a month to the customer: no day leaves the server.
+            if (unshippedPreorder(item.getOrder())) {
+                // The month of what is still to leave (as the e-mails say it), also when part of the parcel left early.
+                LocalDate leaves = item.getOrder().postItems().stream().filter(i -> !i.isHandedOver())
+                        .map(OrderItem::getHandoffDate).filter(java.util.Objects::nonNull).max(java.util.Comparator.naturalOrder())
+                        .orElse(item.getHandoffDate());
+                return new TrackWhenDto("post", leaves.withDayOfMonth(1).toString(), null, null, null, null, null, null, true);
+            }
             return new TrackWhenDto("post", item.getHandoffDate().toString(), null, null, null, null,
-                    item.getArrivalFrom(), item.getArrivalTo());
+                    item.getArrivalFrom(), item.getArrivalTo(), false);
         }
         if (item.getDeliveryKind() == DeliveryKind.DELIVERY) {
             return new TrackWhenDto("vienna", item.getHandoffDate().toString(),
                     Hours.of(properties.shop().deliveryWindowStart()), null, null,
-                    Hours.of(properties.shop().deliveryWindowEnd()), null, null);
+                    Hours.of(properties.shop().deliveryWindowEnd()), null, null, false);
         }
         return index.pickupDay(item)
                 .map(day -> new TrackWhenDto(

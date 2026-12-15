@@ -4,6 +4,7 @@ import styles from '../BuyPage.module.css'
 import type { BuyStepProps } from './shared'
 import { formatEur } from '../../../lib/money'
 import { formatArrivalWithWeekdays } from '../../../lib/postShipping'
+import { formatPreorderMonth } from '../../../lib/preorder'
 import { OrnamentPreview } from '../../../components/public/OrnamentPreview'
 import { NoWrap, ReviewCard, ReviewProduct } from '../../../components/public/ReviewCard'
 import { ornamentName, reviewTitle } from '../../../lib/ornamentTitle'
@@ -26,9 +27,11 @@ export function BuyReviewStep({ t, draft, config, itemPrice, formatDate, patch, 
   const compactDate = useCompactDate()
   const pickup = draft.deliveryKind === 'market'
   const day = pickup ? selectedPickupDay(pickupDays, draft) : undefined
-  const range = shippingQuote?.arrivalFrom && shippingQuote?.arrivalTo
-    ? formatArrivalWithWeekdays(shippingQuote.arrivalFrom, shippingQuote.arrivalTo, locale)
-    : ''
+  const preorder = !!shippingQuote?.preorder && !!shippingQuote.collectionDate
+  const range = preorder ? t('preorderFromMonth', { month: formatPreorderMonth(shippingQuote!.collectionDate!, locale) })
+    : shippingQuote?.arrivalFrom && shippingQuote?.arrivalTo
+      ? formatArrivalWithWeekdays(shippingQuote.arrivalFrom, shippingQuote.arrivalTo, locale)
+      : ''
   return <>
     {draft.items.map((item, index) => {
       const title = reviewTitle(item, index, draft.items.length, t)
@@ -50,7 +53,7 @@ export function BuyReviewStep({ t, draft, config, itemPrice, formatDate, patch, 
         ...(day ? [{ label: t('pickupWhere'), value: <MarketMapLink name={day.marketName} label={pickupPlace(day, t)} /> }] : []),
         { label: t('yourDate'), value: day ? `${compactDate(day.date)} · ${t('timeOClock', { time: draft.pickupTime })}` : formatDate(draft.deliveryDate) },
       ] : [
-        { label: t('estimatedDelivery'), value: range },
+        { label: t(preorder ? 'preorderShipping' : 'estimatedDelivery'), value: range },
         { label: t('addressHeading'), value: <>{draft.line1}<br />{draft.line2 && <>{draft.line2}<br /></>}{draft.postalCode} {draft.city.trim()}</> },
       ]} />
     <ReviewCard title={t('contactHeading')} changed={changed === 'contact'}

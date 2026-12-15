@@ -1,3 +1,4 @@
+import { formatPreorderMonth, preorderOf } from '../../lib/preorder'
 import { inStockFor } from '../../lib/ornamentSize'
 import { customBasePrice } from '../../lib/money'
 import { DEFAULT_BACK_NAME_MAX, paintedNameValid } from '../../lib/paintedName'
@@ -138,6 +139,11 @@ export function BuyPage() {
     return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule) }
   }, [designReady, activeUid])
 
+  const preorderMode = !!config?.preorderFrom
+  useEffect(() => {
+    // A draft from the season may still say market pickup.
+    if (preorderMode) setDraft(current => current.deliveryKind === 'post' ? current : { ...current, deliveryKind: 'post', deliveryDate: '', pickupMarketDayId: '', pickupTime: '' })
+  }, [preorderMode])
   const signature = draft.items.map((item) => `${item.color}:${item.withName ? 1 : 0}`).join(',')
   useEffect(() => {
     if (!config?.enabled || config.seasonOver) return
@@ -149,7 +155,10 @@ export function BuyPage() {
       if (!active) return
       setShippingQuote(quote)
       setShippingState('ready')
-      if (!quote.available) {
+      // Pre-orders go by Post only: there is no market day to fall back to. When the quote and the page disagree
+      // (staff turned pre-orders off or on, or the season filled up), the fresh config puts the page right.
+      if (preorderMode ? !quote.available || !quote.preorder : !!quote.preorder) void api.shop.getConfig().then(value => { if (active) setConfig(value) }).catch(() => {})
+      if (!quote.available && !preorderMode) {
         setDraft((current) => current.deliveryKind !== 'market' ? { ...current, deliveryKind: 'market', deliveryDate: '', pickupTime: '' } : current)
       }
     }).catch(() => {
@@ -159,11 +168,11 @@ export function BuyPage() {
       setShippingState('error')
     })
     return () => { active = false; window.clearTimeout(timer) }
-  }, [signature, config?.enabled, config?.seasonOver, datesRetry])
+  }, [signature, config?.enabled, config?.seasonOver, preorderMode, datesRetry])
   const pickup = draft.deliveryKind === 'market'
   // Market days load on the delivery step even while Post is chosen, so «Abholung am Markt» can be
   // switched off up front when there is no day to offer (instead of a dead end after choosing it).
-  const needPickupDays = pickup || step >= 1
+  const needPickupDays = !preorderMode && (pickup || step >= 1)
   useEffect(() => {
     if (!needPickupDays || !config?.enabled || config.seasonOver) return
     let active = true
@@ -205,7 +214,8 @@ export function BuyPage() {
   // Step 1 shows only the ornaments: shipping is added once the customer picks a delivery (owner, 2026-11-27).
   const deliveryFee = step === 0 || draft.deliveryKind === 'market' ? 0 : shopConfig.deliveryFee
   const total = draft.items.length ? itemsTotal + deliveryFee : 0
-  const err = (key: string) => errors[key]?.startsWith('api:') ? apiError({ code: errors[key].slice(4) }, locale, t('shopCheckoutError')).text : errors[key] ? t(errors[key], { max: backNameMax }) : undefined
+  const preorder = preorderOf(shopConfig)
+  const err = (key: string) => preorder && errors[key] === 'api:SHIPPING_UNAVAILABLE' ? t('preorderFull') : errors[key]?.startsWith('api:') ? apiError({ code: errors[key].slice(4) }, locale, t('shopCheckoutError')).text : errors[key] ? t(errors[key], { max: backNameMax }) : undefined
   const described = (key: string, hint = false) => [hint ? `${key}-hint` : '', err(key) ? `${key}-error` : ''].filter(Boolean).join(' ') || undefined
   function patch(partial: Partial<BuyDraft>) { if (partial.deliveryKind && partial.deliveryKind !== draft.deliveryKind) void api.metrics.track({ event: 'buy_choice', field: 'delivery', value: partial.deliveryKind }).catch(() => {}); const changedFields: Record<string, string> = { customerName: 'buy-name', email: 'buy-email', phone: 'buy-phone', line1: 'buy-line1', postalCode: 'buy-postal', city: 'buy-city' }; setValidFields(current => current.filter(id => !Object.keys(partial).some(key => changedFields[key] === id))); setDraft((current) => ({ ...current, ...partial })); const fields: Record<string, string> = { customerName: 'buy-name', email: 'buy-email', phone: 'buy-phone', line1: 'buy-line1', line2: 'buy-line2', postalCode: 'buy-postal', city: 'buy-city', deliveryDate: 'buy-date', pickupTime: 'buy-time', deliveryKind: 'buy-date', acceptTerms: 'buy-terms' }; setErrors(current => { const next = { ...current }; Object.keys(partial).forEach(key => delete next[fields[key]]); return next }); setServerError('') }
   function patchItem(uid: string, partial: Partial<BuyItem>) {
@@ -231,8 +241,8 @@ export function BuyPage() {
     if (currentStep === 1) for (const item of draft.items) {
       if (!item.photos.length) found[`photos-${item.uid}`] = 'shopNeedPhotoShop'
     }
-    if (currentStep === 2 && draft.deliveryKind !== 'market' && (shippingState !== 'ready' || !shippingQuote?.available || !shippingQuote.arrivalFrom || !shippingQuote.arrivalTo)) {
-      found['buy-date'] = shippingState === 'ready' && !shippingQuote?.available ? 'postUnavailable' : 'shopDatesError'
+    if (currentStep === 2 && draft.deliveryKind !== 'market' && (shippingState !== 'ready' || !shippingQuote?.available || (shippingQuote.preorder ? !shippingQuote.collectionDate : !shippingQuote.arrivalFrom || !shippingQuote.arrivalTo))) {
+      found['buy-date'] = shippingState === 'ready' && !shippingQuote?.available ? preorderMode ? 'preorderFull' : 'postUnavailable' : 'shopDatesError'
     }
     if (currentStep === 2 && draft.deliveryKind === 'market') {
       const day = pickupState === 'ready' ? selectedPickupDay(pickupDays, draft) : undefined
@@ -305,6 +315,8 @@ export function BuyPage() {
     try {
       const wanted = draft.items.map(item => ({ kind: 'custom' as const, withName: item.withName }))
       let expectedArrivalTo = shippingQuote?.arrivalTo ?? null
+      let preorderAgreed = false
+      let expectedShipMonth: string | undefined
       let pickupMarketDayId: string | undefined
       if (pickup) {
         const days = await api.shop.listPickupDays(wanted)
@@ -312,6 +324,8 @@ export function BuyPage() {
         const selected = selectedPickupDay(days, draft)
         pickupMarketDayId = selected?.marketDayId
         if (!selected) {
+          // No stall day left may mean pre-orders just started: the fresh config says so.
+          if (!days.length) void api.shop.getConfig().then(setConfig).catch(() => {})
           setDraft(current => ({ ...current, deliveryDate: '', pickupMarketDayId: '', pickupTime: '' }))
           go(1)
           showErrors({ 'buy-date': 'shopDateUnavailable' })
@@ -328,20 +342,27 @@ export function BuyPage() {
       } else {
         const freshQuote = await api.shop.shippingQuote(wanted)
         setShippingQuote(freshQuote); setShippingState('ready')
-        if (!freshQuote.available || !freshQuote.arrivalTo) {
-          setDraft(current => ({ ...current, deliveryKind: 'market', deliveryDate: '', pickupMarketDayId: '', pickupTime: '' }))
+        if (!freshQuote.available || (freshQuote.preorder ? !freshQuote.collectionDate : !freshQuote.arrivalTo)) {
+          void api.shop.getConfig().then(setConfig).catch(() => {})
+          if (!preorderMode) setDraft(current => ({ ...current, deliveryKind: 'market', deliveryDate: '', pickupMarketDayId: '', pickupTime: '' }))
           go(1)
           showErrors({ 'buy-date': 'api:SHIPPING_UNAVAILABLE' })
           busyRef.current = false; setBusy(false)
           return
         }
-        if (!expectedArrivalTo || freshQuote.arrivalTo > expectedArrivalTo) {
+        // A pre-order was shown as a month: ask again when it stops or starts being one, or ships a month later.
+        const shownMonth = shippingQuote?.preorder ? shippingQuote.collectionDate?.slice(0, 7) : undefined
+        const freshMonth = freshQuote.collectionDate?.slice(0, 7)
+        if (!!freshQuote.preorder !== preorderMode || (freshQuote.preorder && freshMonth !== shownMonth)) void api.shop.getConfig().then(setConfig).catch(() => {})
+        if (freshQuote.preorder ? !shownMonth || !freshMonth || freshMonth > shownMonth : shippingQuote?.preorder || !expectedArrivalTo || !freshQuote.arrivalTo || freshQuote.arrivalTo > expectedArrivalTo) {
           go(1)
           showErrors({ 'buy-date': 'api:SHIPPING_WINDOW_CHANGED' })
           busyRef.current = false; setBusy(false)
           return
         }
-        expectedArrivalTo = freshQuote.arrivalTo
+        expectedArrivalTo = freshQuote.preorder ? null : freshQuote.arrivalTo ?? null
+        preorderAgreed = !!freshQuote.preorder
+        expectedShipMonth = shownMonth
       }
       const result = await api.shop.checkout({
         customerName: draft.customerName.trim(), email: draft.email.trim(), phone: draft.phone.trim(),
@@ -350,7 +371,7 @@ export function BuyPage() {
           : {
               deliveryKind: 'post' as const,
               address: { line1: draft.line1.trim(), line2: draft.line2.trim() || undefined, postalCode: draft.postalCode.trim(), city: draft.city.trim() },
-              expectedArrivalTo,
+              ...(preorderAgreed ? { preorder: true, expectedShipMonth } : { preorder: false, expectedArrivalTo }),
             }),
         acceptTerms: draft.acceptTerms,
         locale,
@@ -368,7 +389,8 @@ export function BuyPage() {
         try {
           const fresh = await api.shop.shippingQuote(wanted)
           setShippingQuote(fresh); setShippingState('ready')
-          if (!fresh.available) setDraft(current => current.deliveryKind !== 'market' ? { ...current, deliveryKind: 'market', deliveryDate: '', pickupTime: '' } : current)
+          if (!fresh.available || !!fresh.preorder !== preorderMode) void api.shop.getConfig().then(setConfig).catch(() => {})
+          if (!fresh.available && !preorderMode) setDraft(current => current.deliveryKind !== 'market' ? { ...current, deliveryKind: 'market', deliveryDate: '', pickupTime: '' } : current)
         } catch {
           setDatesRetry(v => v + 1)
         }
@@ -444,7 +466,7 @@ export function BuyPage() {
   }
   const activeIndex = draft.items.findIndex(item => item.uid === activeItem.uid)
   return <form data-public-page className={`${publicForm.page} ${styles.shop}`} noValidate onFocus={keepFormFocusVisible} onSubmit={(event) => { event.preventDefault(); next() }}>
-    <PageHeader title={t('shopTitle')}>{step === 0 && <p>{t('shopLead')}</p>}</PageHeader>
+    <PageHeader title={t('shopTitle')}>{step === 0 && <p>{!preorder ? t('shopLead') : preorder.shipsFrom ? t('preorderLead', { season: preorder.season, month: formatPreorderMonth(preorder.shipsFrom, locale) }) : t('preorderLeadNoDate', { season: preorder.season })}</p>}</PageHeader>
     {storageError ? <p role="status">{t('shopStorageError')}</p> : null}
     {params.get('cancelled') ? <p className={styles.notice} role="status">{t('shopCancelled')}</p> : null}
     <div ref={navRef}><ProgressSteps labels={stepLabels} current={step} label={t('progress', { n: step + 1, total: stepLabels.length })} compact /></div>

@@ -34,7 +34,19 @@ public class ShippingService {
     PostShipping calendar(PricesDto prices) {
         var config = props.post();
         LocalDate seasonEnd = props.shop().seasonEnd() == null ? LocalDate.of(2026, 12, 24) : props.shop().seasonEnd();
-        LocalDate lastArrival = config.lastArrival() == null ? seasonEnd.minusDays(1) : config.lastArrival();
+        return calendar(prices, config.lastArrival() == null ? seasonEnd.minusDays(1) : config.lastArrival());
+    }
+
+    /**
+     * The calendar for pre-orders: they are sent after the season, so the "arrives before Christmas" limit does not
+     * apply; the shop's own planning horizon bounds the dates.
+     */
+    PostShipping preorderCalendar(PricesDto prices) {
+        return calendar(prices, LocalDate.MAX);
+    }
+
+    private PostShipping calendar(PricesDto prices, LocalDate lastArrival) {
+        var config = props.post();
         var weekdays = prices.postCollectionDays().stream()
                 .map(day -> DayOfWeek.valueOf(day.toUpperCase(Locale.ROOT)))
                 .collect(Collectors.toSet());

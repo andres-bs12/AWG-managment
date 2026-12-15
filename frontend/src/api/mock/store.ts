@@ -326,10 +326,58 @@ export function updatePrices(input: PricesUpdate): Prices {
     backNameMax: input.backNameMax ?? current.backNameMax,
     postCollectionDays: [...(input.postCollectionDays ?? current.postCollectionDays)],
     finishedWithCustom: current.finishedWithCustom,
+    preorderPaintFrom: current.preorderPaintFrom ?? null,
+    preorderNow: !!current.preorderNow,
     revision: current.revision + 1,
   }
   emit()
   return currentPrices()
+}
+
+/** Mirrors PricingService.setPreorder: saved apart from the prices, without touching their revision. */
+export function setPreorder(paintFrom: string | null, now: boolean): Prices {
+  if (paintFrom !== null && !/^\d{4}-\d{2}-\d{2}$/.test(paintFrom)) throw Object.assign(new Error('Choose a valid date.'), { code: 'VALIDATION', status: 400 })
+  // Like PricingService: a new day lies ahead, at most 18 months; the saved day may be re-sent once it has passed.
+  if (paintFrom !== null && paintFrom !== (currentPrices().preorderPaintFrom ?? null)) {
+    const today = mockTodayIso()
+    if (paintFrom < today || paintFrom > plusMonths(today, 18)) throw Object.assign(new Error('Choose a day from today on, at most 18 months ahead.'), { code: 'VALIDATION', field: 'paintFrom', status: 400 })
+  }
+  state.prices = { ...currentPrices(), preorderPaintFrom: paintFrom, preorderNow: !!paintFrom && now }
+  emit()
+  return currentPrices()
+}
+
+/** Staff started the pre-orders by hand: the web shop no longer sells the season's remaining room. */
+export function preorderForced(): boolean {
+  const prices = currentPrices()
+  return !!prices.preorderPaintFrom && !!prices.preorderNow
+}
+
+/** Like LocalDate.plusMonths: the same day of the month, or its last day. */
+function plusMonths(isoDate: string, months: number): string {
+  const [year, month, day] = isoDate.split('-').map(Number)
+  const first = new Date(Date.UTC(year, month - 1 + months, 1))
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate()
+  return `${first.getUTCFullYear()}-${String(first.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`
+}
+
+/** Pre-orders are painted from their own day on and Christmas is no limit for them. */
+function preorderPostConfig(paintFrom: string): Partial<PostShippingConfig> {
+  return { ...postConfig(), paintFrom, lastArrival: '9999-12-31' }
+}
+
+/**
+ * Mirrors ShopService.config: the pre-order day once pre-orders have taken over (staff started them, or not even
+ * one ornament fits the season any more), with the first day a parcel leaves. Null while the season is on sale.
+ */
+export function activePreorder(seasonPickup: boolean): { from: string; shipsFrom: string | null } | null {
+  const from = currentPrices().preorderPaintFrom
+  if (!from) return null
+  const one = [{ kind: 'custom' as const, withName: false }]
+  if (!preorderForced() && (planSeasonPostShipping(one).quote.available || seasonPickup)) return null
+  // The month comes from the plan the quote uses, so the home page and the shop agree.
+  const leaves = planMockPostShipping(one).quote.collectionDate
+  return { from, shipsFrom: leaves ? `${leaves.slice(0, 7)}-01` : null }
 }
 
 function mockTodayIso(): string {
@@ -390,15 +438,30 @@ function planMockPostShipping(items: Pick<ShopItemInput, 'kind' | 'withName'>[])
   if (items.some(item => item.kind !== 'custom')) {
     throw Object.assign(new Error('Only custom pet ornaments can be ordered online.'), { status: 400 })
   }
-  return planPostShipping({
-    today: mockTodayIso(),
-    items,
-    config: postConfig(),
-    findSlot: (date, durationHours, extraBusy) => {
-      const res = findFreeSlot(date, durationHours, undefined, undefined, extraBusy)
-      return res.ok ? res.slot : null
-    },
+  // Like ShopService.planPost: this season while it fits, otherwise a pre-order from the day staff set.
+  const preorderFrom = currentPrices().preorderPaintFrom
+  const season = preorderForced() ? null : planSeasonPostShipping(items)
+  const none = { quote: { available: false, collectionDate: null, arrivalFrom: null, arrivalTo: null }, slots: [] }
+  if (season?.quote.available || !preorderFrom) return season ?? none
+  // Like ShopService.seasonHasRoom (Post only here: the stall days live in services.ts): a cart too big for the
+  // season is not a pre-order while one ornament still fits.
+  if (!preorderForced() && planSeasonPostShipping([{ kind: 'custom', withName: false }]).quote.available) return none
+  const today = mockTodayIso()
+  const planned = planPostShipping({
+    today, items, config: preorderPostConfig(preorderFrom), findSlot: findShopSlot,
+    // Planned the same number of days from the pre-order start as the season is from today.
+    maxDaysAhead: 60 + Math.max(0, Math.round((Date.parse(`${preorderFrom}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000)),
   })
+  return { ...planned, quote: { ...planned.quote, preorder: planned.quote.available } }
+}
+
+function findShopSlot(date: string, durationHours: number, extraBusy: { startHour: number; endHour: number }[]) {
+  const res = findFreeSlot(date, durationHours, undefined, undefined, extraBusy)
+  return res.ok ? res.slot : null
+}
+
+function planSeasonPostShipping(items: Pick<ShopItemInput, 'kind' | 'withName'>[]) {
+  return planPostShipping({ today: mockTodayIso(), items, config: postConfig(), findSlot: findShopSlot })
 }
 
 export function getShippingQuote(items: Pick<ShopItemInput, 'kind' | 'withName'>[]): ShippingQuote {
@@ -656,6 +719,9 @@ export function createMockCheckout(input: ShopCheckoutInput) {
   }
   const prices = currentPrices()
   const pickup = input.deliveryKind === 'market'
+  if (pickup && preorderForced()) {
+    throw Object.assign(new Error('Choose one of the offered market days.'), { code: 'PICKUP_DAY_INVALID', field: 'deliveryDate', status: 400 })
+  }
   if (input.deliveryKind === 'vienna') {
     throw Object.assign(new Error('Choose Post shipping or market pickup.'), { code: 'VALIDATION', field: 'deliveryKind', status: 400 })
   }
@@ -668,7 +734,7 @@ export function createMockCheckout(input: ShopCheckoutInput) {
     if (!AUSTRIAN_POSTAL_REGEX.test(input.address.postalCode?.trim() ?? '')) {
       throw Object.assign(new Error('Enter a four-digit Austrian postcode.'), { code: 'POSTAL_INVALID', field: 'address.postalCode', status: 400 })
     }
-    if (!input.expectedArrivalTo) {
+    if (!input.expectedArrivalTo && !input.preorder) {
       throw Object.assign(new Error('Confirm the estimated arrival date.'), { code: 'VALIDATION', field: 'expectedArrivalTo', status: 400 })
     }
     const planned = planMockPostShipping(input.items)
@@ -677,7 +743,12 @@ export function createMockCheckout(input: ShopCheckoutInput) {
     if (!postQuote.available || !postQuote.collectionDate || !postQuote.arrivalFrom || !postQuote.arrivalTo) {
       throw Object.assign(new Error('Post shipping is no longer available.'), { code: 'SHIPPING_UNAVAILABLE', field: 'delivery', status: 409 })
     }
-    if (postQuote.arrivalTo > input.expectedArrivalTo) {
+    // Like ShopService: a pre-order stays one and ships no later month; a date (also an old page's) does not slip.
+    const dateHeld = !!input.expectedArrivalTo && postQuote.arrivalTo <= input.expectedArrivalTo
+    const agreed = input.preorder
+      ? !!postQuote.preorder && !!input.expectedShipMonth && postQuote.collectionDate.slice(0, 7) <= input.expectedShipMonth
+      : input.preorder === false ? !postQuote.preorder && dateHeld : dateHeld
+    if (!agreed) {
       throw Object.assign(new Error('The estimated arrival window changed. Confirm the new dates.'), { code: 'SHIPPING_WINDOW_CHANGED', field: 'delivery', status: 409 })
     }
   }
@@ -727,7 +798,7 @@ export function createMockCheckout(input: ShopCheckoutInput) {
   }
   const deliveryFee = pickup ? 0 : prices.shippingFee
   const total = Math.round((items.reduce((sum, item) => sum + item.cost, 0) + deliveryFee) * 100) / 100
-  const order: Order = { id: orderId, customerId: customer.id, code, trackToken: uid('trk'), formToken: token,
+  const order: Order = { id: orderId, customerId: customer.id, code, trackToken: uid('trk'), formToken: token, preorder: !!postQuote?.preorder,
     source: 'web', checkoutStatus: 'confirmed', paymentState: 'paid', paymentMethod: 'card', deliveryFee, amountPaid: total, total,
     createdAt: new Date().toISOString(), itemIds: items.map(item => item.id), handedOver: false, paymentEntries: [],
     reviewedAt: null, needsReview: true }
@@ -2025,11 +2096,32 @@ export function setItemStatus(orderId: string, itemId: string, status: Productio
   const siblings = state.items.filter((i) => i.orderId === orderId)
   if (status !== 'finished' && (item.handedOver ?? order.handedOver)) {
     for (const sibling of siblings) sibling.handedOver ??= order.handedOver
+    restorePreorderPlan(order, siblings, [item])
     item.handedOver = false
     order.handedOver = false
     order.handedOverAt = undefined
   }
   emit()
+}
+
+/** Mirrors OrderService.restorePreorderPlan: an undone Post hand-over of a pre-order goes back on its plan. */
+function restorePreorderPlan(order: Order, items: OrderItem[], undone: OrderItem[]) {
+  if (!order.preorder) return
+  const back = undone.filter(i => i.delivery.kind === 'post' && (i.handedOver ?? order.handedOver))
+  if (!back.length) return
+  const post = items.filter(i => i.delivery.kind === 'post')
+  const waiting = post.filter(i => !(i.handedOver ?? order.handedOver) && i.delivery.deliveryDate)
+    .sort((a, b) => (a.delivery.deliveryDate ?? '').localeCompare(b.delivery.deliveryDate ?? '')).at(-1)
+  let ready = mockTodayIso()
+  for (const item of post) {
+    const painted = marketDayDate(state.blocks.find(block => block.orderItemId === item.id)?.marketDayId)
+    if (painted && painted > ready) ready = painted
+  }
+  const plan = waiting
+    ? { collectionDate: waiting.delivery.deliveryDate, arrivalFrom: waiting.delivery.arrivalFrom, arrivalTo: waiting.delivery.arrivalTo }
+    : shippingWindowAfter(ready, preorderPostConfig(ready))
+  if (!plan.collectionDate) return
+  for (const item of back) item.delivery = { ...item.delivery, deliveryDate: plan.collectionDate, arrivalFrom: plan.arrivalFrom ?? undefined, arrivalTo: plan.arrivalTo ?? undefined }
 }
 
 export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: string[], trackingNumber?: string | null, collecting = false) {
@@ -2052,6 +2144,14 @@ export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: st
     order.trackingUrl = postTrackingUrl(clean)
   }
   for (const item of items) item.handedOver ??= order.handedOver
+  if (order.preorder && handedOver) {
+    // Mirrors OrderService.setHandedOver: a pre-order counts its dates from the day the parcel really leaves.
+    const plan = arrivalFor(mockTodayIso(), postConfig())
+    for (const item of selected.filter(i => i.delivery.kind === 'post' && !i.handedOver)) {
+      item.delivery = { ...item.delivery, deliveryDate: plan.collectionDate, arrivalFrom: plan.arrivalFrom, arrivalTo: plan.arrivalTo }
+    }
+  }
+  if (!handedOver) restorePreorderPlan(order, items, selected)
   for (const item of selected) item.handedOver = handedOver
   const complete = items.length > 0 && items.every(i => i.handedOver)
   if (complete !== order.handedOver) order.handedOverAt = complete ? new Date().toISOString() : undefined
@@ -2094,13 +2194,16 @@ export function getTrackByCode(code: string): TrackView {
   const day = first?.delivery.kind === 'market' ? pickupDayForItem(first) : undefined
   const market = state.markets.find(m => m.id === day?.marketId && m.kind === 'market')
   const trackingUrl = postTrackingUrl(order.trackingNumber)
+  const monthOnly = unshippedPreorder(order, items)
   const when: TrackWhen =
     first?.delivery.kind === 'post'
       ? {
           kind: 'post',
-          date: deliveryDateForItem(first),
-          arrivalFrom: first.delivery.arrivalFrom ?? null,
-          arrivalTo: first.delivery.arrivalTo ?? null,
+          // An unshipped pre-order is a month to the customer: no day leaves the server.
+          date: monthOnly ? preorderMonthStart(items) : deliveryDateForItem(first),
+          arrivalFrom: monthOnly ? null : first.delivery.arrivalFrom ?? null,
+          arrivalTo: monthOnly ? null : first.delivery.arrivalTo ?? null,
+          preorder: monthOnly,
           fromHour: null,
           toHour: null,
           marketName: null,
@@ -2137,13 +2240,31 @@ export function getTrackByCode(code: string): TrackView {
       withName: i.withName,
       backName: personal ? i.backName : '',
       deliveryKind: i.delivery.kind,
-      arrivalFrom: i.delivery.arrivalFrom ?? null,
-      arrivalTo: i.delivery.arrivalTo ?? null,
+      arrivalFrom: monthOnly ? null : i.delivery.arrivalFrom ?? null,
+      arrivalTo: monthOnly ? null : i.delivery.arrivalTo ?? null,
       handedOver: i.handedOver ?? order.handedOver,
     })),
-    delivery: first ? { ...withPickupMarket(first).delivery, address: owner ? first.delivery.address : undefined } : { kind: 'market' },
+    delivery: first
+      ? { ...(monthOnly && first.delivery.kind === 'post' ? withoutPostDates(first.delivery) : withPickupMarket(first).delivery), address: owner ? first.delivery.address : undefined }
+      : { kind: 'market' },
     when,
   }
+}
+
+/** Mirrors ViewMapper.unshippedPreorder: decided for the order, the parcel leaves as one. */
+function unshippedPreorder(order: Order, items: OrderItem[]): boolean {
+  return !!order.preorder && items.some(i => i.delivery.kind === 'post' && !(i.handedOver ?? order.handedOver))
+}
+
+/** The month of what is still to leave, as its first day: no planned day reaches the customer. */
+function preorderMonthStart(items: OrderItem[]): string | null {
+  const dates = items.filter(i => i.delivery.kind === 'post' && !i.handedOver).map(i => deliveryDateForItem(i)).filter((date): date is string => !!date).sort()
+  const last = dates.at(-1)
+  return last ? `${last.slice(0, 7)}-01` : null
+}
+
+function withoutPostDates(delivery: OrderItem['delivery']): OrderItem['delivery'] {
+  return { ...delivery, deliveryDate: undefined, arrivalFrom: undefined, arrivalTo: undefined }
 }
 
 export function getForm(token: string, staff = false): CustomerFormView {
@@ -2153,7 +2274,10 @@ export function getForm(token: string, staff = false): CustomerFormView {
   if (order.handedOver && order.handedOverAt && Date.now() - Date.parse(order.handedOverAt) >= 30 * 86400000) throw Object.assign(new Error('Form expired.'), { code: 'FORM_EXPIRED', status: 404 })
   const customer = state.customers.find((c) => c.id === order.customerId)
   // The customer view never carries the staff note (mirrors `ViewMapper.customerItem`).
-  const items = state.items.filter((i) => i.orderId === order.id).map(({ staffNote: _staffNote, ...row }) => row)
+  const stored = state.items.filter((i) => i.orderId === order.id)
+  const monthOnly = unshippedPreorder(order, stored)
+  const monthStart = monthOnly ? preorderMonthStart(stored) : null
+  const items = stored.map(({ staffNote: _staffNote, ...row }) => monthOnly && row.delivery.kind === 'post' ? { ...row, delivery: withoutPostDates(row.delivery) } : row)
   const item = items.find((i) => i.kind === 'custom') ?? items[0]
   if (!customer || !item) throw new Error('Form data missing')
   return {
@@ -2167,9 +2291,10 @@ export function getForm(token: string, staff = false): CustomerFormView {
       if (row.delivery.kind === 'post') {
         return {
           kind: 'post',
-          date: deliveryDateForItem(row),
+          date: monthOnly ? monthStart : deliveryDateForItem(row),
           arrivalFrom: row.delivery.arrivalFrom ?? null,
           arrivalTo: row.delivery.arrivalTo ?? null,
+          preorder: monthOnly,
           fromHour: null,
           toHour: null,
           marketName: null,

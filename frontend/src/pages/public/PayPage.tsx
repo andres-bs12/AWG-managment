@@ -8,6 +8,7 @@ import { apiError } from '../../lib/apiError'
 import { deliveryDatePhrase } from '../../lib/deliveryWindow'
 import { formLinkEnd, formLinkGone, type FormLinkEnd } from '../../lib/formLinkEnd'
 import { formatArrivalRange } from '../../lib/postShipping'
+import { formatPreorderMonth } from '../../lib/preorder'
 import { formNeeded, isSafeCheckoutUrl, missingDetails } from '../../lib/sendLink'
 import { formatDateLabel, formatHour } from '../../lib/time'
 import { CONTACT_EMAIL, InstagramIcon, INSTAGRAM_URL, MailIcon } from '../../components/public/InstagramLink'
@@ -217,7 +218,7 @@ function CustomerPay({ token }: { token: string }) {
     : undefined
 
   const handoffs = [...new Set((form?.handoffs ?? []).map(handoff => handoff.kind === 'post'
-    ? [t('methodPost'), handoff.arrivalFrom && handoff.arrivalTo ? t('estimatedArrivalPhrase', { range: formatArrivalRange(handoff.arrivalFrom, handoff.arrivalTo, locale) }) : ''].filter(Boolean).join(' · ')
+    ? [t('methodPost'), handoff.preorder && handoff.date ? t('preorderShipsPhrase', { month: formatPreorderMonth(handoff.date, locale) }) : handoff.arrivalFrom && handoff.arrivalTo ? t('estimatedArrivalPhrase', { range: formatArrivalRange(handoff.arrivalFrom, handoff.arrivalTo, locale) }) : ''].filter(Boolean).join(' · ')
     : handoff.kind === 'vienna'
       ? [t('whenVienna'), handoff.date ? deliveryDatePhrase(handoff.date, locale) : ''].filter(Boolean).join(' · ')
       : handoff.kind === 'unknown' ? t('whenTbd')

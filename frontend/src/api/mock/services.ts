@@ -10,7 +10,7 @@ import { pickupTimes } from '../../lib/pickupTimes'
 import { collectAtHandover,
   searchOrders, attentionOrders, markOrderReviewed, listSales, statsSource,
   createMockCheckout, abandonMockCheckout, getShippingQuote, getShippingWindow, listCollectionDays, setCollectionDay, makeRoom, makeRoomForBlock,
-  currentPrices, updatePrices, listInventory, updateInventory, paintingDay, updatePaintingDay, joinWaitlist, confirmWaitlist, unsubscribeWaitlist,
+  currentPrices, updatePrices, setPreorder, activePreorder, preorderForced, listInventory, updateInventory, paintingDay, updatePaintingDay, joinWaitlist, confirmWaitlist, unsubscribeWaitlist,
   checkCapacity,
   cancelStaffOrder,
   mockChangePassword,
@@ -106,7 +106,7 @@ function nextPickupDays(itemCount: number) {
 const saleKeys = new Map<string, Promise<import('../../domain/types').Order>>()
 
 export const mockApi: Api = {
-  prices: { get: () => later(() => currentPrices()), update: (input) => later(() => updatePrices(input)) },
+  prices: { get: () => later(() => currentPrices()), update: (input) => later(() => updatePrices(input)), setPreorder: (paintFrom, now) => later(() => setPreorder(paintFrom, now)) },
   marketStock: mockMarketStock,
   inventory: { list: () => later(() => listInventory().map(row => ({ ...row }))), update: (id, quantity, expectedQuantity) => later(() => updateInventory(id, quantity, expectedQuantity)) },
   paintingDays: { list: (from, to) => later(() => { const dates = []; const d = new Date(`${from}T12:00:00Z`); while (d.toISOString().slice(0, 10) <= to && dates.length < 63) { dates.push(paintingDay(d.toISOString().slice(0, 10))); d.setUTCDate(d.getUTCDate() + 1) } return dates }), update: (date, open, settings) => later(() => updatePaintingDay(date, open, settings)) },
@@ -242,6 +242,7 @@ export const mockApi: Api = {
     getConfig: () =>
       later(() => {
         const prices = currentPrices()
+        const preorder = activePreorder(nextPickupDays(1).length > 0)
         return {
           enabled: true,
           seasonEnd: '2026-12-24',
@@ -250,8 +251,11 @@ export const mockApi: Api = {
           deliveryWindowEnd: '20:00',
           // The demo shows the confirmation line; no e-mail is actually sent in mock mode.
           confirmationEmail: true,
-          seasonOver: new Date() >= new Date('2026-12-25T00:00:00'),
+          // Pre-orders are taken after the season too.
+          seasonOver: !prices.preorderPaintFrom && new Date() >= new Date('2026-12-25T00:00:00'),
           ...prices,
+          preorderFrom: preorder?.from ?? null,
+          preorderShipsFrom: preorder?.shipsFrom ?? null,
           deliveryFee: prices.shippingFee,
           maxItems: 10,
           colors: [
@@ -260,7 +264,8 @@ export const mockApi: Api = {
         }
       }, 80),
     shippingQuote: (items) => later(() => getShippingQuote(items), 120),
-    listPickupDays: (items) => later(() => (items.length ? nextPickupDays(items.length) : []), 120),
+    // Once staff start the pre-orders the season's stall days are no longer offered online.
+    listPickupDays: (items) => later(() => (items.length && !preorderForced() ? nextPickupDays(items.length) : []), 120),
     checkout: (input) =>
       later(() => {
         if (!input.items.length) throw new Error('Add at least one ornament.')

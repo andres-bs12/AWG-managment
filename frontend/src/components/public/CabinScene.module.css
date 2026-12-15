@@ -310,3 +310,40 @@
     transform: translate(-21px, -58px) scale(2.1);
   }
 }
+
+/** The sold-out board: hangs from the beam and sways a little on its ropes. */
+.sign {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: signSway 5s ease-in-out infinite;
+}
+
+.signTitle {
+  font-family: var(--font-display);
+  font-size: 27px;
+  font-weight: 800;
+  fill: #ffffff;
+}
+
+.signLine {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  fill: #ffe9c9;
+}
+
+@keyframes signSway {
+  0%,
+  100% {
+    transform: rotate(-1.2deg);
+  }
+  50% {
+    transform: rotate(1.2deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sign {
+    animation: none;
+  }
+}

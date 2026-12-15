@@ -13,6 +13,7 @@ import { useLocale } from '../../i18n/LocaleContext'
 import { clearBuyDraft } from '../../lib/buyDraft'
 import { DELIVERY_WINDOW_END_HOUR, DELIVERY_WINDOW_START_HOUR, deliveryDatePhrase, icsHour } from '../../lib/deliveryWindow'
 import { formatArrivalRange } from '../../lib/postShipping'
+import { formatPreorderMonth } from '../../lib/preorder'
 import buyStyles from './BuyPage.module.css'
 import thanks from './BuyThanksPage.module.css'
 
@@ -85,9 +86,11 @@ export function BuyThanksPage() {
   // The handoff step: the title on one line, the range or the pickup slot (and its map link) below.
   const isMarket = !isPost && when?.kind === 'market'
   const handoffWhen = isPost
-    ? arrivalFrom && arrivalTo
-      ? t('estimatedArrivalPhrase', { range: formatArrivalRange(arrivalFrom, arrivalTo, locale) })
-      : null
+    ? when?.preorder && when.date
+      ? t('preorderShipsPhrase', { month: formatPreorderMonth(when.date, locale) })
+      : arrivalFrom && arrivalTo
+        ? t('estimatedArrivalPhrase', { range: formatArrivalRange(arrivalFrom, arrivalTo, locale) })
+        : null
     : when?.date
       ? isMarket
         ? [longDate(when.date), when.fromHour != null && t('timeOClock', { time: clock(when.fromHour) })].filter(Boolean).join(' · ')

@@ -60,7 +60,21 @@ public final class CustomerMailTemplates {
     /** Pickup at a market stall (or a legacy Vienna delivery when {@code mapsUrl} is null). */
     public record Pickup(String when, String place, String mapsUrl) {}
 
-    public record Post(String arrival, String trackingNumber, String trackingUrl, String address) {}
+    /** shipsFrom ("ab März 2027"): a pre-order that has not left yet; it replaces the arrival dates. */
+    public record Post(String arrival, String trackingNumber, String trackingUrl, String address, String shipsFrom) {
+        public Post(String arrival, String trackingNumber, String trackingUrl, String address) {
+            this(arrival, trackingNumber, trackingUrl, address, null);
+        }
+    }
+
+    /** The "when" line of a parcel: the shipping month for a pre-order, otherwise the estimated arrival. */
+    private static String whenLabel(Post p, boolean en) {
+        return p.shipsFrom() != null ? (en ? "Shipping" : "Versand") : (en ? "Estimated delivery" : "Zustellung voraussichtlich");
+    }
+
+    private static String whenValue(Post p) {
+        return p.shipsFrom() != null ? p.shipsFrom() : p.arrival();
+    }
 
     /** Everything a template may show. Optional parts are null. */
     public record View(boolean en, String code, String firstName, List<Line> lines, BigDecimal shippingFee,
@@ -84,7 +98,7 @@ public final class CustomerMailTemplates {
         String name = v.firstName();
         String subject = en ? "Your order " + v.code() + " is confirmed" : "Deine Bestellung " + v.code() + " ist bestätigt";
         String pre = v.post() != null
-                ? (en ? "Estimated delivery " : "Zustellung voraussichtlich ") + v.post().arrival()
+                ? whenLabel(v.post(), en) + " " + whenValue(v.post())
                 : v.pickup() != null ? (en ? "Pickup " : "Abholung ") + v.pickup().when() + balanceTeaser(v) : balanceTeaser(v).replaceFirst("^ · ", "");
         Mail m = new Mail(en);
         m.title(name.isEmpty() ? (en ? "Thank you!" : "Danke!") : (en ? "Thank you, " : "Danke, ") + name + "!");
@@ -201,7 +215,7 @@ public final class CustomerMailTemplates {
         m.code(v);
         m.section(en ? "Shipping" : "Versand");
         m.card(fact(en ? "I will send your parcel to" : "Ich schicke dein Paket an", address, null)
-                + (p == null || p.arrival() == null ? "" : fact(en ? "Estimated delivery" : "Zustellung voraussichtlich", p.arrival(), null)));
+                + (p == null || whenValue(p) == null ? "" : fact(whenLabel(p, en), whenValue(p), null)));
         m.text(en ? "Something wrong? Just reply to this e-mail." : "Stimmt etwas nicht? Antworte einfach auf diese E-Mail.");
         m.button(en ? "View order" : "Bestellung ansehen", v.trackUrl());
         m.sign();
@@ -284,7 +298,7 @@ public final class CustomerMailTemplates {
         if (v.post() != null) {
             Post p = v.post();
             m.section(en ? "Shipping" : "Versand");
-            m.card(fact(en ? "Estimated delivery" : "Zustellung voraussichtlich", p.arrival(), null)
+            m.card(fact(whenLabel(p, en), whenValue(p), null)
                     + plainFact(en ? "Delivery address" : "Lieferadresse", p.address()));
         }
     }

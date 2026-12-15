@@ -17,5 +17,11 @@ public record ShopConfigDto(boolean enabled,
                             String seasonEnd, boolean seasonOver, String deliveriesFrom,
                             String deliveryWindowStart, String deliveryWindowEnd,
                             /* True when the server can send the order confirmation e-mail (SMTP configured). */
-                            boolean confirmationEmail) {
+                            boolean confirmationEmail,
+                            /*
+                             * Pre-orders have taken over (staff set a day and the season has no room left or is
+                             * over): orders are painted from preorderFrom on and sent by Post; preorderShipsFrom
+                             * is the day a parcel ordered now would leave (null when none can be planned). Both null while the season still has room.
+                             */
+                            String preorderFrom, String preorderShipsFrom) {
 }

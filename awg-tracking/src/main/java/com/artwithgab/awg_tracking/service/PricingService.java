@@ -32,6 +32,7 @@ public class PricingService {
     private final AwgProperties props;
     private final PriceSettingRepository repository;
     private final ObjectProvider<CalendarService> calendarService;
+    private final ObjectProvider<HomeDayService> homeDayService;
     private final Clock clock;
 
     /** Letters allowed in the name painted on the back until staff choose another limit. */
@@ -51,12 +52,55 @@ public class PricingService {
                 : Arrays.asList(row.getPostCollectionDays().split(","));
         List<String> weekdays = days.stream().map(day -> day.toLowerCase(Locale.ROOT)).toList();
         if (row == null) return new PricesDto(defaults.custom(), defaults.customMedium(), defaults.finished(), defaults.nameExtra(),
-                defaults.shipping(), weekdays, props.post().finishedWithCustom(), DEFAULT_BACK_NAME_MAX, 0);
+                defaults.shipping(), weekdays, props.post().finishedWithCustom(), DEFAULT_BACK_NAME_MAX, null, false, 0);
         return new PricesDto(row.getCustomPrice(),
                 row.getCustomMediumPrice() == null ? defaults.customMedium() : row.getCustomMediumPrice(), row.getFinishedPrice(), row.getNameExtra(),
                 row.getShippingFee() == null ? defaults.shipping() : row.getShippingFee(), weekdays,
                 props.post().finishedWithCustom(),
-                row.getBackNameMax() == null ? DEFAULT_BACK_NAME_MAX : row.getBackNameMax(), row.getRevision());
+                row.getBackNameMax() == null ? DEFAULT_BACK_NAME_MAX : row.getBackNameMax(),
+                row.getPreorderPaintFrom() == null ? null : row.getPreorderPaintFrom().toString(),
+                row.getPreorderPaintFrom() != null && row.isPreorderNow(), row.getRevision());
+    }
+
+    /**
+     * Sets the day pre-orders are painted from (null: the shop takes none). They take over on their own once the
+     * season has no room left or is over; `now` starts them at once. Saved apart from the prices and leaving their
+     * revision alone, so a price form open on another screen neither undoes it nor gets a conflict.
+     */
+    static final int MAX_PREORDER_MONTHS = 18;
+
+    @Transactional
+    public PricesDto setPreorder(java.time.LocalDate paintFrom, boolean now) {
+        // Same lock as a web checkout, which reads the mode under it.
+        calendarService.getObject().lockSchedule();
+        PricesDto before = current();
+        // A new day lies ahead and within reach: a mistyped year would sell the season's slots as pre-orders, or
+        // create years of painting days. The saved day may be re-sent once it has passed (Start now, Turn off).
+        if (paintFrom != null && !paintFrom.equals(before.preorderFrom())) {
+            java.time.LocalDate today = java.time.LocalDate.now(clock.withZone(java.time.ZoneId.of(props.zone())));
+            if (paintFrom.isBefore(today) || paintFrom.isAfter(today.plusMonths(MAX_PREORDER_MONTHS))) {
+                throw new BadRequestException("Choose a day from today on, at most " + MAX_PREORDER_MONTHS + " months ahead.")
+                        .code("VALIDATION").field("paintFrom");
+            }
+        }
+        PriceSetting row = repository.findById(PriceSetting.ID).orElseGet(() -> {
+            // No prices saved yet: the row starts with the defaults in force and keeps revision 0.
+            PriceSetting created = new PriceSetting();
+            created.setId(PriceSetting.ID);
+            created.setCustomPrice(before.customPrice());
+            created.setCustomMediumPrice(before.customMediumPrice());
+            created.setFinishedPrice(before.finishedPrice());
+            created.setNameExtra(before.nameExtra());
+            created.setUpdatedAt(clock.instant());
+            return created;
+        });
+        row.setPreorderPaintFrom(paintFrom);
+        row.setPreorderNow(paintFrom != null && now);
+        repository.saveAndFlush(row);
+        // The shop plans from the pre-order day on: the home painting days must exist that far ahead.
+        homeDayService.getObject().sync();
+        log.info("Pre-order painting start changed: {} -> {}, start now: {}", before.preorderPaintFrom(), paintFrom, row.isPreorderNow());
+        return view(row);
     }
 
     /** Current letter limit for the name painted on the back. */

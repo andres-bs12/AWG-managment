@@ -147,7 +147,8 @@ export type SaleItemPreview = {
 }
 
 export type SalesFilters = {
-  state?: PaymentState | 'pending' | 'review'
+  /** `due` is unpaid or deposit. A cancelled order is not a sale: it is listed only under `cancelled`, never under a payment state. */
+  state?: PaymentState | 'pending' | 'review' | 'cancelled' | 'due'
   source?: 'stall' | 'web'
   /** Market id: stall sales whose ornaments were sold at that market. */
   market?: string
@@ -158,11 +159,13 @@ export type SalesFilters = {
   size?: number
 }
 /** `received` sums money taken across every page of the filters (cancelled and unconfirmed web left out). */
-/** `due` is what is still to collect on those same sales. */
-export type SalesReceived = { card: number; cash: number; other: number; due: number }
+/** `due` is what is still to collect on those same sales, `total` what they were sold for and `count` how many they are. */
+export type SalesReceived = { card: number; cash: number; other: number; due: number; total: number; count: number }
 export type SalesPage = { orders: OrderSummary[]; page: number; size: number; totalElements: number; totalPages: number; received: SalesReceived }
 
 export type Order = {
+  /** A web pre-order: painted and sent after the season. Absent with older servers. */
+  preorder?: boolean
   status?: 'ACTIVE' | 'CANCELLED'
   cancelledAt?: string | null
   cancellationReason?: string | null
@@ -387,6 +390,8 @@ export type TrackWhen = {
   /** Estimated arrival window for Post shipping. */
   arrivalFrom?: string | null
   arrivalTo?: string | null
+  /** A pre-order that has not left yet: show the month of `date`, not the arrival window. */
+  preorder?: boolean
   /** Decimal hour for pickup or the start of the Vienna delivery window. */
   fromHour: number | null
   /** End of the Vienna delivery window; absent/null for market pickup. */
@@ -527,9 +532,15 @@ export type Prices = {
   finishedWithCustom: boolean
   /** Letters allowed in the name painted on the back (1–20). Optional with older servers (then 5). */
   backNameMax?: number
+  /**
+   * The day pre-orders are painted from (ISO date). They take over in the web shop once the season has no room
+   * left or is over, or at once with `preorderNow`. Null or absent: no pre-orders. Saved with `prices.setPreorder`.
+   */
+  preorderPaintFrom?: string | null
+  preorderNow?: boolean
   revision: number
 }
-export type PricesUpdate = Omit<Prices, 'revision' | 'finishedWithCustom'> & { expectedRevision: number }
+export type PricesUpdate = Omit<Prices, 'revision' | 'finishedWithCustom' | 'preorderPaintFrom' | 'preorderNow'> & { expectedRevision: number }
 /** A resolved Post collection date; `override` is null when only the weekday and holiday rules apply. */
 export type PostCollectionDay = { date: string; open: boolean; override: boolean | null }
 /** Decimal hours, like `HourSpanDto`. */
@@ -561,6 +572,13 @@ export type ShopConfig = {
   deliveryFee: number
   maxItems: number
   colors: ShopColorOption[]
+  /**
+   * Pre-orders have taken over (staff set a day and the season has no room left, is over, or staff started them):
+   * the day painting starts again. Null or absent (older servers) while the season is on sale.
+   */
+  preorderFrom?: string | null
+  /** The first day a pre-order leaves by Post; the shop shows its month only. */
+  preorderShipsFrom?: string | null
 }
 
 export type ShopColorOption = { color: OrnamentColor; finish: CustomFinish; size: OrnamentSize; inStock: boolean }
@@ -570,6 +588,8 @@ export type ShippingQuote = {
   collectionDate: string | null
   arrivalFrom: string | null
   arrivalTo: string | null
+  /** A pre-order sent after the season: the shop shows the month of `collectionDate`, not the dates. */
+  preorder?: boolean
 }
 
 /** A stall day the customer can pick a web order up at (painting happens before it). */
@@ -597,6 +617,10 @@ export type ShopCheckoutInput = {
   deliveryDate?: string | null
   /** Latest estimated arrival date confirmed by the customer, required for Post shipping. */
   expectedArrivalTo?: string | null
+  /** The customer was offered a pre-order (no date shown) and agreed to it. */
+  preorder?: boolean
+  /** The shipping month the pre-order was shown with ("2027-03"); a later month is asked again. */
+  expectedShipMonth?: string
   deliveryKind?: DeliveryKind
   marketDayId?: string
   /** Arrival time at the stall ('HH:mm'), market pickup only. */

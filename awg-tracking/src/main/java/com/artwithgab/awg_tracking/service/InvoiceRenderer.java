@@ -78,8 +78,13 @@ public class InvoiceRenderer {
             line(b, en ? "   Item total" : "   Positionssumme", money(item.getCost(), en));
             String date = DATE.format(item.getHandoffDate());
             if (item.getDeliveryKind() == DeliveryKind.POST) {
-                b.append(en ? "   Estimated delivery " : "   Zustellung voraussichtlich ")
-                        .append(AustrianPost.arrivalRange(item.getArrivalFrom(), item.getArrivalTo(), en)).append('\n');
+                if (item.getOrder().isPreorder() && !item.isHandedOver()) {
+                    // A pre-order names its shipping month only.
+                    b.append(en ? "   Shipping " : "   Versand ").append(AustrianPost.shipsFrom(item.getHandoffDate(), en)).append('\n');
+                } else {
+                    b.append(en ? "   Estimated delivery " : "   Zustellung voraussichtlich ")
+                            .append(AustrianPost.arrivalRange(item.getArrivalFrom(), item.getArrivalTo(), en)).append('\n');
+                }
             } else if (item.getDeliveryKind() == DeliveryKind.DELIVERY) {
                 line(b, en ? "   Vienna delivery" : "   Lieferung in Wien", date + " "
                         + TIME.format(props.shop().deliveryWindowStart()) + "–" + TIME.format(props.shop().deliveryWindowEnd()));

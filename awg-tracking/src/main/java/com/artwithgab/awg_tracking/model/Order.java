@@ -130,6 +130,10 @@ public class Order {
     @Column(name = "confirmation_sent", nullable = false)
     private boolean confirmationSent = false;
 
+    /** Taken as a pre-order after the season: until it ships the customer is told the month, not a delivery date. */
+    @Column(nullable = false)
+    private boolean preorder = false;
+
     /** A paid online payment staff must check in Stripe; "Mark reviewed" clears it. */
     @Column(nullable = false)
     private boolean onlinePaymentReview = false;

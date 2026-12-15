@@ -1,5 +1,11 @@
 # Tareas AWG
 
+## Sábado 12 dic (lo primero)
+
+- [x] **Desplegado el 12 dic 00:27 (`e516a02`)** por orden del dueño: Sales sin cancelados, con «Total · n sales», filtros Due y Cancelled y botón Clear (PR #41). Detalle en AGENTS.md.
+- [ ] **Dueño:** aprobar la mezcla del PR #41 en `main` (producción ya corre ese commit).
+- [ ] **Dueño:** 4 pedidos cancelados conservan dinero recibido (Sales → Payment «Cancelled», filas «Cancelled · €x paid»): comprobar si falta algún reembolso.
+
 ## Viernes 11 dic (lo primero)
 
 - [x] **Mezclado y desplegado el 11 dic 23:12 (`346bd07`)** por orden del dueño: PR #37 (correos), #39 (Track y pie), #38 (huecos por cantidad) y #40 (la tienda web pinta en el hueco más temprano). Detalle en AGENTS.md.
@@ -102,3 +108,12 @@ Contexto y porqué en [AGENTS.md → Estado y siguientes tareas](../AGENTS.md#es
 - [ ] **Asesor · Datenschutz:** revisar si corresponde mencionar el Data Privacy Framework (DPF) de Cloudflare.
 - [x] **Stripe (dueño 2026-11-22):** claves live desde el 23 nov; configuración live de «Send link» terminada el 11 dic y un pago real verificado (`AWGSSEVCZ`). La compra con 4242 en modo de pruebas se verificó antes (`AWG5CFZGE`).
 - [ ] **Mercados:** decidir si hace falta un campo opcional de dirección para el enlace de Google Maps. Actualmente se busca el nombre del mercado en Viena.
+
+## Preventa (2026-12-14)
+
+- [ ] Dueño: tras desplegar, poner en Stock → «Web shop pre-order» la fecha en que Gaby vuelve a pintar (1 mar 2027) y contar las bases que se venden en preventa. Entra sola al llenarse la temporada o pasar Navidad; «Start now» la enciende ya.
+- [ ] Asesor: ¿los AGB deben nombrar el plazo de entrega de los pedidos en preventa (la web solo dice el mes de envío, «ab März 2027»)?
+- [ ] Ficha de staff y Deliveries: marcar los pedidos en preventa (`OrderDto.preorder` ya existe).
+- [ ] Antes de enero: Painting days y Statistics terminan en `SHOP_SEASON_END` (24 dic); permitir planificar los días de pintura de la preventa.
+- [ ] Sitio de arte de Gaby en artwithgab.com (Home nuevo, galería; las Kugeln como sección de temporada): diseño sin empezar.
+

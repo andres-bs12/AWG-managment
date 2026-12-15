@@ -1,0 +1,13 @@
+.card {
+  text-align: center;
+}
+
+.hint {
+  margin-inline: auto;
+}
+
+.actions {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}

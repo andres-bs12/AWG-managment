@@ -332,6 +332,8 @@
   /* New sale slots: a tile with the ornament's photo and how it leaves; on phones only the photo. */
   --size-staff-sale-tile: 200px;
   --size-staff-sale-photo: 40px;
+  /* Sales rows: the amount column fits "Cancelled · €1,234.56 paid" on one line, the same in every row. */
+  --size-staff-sale-amount: 11.5rem;
   --size-staff-sale-photo-phone: 48px;
   --size-staff-sale-dot: 14px;
   --type-staff-figure-size: 1.75rem;

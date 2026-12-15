@@ -66,6 +66,7 @@ export function InventoryPage() {
     {prices && <div className={styles.list}>
       <PricesCard initial={prices} onSaved={() => setPricesVersion(n => n + 1)} />
       <CollectionOverridesCard refreshKey={pricesVersion} />
+      <PreorderCard initial={prices.preorderPaintFrom ?? null} initialNow={!!prices.preorderNow} />
       {colors.some(color => !legacy(color)) && <h2>Custom bases</h2>}
       {colorCards(false)}
       {colors.some(legacy) && <><h2>No longer sold</h2>{colorCards(true)}</>}
@@ -398,6 +399,67 @@ function PricesCard({ initial, onSaved }: { initial: Prices; onSaved: () => void
         void flush()
       }}>Retry</Button>}
     </p>}
+  </article>
+}
+
+/**
+ * Web shop pre-orders. With a date they take over on their own once the season has no room left or is over;
+ * "Start now" switches the public site to "sold out" at once.
+ */
+function PreorderCard({ initial, initialNow }: { initial: string | null; initialNow: boolean }) {
+  const clock = useStaffClock()
+  const [saved, setSaved] = useState(initial)
+  const [now, setNow] = useState(initialNow)
+  const [dateInput, setDateInput] = useState(initial ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  // What the public shop is doing right now: with a date saved the pre-orders start on their own.
+  const [live, setLive] = useState(false)
+  useEffect(() => {
+    let active = true
+    api.shop.getConfig().then(config => { if (active) setLive(config.enabled && !!config.preorderFrom) }).catch(() => {})
+    return () => { active = false }
+  }, [saved, now])
+
+  async function save(paintFrom: string | null, startNow: boolean) {
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      const updated = await api.prices.setPreorder(paintFrom, startNow)
+      const next = updated.preorderPaintFrom ?? null
+      setSaved(next)
+      setNow(!!next && !!updated.preorderNow)
+      setDateInput(next ?? '')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the pre-order.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <article className={styles.stockCard} aria-labelledby="preorder-heading">
+    <h2 id="preorder-heading">Web shop pre-order</h2>
+    <p className={styles.hint} role="status">{!saved ? 'Off' : now ? 'On' : live ? 'On: the season is full' : 'Starts when the season is full'}</p>
+    <div className={styles.overrideForm}>
+      <div className={styles.priceField}>
+        <label htmlFor="preorder-date">Painting starts</label>
+        <input
+          id="preorder-date"
+          type="date"
+          className={styles.dateInput}
+          value={dateInput}
+          min={clock.date}
+          disabled={busy}
+          onChange={event => { setDateInput(event.target.value); setError('') }}
+        />
+      </div>
+      <div className={styles.overrideButtons}>
+        <Button tone="staff" variant="secondary" disabled={busy || !dateInput || dateInput === saved} onClick={() => void save(dateInput, now)}>{saved ? 'Change date' : 'Save date'}</Button>
+        {saved && !now && <Button tone="staff" variant="secondary" disabled={busy || dateInput !== saved} onClick={() => void save(saved, true)}>Start now</Button>}
+        {saved && <Button tone="staff" variant="secondary" disabled={busy} onClick={() => void save(null, false)}>Turn off</Button>}
+      </div>
+    </div>
+    {error && <p className={styles.error} role="alert">{error}</p>}
   </article>
 }
 

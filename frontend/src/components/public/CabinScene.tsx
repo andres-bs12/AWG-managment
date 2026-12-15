@@ -3,6 +3,8 @@ import styles from './CabinScene.module.css'
 
 type Props = {
   title: string
+  /** Sold out: a red board hangs from the head beam over the shelves, as at a real market stall. */
+  sign?: { title: string; line: string }
 }
 
 const BUNTING = ['var(--berry)', 'var(--gold)', 'var(--green-bright)', 'var(--gift-blue)', 'var(--berry)', 'var(--gold)']
@@ -26,10 +28,10 @@ const TOP_SHELF = [
   { x: 288, body: '#e0473f', shine: '#ffb9b3' },
 ]
 
-export function CabinScene({ title }: Props) {
+export function CabinScene({ title, sign }: Props) {
   return (
     <div className={styles.wrap}>
-      <svg className={styles.svg} viewBox="0 0 420 332" role="img" aria-label={title}>
+      <svg className={styles.svg} viewBox="0 0 420 332" role="img" aria-label={sign ? `${title}. ${sign.title}. ${sign.line}` : title}>
         {/* flat snow ledge: straight full-width bottom edge at y=332, gently rounded top */}
         <path d="M-10 332 V322 Q40 314 120 316 Q210 318 300 316 Q380 314 430 322 V332 Z" fill="#f2f8ff" />
         {/* flat contact shadow right under the stall */}
@@ -222,6 +224,16 @@ export function CabinScene({ title }: Props) {
         <SittingCat x={96} y={236} width={40} height={40} />
         <SittingDog x={84} y={281} width={46} height={46} />
         <Painter x={350} y={248} width={69} height={79} />
+      {sign && (
+          <g className={styles.sign} data-sold-out-sign>
+            <path d="M150 170 V196 M270 170 V192" stroke="#4a2a14" strokeWidth="2.5" strokeLinecap="round" />
+            <g transform="rotate(-3 210 220)">
+              <rect x="118" y="192" width="184" height="58" rx="8" fill="#c8322d" stroke="#fff8ee" strokeWidth="4" />
+              <text x="210" y="220" textAnchor="middle" className={styles.signTitle} textLength={sign.title.length > 10 ? 150 : undefined} lengthAdjust="spacingAndGlyphs">{sign.title}</text>
+              <text x="210" y="240" textAnchor="middle" className={styles.signLine}>{sign.line}</text>
+            </g>
+          </g>
+        )}
       </svg>
     </div>
   )
