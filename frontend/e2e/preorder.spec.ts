@@ -178,7 +178,6 @@ test('staff see pre-orders in their own list, with payment and parcel filters', 
   await expect(list.getByRole('link')).toHaveCount(1)
   await expect(list).toContainText('Paula Preorder')
   await expect(list).toContainText('Ships March 2027')
-  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/preorders-${test.info().project.name}.png` })
   // The season's sales are not pre-orders; in Sales the pre-order is named as one.
   await page.goto('/staff/sales?q=Paula')
   await expect(page.getByRole('list', { name: 'Sales results' })).toContainText('Web shop · Pre-order')
@@ -192,6 +191,5 @@ test('staff see pre-orders in their own list, with payment and parcel filters', 
   await list.getByRole('link').click()
   await expect(page.getByText('Pre-order', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Pre-orders' })).toBeVisible()
-  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/preorder-order-${test.info().project.name}.png` })
   await axe(page)
 })
