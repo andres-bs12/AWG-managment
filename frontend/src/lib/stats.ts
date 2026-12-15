@@ -1,4 +1,4 @@
-import type { Order, OrderItem, Stats, StatsFunnelStage } from '../domain/types.ts'
+import type { Attribution, Order, OrderItem, Stats, StatsFunnelStage } from '../domain/types.ts'
 import { marketOrnamentParts } from '../domain/marketStock.ts'
 
 export type StatsPeriod = 'today' | 'week' | 'month' | 'season'
@@ -99,6 +99,38 @@ const round2 = (n: number) => Math.round(n * 100) / 100
  * Same aggregation as the backend StatsService, for the mock API. `viennaDay` maps an order's
  * creation instant to its Vienna calendar date; `received` gives the amount paid so far.
  */
+/**
+ * Paid web orders grouped by where they came from: the UTM source, else the referring host, else "direct", with
+ * the campaign when there was one. Most orders first, then most revenue. Mirrors the server's StatsService.
+ */
+/** "instagram · preorder-2027"; a visit with no tags or referrer reads "Direct". */
+export function sourceLabel(source: string, campaign?: string | null): string {
+  const name = source === 'direct' ? 'Direct' : source
+  return campaign ? `${name} · ${campaign}` : name
+}
+
+/** One line for the order page: "instagram · paid_social · preorder-2027", or the referring host. */
+export function attributionLabel(a: Attribution): string {
+  const source = a.source ?? a.referrerHost
+  return [source, a.medium, a.campaign].filter(Boolean).join(' · ') || a.landingPath || 'a link'
+}
+
+export function webSourceRows(sold: Order[]): NonNullable<Stats['webSources']> {
+  const groups = new Map<string, { source: string; campaign: string | null; orders: number; revenue: number }>()
+  for (const order of sold) {
+    if (order.source !== 'web') continue
+    const a = order.attribution
+    const source = a?.source ?? a?.referrerHost ?? 'direct'
+    const campaign = a?.campaign ?? null
+    const key = `${source}\u0000${campaign ?? ''}`
+    const row = groups.get(key) ?? { source, campaign, orders: 0, revenue: 0 }
+    row.orders++
+    row.revenue = round2(row.revenue + order.total)
+    groups.set(key, row)
+  }
+  return [...groups.values()].sort((a, b) => b.orders - a.orders || b.revenue - a.revenue)
+}
+
 export function aggregateStats(input: {
   from: string; to: string
   orders: Order[]; items: OrderItem[]; metrics: MetricRow[]
@@ -153,6 +185,8 @@ export function aggregateStats(input: {
   const marketSales = [...marketCounts.values()].sort((a, b) =>
     b.count - a.count || a.color.localeCompare(b.color) || a.finish.localeCompare(b.finish))
 
+  const webSources = webSourceRows(sold)
+
   const total = (event: string, test: (row: MetricRow) => boolean = () => true) => metrics.filter(row => row.event === event && test(row)).reduce((sum, row) => sum + row.count, 0)
   const errors = new Map<string, number>()
   for (const row of metrics) if (row.event === 'buy_validation_error') {
@@ -170,7 +204,7 @@ export function aggregateStats(input: {
       averageOrder: sold.length ? round2(revenue / sold.length) : 0,
       cancelled: created.length - active.length, checkoutsInProgress: active.length - sold.length,
     },
-    bySource, daily, colors, marketSales,
+    bySource, daily, colors, marketSales, webSources,
     delivery: { market: items.filter(item => item.delivery.kind === 'market').length, vienna: items.filter(item => item.delivery.kind === 'vienna').length, post: items.filter(item => item.delivery.kind === 'post').length },
     web: {
       homeViews: total('home_view'), buyViews: total('buy_view'), trackViews: total('track_view'), formViews: total('form_view'),

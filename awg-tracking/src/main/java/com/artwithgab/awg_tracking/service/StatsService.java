@@ -109,7 +109,25 @@ public class StatsService {
             return new StatsDto.ColorRow(key[0], key[1], e.getValue());
         }).sorted(Comparator.comparingInt(StatsDto.ColorRow::count).reversed()).toList();
 
-        return new StatsDto(from.toString(), to.toString(), sales, bySource, daily, colors, delivery, web(rows), marketSales);
+        return new StatsDto(from.toString(), to.toString(), sales, bySource, daily, colors, delivery, web(rows), marketSales,
+                webSources(sold));
+    }
+
+    /** Paid web orders by source and campaign; see {@link StatsDto.WebSourceRow}. */
+    public static List<StatsDto.WebSourceRow> webSources(List<Order> sold) {
+        Map<List<String>, List<Order>> groups = new LinkedHashMap<>();
+        for (Order o : sold) {
+            if (o.getSource() != OrderSource.WEB) continue;
+            String source = o.getUtmSource() != null ? o.getUtmSource()
+                    : o.getReferrerHost() != null ? o.getReferrerHost() : "direct";
+            groups.computeIfAbsent(Arrays.asList(source, o.getUtmCampaign()), k -> new ArrayList<>()).add(o);
+        }
+        return groups.entrySet().stream()
+                .map(e -> new StatsDto.WebSourceRow(e.getKey().get(0), e.getKey().get(1), e.getValue().size(),
+                        sum(e.getValue().stream().map(Order::getTotal).toList())))
+                .sorted(Comparator.comparingInt(StatsDto.WebSourceRow::orders).reversed()
+                        .thenComparing(StatsDto.WebSourceRow::revenue, Comparator.reverseOrder()))
+                .toList();
     }
 
     private static StatsDto.Web web(List<BuyMetric> rows) {

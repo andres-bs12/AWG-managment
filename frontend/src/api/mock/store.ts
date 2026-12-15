@@ -2,6 +2,7 @@ import { paymentSummary } from '../../lib/paymentSummary'
 import { filterSales, viennaDate } from '../../lib/sales'
 import { readFormToken, rememberFormToken } from '../formTokens'
 import type {
+  Attribution,
   Prices, PricesUpdate,
   InventoryItem, OrnamentSize, PaintingDay, ShopCheckoutInput, ShopItemInput, ShippingQuote,
   MakeRoomInput, MakeRoomMove, MakeRoomResult, PostCollectionDay,
@@ -801,7 +802,7 @@ export function createMockCheckout(input: ShopCheckoutInput) {
   const order: Order = { id: orderId, customerId: customer.id, code, trackToken: uid('trk'), formToken: token, preorder: !!postQuote?.preorder,
     source: 'web', checkoutStatus: 'confirmed', paymentState: 'paid', paymentMethod: 'card', deliveryFee, amountPaid: total, total,
     createdAt: new Date().toISOString(), itemIds: items.map(item => item.id), handedOver: false, paymentEntries: [],
-    reviewedAt: null, needsReview: true }
+    reviewedAt: null, needsReview: true, attribution: input.attribution ?? null }
   for (const [id, count] of counts) inventory.find(row => row.id === id)!.quantity -= count
   state.customers.push(customer); state.orders.push(order); state.items.push(...items); state.blocks.push(...createdBlocks)
   // The mock checkout redirects directly to success, so it simulates confirmed payment.
@@ -810,15 +811,16 @@ export function createMockCheckout(input: ShopCheckoutInput) {
   return { orderCode: code, formToken: token, checkoutUrl: `/buy/thanks?code=${code}` }
 }
 
-export function abandonMockCheckout(code: string) {
+export function abandonMockCheckout(code: string): Attribution | null {
   const token = state.pendingCheckouts?.[code]
   const suppliedToken = readFormToken(code)
-  if (!token || suppliedToken !== token) return
+  if (!token || suppliedToken !== token) return null
   const order = state.orders.find(row => row.code === code && row.formToken === token)
-  if (!token || !order || order.paymentState !== 'unpaid') return
+  if (!token || !order || order.paymentState !== 'unpaid') return null
   delete state.pendingCheckouts![code]
   state.customers = state.customers.filter(row => row.id !== order.customerId)
   cancelOrder(order.id)
+  return order.attribution ?? null
 }
 
 export function mockLogin(email: string, password: string): { token: string; user: StaffUser } {

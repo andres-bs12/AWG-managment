@@ -6,5 +6,6 @@ Disallow: /form/
 Disallow: /track/
 Disallow: /buy/thanks
 Disallow: /waitlist/
+Disallow: /pay/
 
 Sitemap: https://artwithgab.com/sitemap.xml

@@ -30,7 +30,7 @@ import { handoffArrivalLabel, handoffLabel } from '../../lib/handoff'
 import { balanceLabel } from '../../lib/sendLink'
 import { formatEur } from '../../lib/money'
 import { paymentSummary } from '../../lib/paymentSummary'
-import { colorLabel, finishLabel } from '../../lib/stats'
+import { attributionLabel, colorLabel, finishLabel } from '../../lib/stats'
 import { TRACKING_NUMBER_REGEX } from '../../lib/postShipping'
 import styles from './OrderDetailPage.module.css'
 
@@ -262,7 +262,8 @@ function OrderDetail({ id }: { id: string }) {
       {/* Stall sales: the market the sale counts for is its own cell of the summary, changed from here (no panel below). */}
       {stallSale ? <SoldAtCell order={order} days={days} markets={markets} busy={busy}
         onSave={marketDayId => runAction(() => api.orders.setSaleMarket(id, marketDayId), 'Market changed.')} />
-      : <div><span>Sold at</span><div className={styles.cellRow}><strong>Web shop</strong></div></div>}
+      : <div><span>Sold at</span><div className={styles.cellRow}><strong>Web shop</strong></div>
+          {order.attribution ? <StaffText>{`From ${attributionLabel(order.attribution)}`}</StaffText> : null}</div>}
       <div><span>{remaining > 0 ? balanceLabel(Boolean(postItem)) : 'Total · paid'}</span>
         {/* Value on the left, its «Change» on the right: the same row in every cell of the summary. */}
         <div className={styles.cellRow}><a href="#payment-heading">{formatEur(remaining > 0 ? remaining : order.total, 'en')}</a>

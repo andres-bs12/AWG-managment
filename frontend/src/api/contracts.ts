@@ -1,5 +1,6 @@
 import type { MarketOrnament, MarketPaintStatus } from '../domain/marketStock'
 import type {
+  Attribution,
   InventoryItem, PaintingDay, Prices, PricesUpdate,
   AgendaDay,
   CapacityResult,
@@ -170,7 +171,8 @@ export type ShopService = {
   listPickupDays: (items: Pick<ShopItemInput, 'kind' | 'withName'>[]) => Promise<ShopPickupDay[]>
   /** Creates the order and a Stripe Checkout session; the browser then redirects to `checkoutUrl`. */
   checkout: (input: ShopCheckoutInput) => Promise<ShopCheckoutResult>
-  abandonCheckout: (code: string) => Promise<void>
+  /** Resolves to the abandoned order's source, so the retry keeps it. */
+  abandonCheckout: (code: string) => Promise<Attribution | null>
 }
 
 export type BuyMetric = { event: 'buy_view' | 'home_view' | 'track_view' | 'form_view' | 'buy_step' | 'buy_choice' | 'buy_photo_added' | 'buy_validation_error' | 'buy_pay_click' | 'buy_seq'; step?: 'design' | 'delivery' | 'details' | 'review'; field?: string; code?: 'required' | 'invalid'; value?: string }

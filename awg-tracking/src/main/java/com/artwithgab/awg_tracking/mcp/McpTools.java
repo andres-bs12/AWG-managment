@@ -77,6 +77,7 @@ public class McpTools {
     private final com.artwithgab.awg_tracking.service.CalendarService calendarService;
     private final com.artwithgab.awg_tracking.service.PaintingDayService paintingDayService;
     private final com.artwithgab.awg_tracking.service.PricingService pricingService;
+    private final com.artwithgab.awg_tracking.service.StatsService statsService;
     private final org.springframework.transaction.support.TransactionTemplate transactions;
     private final Clock clock;
     private final ZoneId zone;
@@ -89,7 +90,9 @@ public class McpTools {
                     com.artwithgab.awg_tracking.service.PaintingDayService paintingDayService,
                     com.artwithgab.awg_tracking.service.PricingService pricingService,
                     org.springframework.transaction.support.TransactionTemplate transactions,
-                    Clock clock, com.artwithgab.awg_tracking.config.AwgProperties props) {
+                    Clock clock, com.artwithgab.awg_tracking.config.AwgProperties props,
+                    com.artwithgab.awg_tracking.service.StatsService statsService) {
+        this.statsService = statsService;
         this.calendarService = calendarService;
         this.paintingDayService = paintingDayService;
         this.pricingService = pricingService;
@@ -113,7 +116,8 @@ public class McpTools {
                         schema(Map.of("query", str("Code, name or phone, e.g. 'Müller' or 'K7Q2'")), List.of("query")),
                         a -> orderService.search(requiredString(a, "query"))),
                 read("get_order", "Get order",
-                        "Full order by code (e.g. 'K7Q2ZX') or id: customer name and phone (customerPhone), items with size (big 10 cm or medium 8 cm), colour, finish, name, production and handover, painting blocks and payments.",
+                        "Full order by code (e.g. 'K7Q2ZX') or id: customer name and phone (customerPhone), items with size (big 10 cm or medium 8 cm), colour, finish, name, production and handover, painting blocks and payments. "
+                                + "A web order also has attribution: where the customer came from (UTM source, medium and campaign, referring site, first page), or null.",
                         schema(Map.of("code", str("Order code"), "id", str("Order UUID")), List.of()),
                         this::getOrder),
                 contact("get_customer_contact", "Customer contact",
@@ -148,6 +152,13 @@ public class McpTools {
                                 "to", str("YYYY-MM-DD, last day included; omit for today"),
                                 "source", str("stall or web; omit for both")), List.of()),
                         this::recentOrders),
+                read("get_sales_stats", "Sales statistics",
+                        "Statistics for a date range (Europe/Vienna, both days included), the same as the Statistics screen: revenue, received and still to collect, orders and ornaments, "
+                                + "stall vs web, where paid web orders came from (webSources: Instagram, Google, a campaign tag, or 'direct'), colours, pickup vs Post and website visits with the shop funnel. "
+                                + "Cancelled orders and unpaid web checkouts are not counted. Use it for 'how did we do this week' or 'which ads brought orders'.",
+                        schema(Map.of("from", str("YYYY-MM-DD, first day included; omit for the last 7 days"),
+                                "to", str("YYYY-MM-DD, last day included; omit for today")), List.of()),
+                        this::salesStats),
                 read("list_needs_attention", "Needs attention",
                         "Web orders waiting for Stripe confirmation or flagged for payment review.",
                         schema(Map.of(), List.of()),
@@ -448,6 +459,21 @@ public class McpTools {
         });
         log.info("MCP delete_market_day by staff user {}: market {} day {}", user.getId(), marketId, date);
         return McpSchema.CallToolResult.builder().addTextContent("Deleted. " + summary).build();
+    }
+
+    private Object salesStats(Map<String, Object> a) {
+        LocalDate today = LocalDate.now(clock.withZone(zone));
+        String fromText = optionalString(a, "from");
+        String toText = optionalString(a, "to");
+        LocalDate to = toText == null ? today : parseDate(toText, "to");
+        LocalDate from = fromText == null ? to.minusDays(6) : parseDate(fromText, "from");
+        if (from.isAfter(to)) throw new ToolInputException("The first day must not be after the last day.");
+        if (from.plusDays(400).isBefore(to)) throw new ToolInputException("Choose a range of at most 400 days.");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> out = json.convertValue(statsService.stats(from, to), LinkedHashMap.class);
+        // One row per day would flood the chat; the totals answer the question.
+        out.remove("daily");
+        return out;
     }
 
     private Object recentOrders(Map<String, Object> a) {

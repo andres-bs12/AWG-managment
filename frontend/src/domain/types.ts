@@ -163,9 +163,22 @@ export type SalesFilters = {
 export type SalesReceived = { card: number; cash: number; other: number; due: number; total: number; count: number }
 export type SalesPage = { orders: OrderSummary[]; page: number; size: number; totalElements: number; totalPages: number; received: SalesReceived }
 
+/** Where a web order came from: UTM tags of the link, referring host and first page. Every field is optional. */
+export type Attribution = {
+  source?: string
+  medium?: string
+  campaign?: string
+  content?: string
+  term?: string
+  referrerHost?: string
+  landingPath?: string
+}
+
 export type Order = {
   /** A web pre-order: painted and sent after the season. Absent with older servers. */
   preorder?: boolean
+  /** Where a web order came from; null or absent for stall sales and direct visits. */
+  attribution?: Attribution | null
   status?: 'ACTIVE' | 'CANCELLED'
   cancelledAt?: string | null
   cancellationReason?: string | null
@@ -629,6 +642,8 @@ export type ShopCheckoutInput = {
   items: ShopItemInput[]
   /** Language for customer e-mails. */
   locale?: 'de' | 'en'
+  /** Where the visitor came from (UTM tags, referring host, first page); omitted for direct visits. */
+  attribution?: Attribution
 }
 
 export type ShopCheckoutResult = { orderCode: string; formToken: string; checkoutUrl: string }
@@ -648,6 +663,8 @@ export type Stats = {
   daily: { date: string; orders: number; ornaments: number; revenue: number; visits: number }[]
   colors: { color: string; finish: string; count: number }[]
   marketSales: { color: string; finish: MarketFinishKey; count: number }[]
+  /** Paid web orders by where they came from ("direct" without a source). Absent with older servers. */
+  webSources?: { source: string; campaign: string | null; orders: number; revenue: number }[]
   delivery: { market: number; vienna: number; post: number }
   /** Anonymous page loads; no cookies. */
   web: {
