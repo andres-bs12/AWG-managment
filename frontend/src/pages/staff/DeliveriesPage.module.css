@@ -96,3 +96,23 @@
   .head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; }
   .head h1 { margin: 0; }
 }
+
+/* Sent / Delivered: when post.at was last read, and the button to read it now. */
+.checkBar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.checkBar .hint { margin: 0; }
+.lateNote { margin: 0; }
+.lateLink {
+  min-height: var(--size-control-staff);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--staff-danger);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.lateLink:focus-visible { outline: none; box-shadow: var(--focus); }
+/* A Post day that passed with parcels still at home. */
+.group h2[data-late='true'] { color: var(--staff-danger); }

@@ -214,6 +214,10 @@ export const httpApi: Api = {
     deleteMarket: (id) => request(`/api/markets/${enc(id)}`, { method: 'DELETE' }, staff),
     deleteMarketDay: (id) => request(`/api/market-days/${enc(id)}`, { method: 'DELETE' }, staff),
   },
+  shipments: {
+    list: () => request('/api/shipments', {}, staff),
+    check: () => request('/api/shipments/check', { method: 'POST' }, { ...staff, notify: false }),
+  },
   agenda: {
     listDays: async () => (await request<AgendaDay[]>('/api/agenda/days', {}, staff)).map(fixDay),
     getDay: async (date) => fixDay(await request<AgendaDay>(`/api/agenda/days/${enc(date)}`, {}, staff)),

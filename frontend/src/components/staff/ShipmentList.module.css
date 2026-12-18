@@ -1,0 +1,58 @@
+.list { display: grid; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
+
+.item {
+  display: grid;
+  border: var(--border-thin) solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--staff-surface);
+  overflow: hidden;
+}
+/* The same red as a late session on the Agenda board. */
+.item[data-tone='attention'] { border-color: var(--staff-danger); background: var(--color-error-surface); }
+
+.row {
+  display: grid;
+  gap: var(--space-1);
+  min-height: var(--size-control-staff);
+  padding: var(--space-4);
+  color: var(--staff-ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) {
+  .row:hover { background: var(--color-selection-hover); }
+}
+.row:focus-visible { outline: none; box-shadow: var(--focus); }
+
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.head strong { min-width: 0; }
+.meta { color: var(--staff-muted); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); }
+
+.tag {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--staff-slot-idle);
+  color: var(--staff-slot-idle-ink);
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+}
+.tag[data-tone='moving'] { background: var(--staff-slot-painting); color: var(--staff-slot-painting-ink); }
+.tag[data-tone='delivered'] { background: var(--staff-slot-ready); color: var(--staff-slot-ready-ink); }
+.tag[data-tone='attention'] { background: var(--staff-danger); color: var(--color-on-primary); }
+
+/* A separate link: an anchor cannot sit inside the row's link. A full-height touch target under the row. */
+.track {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-control-staff);
+  padding: 0 var(--space-4);
+  border-top: var(--border-thin) solid var(--staff-line);
+  color: var(--staff-btn);
+  font-size: var(--type-staff-meta-size);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.track:focus-visible { outline: none; box-shadow: var(--focus); }

@@ -237,3 +237,8 @@ The pre-order checkout also sends `expectedShipMonth` (`"2027-03"`, the month sh
 While a pre-order has not been handed to the Post, the public track view carries no planned day: `when.date` is the first of the shipping month, and `arrivalFrom`/`arrivalTo`/`delivery.deliveryDate` are null. The customer form (`GET /api/forms/{token}`) follows the same rule for `handoffs` and the items' `delivery`. On hand-over the hand-off day and the arrival range are counted from that day; undoing it puts the ornament back on what is still to leave, or on the next collection. A closed shop reports `preorderFrom` only when staff started pre-orders.
 
 A pre-order sets `orders.preorder`; `OrderDto.preorder` exposes it, and `TrackWhen.preorder` is true until the parcel is handed to the Post. Customer e-mails and the payment confirmation then say "Versand ab März 2027" instead of the arrival range. Staff sales and the staff Post cutoff are unchanged.
+
+## Post shipments (2026-12-18, Flyway V29)
+
+- `GET /api/shipments` → `{ today, lateToShip, checkedAt, sent: Row[], delivered: Row[] }`. `Row`: `orderId, code, customerName, ornaments, city` (postcode and city), `sentOn, trackingNumber, trackingUrl, statusKey` (post.at key: `inDistribution`, `readyForPickUp`, `delivered`…), `status` (staff text), `statusPlace, statusAt, checkedAt, deliveredAt, attention` (no number, customer not reached or waiting at a post office). `lateToShip`: orders whose Post day passed and are still at home.
+- `POST /api/shipments/check` asks post.at first (skipped within 2 minutes of the last check) and returns the same body. The mock never knows a state (`status` null, `delivered` empty).

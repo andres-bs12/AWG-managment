@@ -197,6 +197,8 @@ export type Api = {
   }
   paintingDays: { list: (from: string, to: string) => Promise<PaintingDay[]>; update: (date: string, open: boolean | undefined, settings?: { openHour?: number; closeHour?: number; paintingMarketId?: string | null }) => Promise<PaintingDay> }
   shipping: ShippingService
+  /** Parcels sent by Post with their post.at state; `check` asks post.at now (the server limits how often). */
+  shipments: { list: () => Promise<import('../domain/types').Shipments>; check: () => Promise<import('../domain/types').Shipments> }
   auth: AuthService
   markets: MarketService
   agenda: AgendaService

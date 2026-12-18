@@ -94,6 +94,44 @@ public class NotificationService {
         sendHtml(event.email(), rendered.subject(), rendered.text(), rendered.html(), properties.mail().replyTo());
     }
 
+    /**
+     * One e-mail to the owners when Post parcels changed state (PostTrackingService): what changed, what needs someone
+     * (a parcel waiting at a post office) and how many parcels are late to hand to Post.
+     */
+    @Async("notificationExecutor")
+    public void sendShipmentUpdate(java.util.List<PostTrackingService.Change> changes, int lateToShip, String link, java.time.ZoneId zone) {
+        var when = java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm", java.util.Locale.UK).withZone(zone);
+        long delivered = changes.stream().filter(c -> "Delivered".equals(c.after())).count();
+        long attention = changes.stream().filter(PostTrackingService.Change::attention).count();
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        if (delivered > 0) parts.add(delivered + " delivered");
+        if (attention > 0) parts.add(attention + " need" + (attention == 1 ? "s" : "") + " attention");
+        long other = changes.size() - delivered - attention;
+        if (other > 0) parts.add(other + " on the way");
+        String subject = "Post parcels: " + String.join(", ", parts);
+        StringBuilder text = new StringBuilder();
+        StringBuilder html = new StringBuilder("<!doctype html><html><body style=\"font-family:Arial,sans-serif;color:#1f2937\">"
+                + "<h2 style=\"margin:0 0 12px\">Post parcels</h2><ul style=\"padding-left:18px\">");
+        for (var c : changes) {
+            String detail = java.util.stream.Stream.of(c.at() == null ? null : when.format(c.at()), c.place())
+                    .filter(v -> v != null && !v.isBlank()).collect(java.util.stream.Collectors.joining(", "));
+            String line = c.code() + " · " + c.customerName() + ": " + c.after() + (detail.isEmpty() ? "" : " (" + detail + ")")
+                    + (c.attention() ? " — needs attention" : "");
+            text.append("- ").append(line).append('\n');
+            html.append("<li style=\"margin:6px 0").append(c.attention() ? ";color:#b42318;font-weight:bold" : "").append("\">")
+                    .append(org.springframework.web.util.HtmlUtils.htmlEscape(line)).append("</li>");
+        }
+        html.append("</ul>");
+        if (lateToShip > 0) {
+            String late = lateToShip + (lateToShip == 1 ? " order is" : " orders are") + " late to hand to Post.";
+            text.append('\n').append(late).append('\n');
+            html.append("<p style=\"color:#b42318\">").append(late).append("</p>");
+        }
+        text.append('\n').append("Open the list: ").append(link).append('\n');
+        html.append("<p><a href=\"").append(org.springframework.web.util.HtmlUtils.htmlEscape(link)).append("\">Open the list</a></p></body></html>");
+        for (String owner : properties.mail().ownerEmails()) sendHtml(owner, subject, text.toString(), html.toString(), null);
+    }
+
     /** HTML mail with a plain-text alternative, sent as "ArtWithGab <from>". */
     private void sendHtml(String recipient, String subject, String text, String html, String replyTo) {
         subject = header(subject);

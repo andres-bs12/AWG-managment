@@ -105,6 +105,39 @@ public class Order {
     @Column(length = 40)
     private String trackingNumber;
 
+    // ─── Post parcel status from post.at (PostTrackingService); cleared when the tracking number changes ─────
+
+    /** post.at's state key of the parcel, e.g. inDistribution, readyForPickUp, delivered; null until first checked. */
+    @Column(length = 40)
+    private String postStatusKey;
+
+    /** post.at's German label of that state ("In Verteilung"), shown to staff as Post writes it. */
+    @Column(length = 80)
+    private String postStatusLabel;
+
+    /** Where the latest event happened: a depot or post office ("PLZ 1210"), never the customer's address. */
+    @Column(length = 120)
+    private String postStatusPlace;
+
+    /** When the latest event happened, as post.at reports it. */
+    private Instant postStatusAt;
+
+    /** When the server last asked post.at about this parcel. */
+    private Instant postCheckedAt;
+
+    /** When post.at reported the parcel delivered; the server stops checking it. */
+    private Instant postDeliveredAt;
+
+    /** Forgets what post.at said: a new or removed tracking number is a different parcel. */
+    public void clearPostStatus() {
+        postStatusKey = null;
+        postStatusLabel = null;
+        postStatusPlace = null;
+        postStatusAt = null;
+        postCheckedAt = null;
+        postDeliveredAt = null;
+    }
+
     /** Language of customer e-mails, chosen by the customer in the shop or QR form ("de" or "en"). */
     @Column(nullable = false, length = 2)
     private String locale = "de";

@@ -540,7 +540,11 @@ public class OrderService {
             if (order.getAnonymizedAt() != null) {
                 throw new ConflictException("The shipment details have expired.").field("trackingNumber");
             }
-            order.setTrackingNumber(AustrianPost.trackingNumber(trackingNumber));
+            String number = AustrianPost.trackingNumber(trackingNumber);
+            // Post numbers are case-insensitive: only a different number is a different parcel.
+            boolean same = number == null ? order.getTrackingNumber() == null : number.equalsIgnoreCase(order.getTrackingNumber());
+            if (!same) order.clearPostStatus();
+            order.setTrackingNumber(number);
         }
         boolean paid = false;
         boolean confirmationOwed = false;
@@ -590,6 +594,8 @@ public class OrderService {
     }
 
     private boolean updateHandover(Order order) {
+        // A parcel taken back (undo, or an ornament back to painting) is followed again from scratch when it leaves.
+        if (!order.isPostShipped() && (order.getPostStatusKey() != null || order.getPostDeliveredAt() != null)) order.clearPostStatus();
         boolean complete = !order.getOrderItems().isEmpty() && order.getOrderItems().stream().allMatch(OrderItem::isHandedOver);
         boolean changed = order.isHandedOver() != complete;
         order.setHandedOver(complete);

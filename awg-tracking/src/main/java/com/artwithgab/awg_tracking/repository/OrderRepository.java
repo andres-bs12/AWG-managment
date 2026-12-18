@@ -102,4 +102,21 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, org.springf
     @Query("select distinct o from Order o left join fetch o.orderItems where o.createdAt >= :from and o.createdAt < :to")
     List<Order> findCreatedBetween(@org.springframework.data.repository.query.Param("from") Instant from,
                                    @org.springframework.data.repository.query.Param("to") Instant to);
+
+    /** Active orders with a Post item already handed to Post (the parcel, or part of it, left). */
+    @Query("select distinct o from Order o left join fetch o.customer join o.orderItems i where o.status <> 'CANCELLED'"
+            + " and o.anonymizedAt is null and i.deliveryKind = com.artwithgab.awg_tracking.enums.DeliveryKind.POST and i.handedOver = true")
+    List<Order> findPostHandedOver();
+
+    /** Active orders with a Post item still not handed to Post whose collection day is before {@code day}. */
+    @Query("select distinct o from Order o join o.orderItems i where o.status <> 'CANCELLED' and o.anonymizedAt is null"
+            + " and i.deliveryKind = com.artwithgab.awg_tracking.enums.DeliveryKind.POST and i.handedOver = false and i.handoffDate < :day")
+    List<Order> findPostNotHandedBefore(@org.springframework.data.repository.query.Param("day") java.time.LocalDate day);
+
+    List<Order> findByTrackingNumberIgnoreCaseAndStatusNot(String trackingNumber, String status);
+
+    /** Active orders with a Post item still not handed to Post (any day). */
+    @Query("select distinct o from Order o left join fetch o.customer join o.orderItems i where o.status <> 'CANCELLED' and o.anonymizedAt is null"
+            + " and i.deliveryKind = com.artwithgab.awg_tracking.enums.DeliveryKind.POST and i.handedOver = false")
+    List<Order> findPostNotHanded();
 }

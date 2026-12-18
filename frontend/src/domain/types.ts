@@ -362,6 +362,37 @@ export type LeftToPaintRow = {
 export type PostCutoff = { lastPaintDate: string | null; collectionDate: string | null; lastArrival: string }
 
 /** `today` is the Vienna date the rows were read on. `postCutoff` is optional with older servers. */
+/**
+ * A parcel that left by Post. `status` is post.at's state in staff words ("On the way"), null until post.at knows the
+ * number. `attention`: no tracking number, customer not reached, or waiting at a post office.
+ */
+export interface ShipmentRow {
+  orderId: string
+  code: string
+  customerName: string
+  ornaments: number
+  city: string | null
+  sentOn: string | null
+  trackingNumber: string | null
+  trackingUrl: string | null
+  statusKey: string | null
+  status: string | null
+  statusPlace: string | null
+  statusAt: string | null
+  checkedAt: string | null
+  deliveredAt: string | null
+  attention: boolean
+}
+
+/** Sent and Delivered Post lists; `lateToShip` counts orders whose Post day passed and are still at home. */
+export interface Shipments {
+  today: string
+  lateToShip: number
+  checkedAt: string | null
+  sent: ShipmentRow[]
+  delivered: ShipmentRow[]
+}
+
 export type LeftToPaint = { today: string; rows: LeftToPaintRow[]; postCutoff?: PostCutoff | null }
 
 export type AgendaDay = {

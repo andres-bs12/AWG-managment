@@ -175,6 +175,7 @@ export async function httpFixture(page: Page, options: FixtureOptions = {}) {
     }
     // Agenda reads the number for its "Left to paint" button; a spec that needs rows routes this path itself.
     if (path === '/api/agenda/left-to-paint') return json(route, { today, rows: [] })
+    if (path === '/api/shipments' || path === '/api/shipments/check') return json(route, { today, lateToShip: 0, checkedAt: null, sent: [], delivered: [] })
     if (path === '/api/agenda/capacity') return json(route, { ok: true, slot: { date: today, startHour: 13, endHour: 14 }, remainingHours: 4, message: 'Available' })
     if (path === '/api/agenda/move-suggestion') return json(route, null)
     if (path === '/api/orders/search') { searches.push(url.searchParams.get('q') ?? ''); return json(route, [...records.values()].map(row => summary(row))) }

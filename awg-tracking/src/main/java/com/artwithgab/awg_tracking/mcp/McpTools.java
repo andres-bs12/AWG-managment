@@ -78,6 +78,8 @@ public class McpTools {
     private final com.artwithgab.awg_tracking.service.PaintingDayService paintingDayService;
     private final com.artwithgab.awg_tracking.service.PricingService pricingService;
     private final com.artwithgab.awg_tracking.service.StatsService statsService;
+    private final com.artwithgab.awg_tracking.service.PostTrackingService postTracking;
+    private final com.artwithgab.awg_tracking.service.PackingService packing;
     private final org.springframework.transaction.support.TransactionTemplate transactions;
     private final Clock clock;
     private final ZoneId zone;
@@ -91,8 +93,12 @@ public class McpTools {
                     com.artwithgab.awg_tracking.service.PricingService pricingService,
                     org.springframework.transaction.support.TransactionTemplate transactions,
                     Clock clock, com.artwithgab.awg_tracking.config.AwgProperties props,
-                    com.artwithgab.awg_tracking.service.StatsService statsService) {
+                    com.artwithgab.awg_tracking.service.StatsService statsService,
+                    com.artwithgab.awg_tracking.service.PostTrackingService postTracking,
+                    com.artwithgab.awg_tracking.service.PackingService packing) {
         this.statsService = statsService;
+        this.postTracking = postTracking;
+        this.packing = packing;
         this.calendarService = calendarService;
         this.paintingDayService = paintingDayService;
         this.pricingService = pricingService;
@@ -159,6 +165,36 @@ public class McpTools {
                         schema(Map.of("from", str("YYYY-MM-DD, first day included; omit for the last 7 days"),
                                 "to", str("YYYY-MM-DD, last day included; omit for today")), List.of()),
                         this::salesStats),
+                read("list_shipments", "Post shipments",
+                        "Post parcels in three lists. toShip: orders still at home with their Post day, late (the day passed), ready (every ornament painted), "
+                                + "postcode and city. sent: parcels handed to Post and not delivered, with the tracking number, post.at link and the state post.at last reported "
+                                + "(status, place, time; attention=true when there is no tracking number, the customer was not reached or the parcel waits at a post office). "
+                                + "delivered: parcels post.at reported delivered. The server checks post.at at 9, 13 and 18 h; checkNow=true checks first (at most every two minutes). "
+                                + "Use it to match a Post receipt the owner shows in the chat (names, postcodes, numbers) before set_tracking_number.",
+                        schema(Map.of("checkNow", Map.of("type", "boolean", "description", "true asks post.at now before answering")), List.of()),
+                        this::shipments),
+                write("set_tracking_number", "Set tracking number",
+                        "Saves the Post tracking number of ONE order (e.g. read from a Post receipt). If the parcel is not marked handed to Post yet, it is marked now: "
+                                + "the customer gets the 'on its way' e-mail with the post.at link (every ornament in it must be painted, the address set and the order paid). "
+                                + "If it already left, only the number is saved and no e-mail is sent. A number already saved on another order is allowed (two orders can travel in one parcel) and flagged in the preview. "
+                                + "Orders whose payment is in review are refused. "
+                                + "Without confirm=true it only returns a preview; call again with confirm=true after the owner agrees. For several parcels, show the owner all the previews first.",
+                        schema(Map.of(
+                                "orderCode", str("Order code, e.g. AWGK7Q2ZX"),
+                                "trackingNumber", str("Post parcel number, 8–40 letters or digits (spaces are removed)"),
+                                "confirm", confirmSchema()), List.of("orderCode", "trackingNumber")),
+                        this::setTrackingNumber),
+                read("find_painted_ornament", "Find painted ornament",
+                        "Whose is this ornament? Painted ornaments that have not left yet, searched by the pet's name, the name painted on the back or the customer's name (text, "
+                                + "accents and case ignored), and/or colour (red, green, beige, wine), finish (shiny, matte) and size (big, medium). Up to 20, earliest handoff first: "
+                                + "order code, customer, pet and back name, delivery (post, market or vienna) with its day and the market or the Post postcode and city, how many "
+                                + "ornaments leave together in that order (pack them together), whether it is paid and the staff note.",
+                        schema(Map.of(
+                                "text", str("Pet name, back name or customer name, e.g. 'Lola'"),
+                                "color", str("red, green, beige or wine"),
+                                "finish", str("shiny or matte"),
+                                "size", str("big or medium")), List.of()),
+                        this::findPainted),
                 read("list_needs_attention", "Needs attention",
                         "Web orders waiting for Stripe confirmation or flagged for payment review.",
                         schema(Map.of(), List.of()),
@@ -288,6 +324,88 @@ public class McpTools {
             log.info("MCP get_order with phone by staff user {} for order {}", currentStaff().getId(), orderId);
         }
         return out;
+    }
+
+    private Object shipments(Map<String, Object> a) {
+        var lists = Boolean.TRUE.equals(a.get("checkNow")) ? postTracking.checkNow() : postTracking.list();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("today", lists.today());
+        out.put("lateToShip", lists.lateToShip());
+        out.put("lastCheckedAt", lists.checkedAt());
+        out.put("toShip", postTracking.toShip());
+        out.put("sent", lists.sent());
+        out.put("delivered", lists.delivered());
+        return out;
+    }
+
+    private Object findPainted(Map<String, Object> a) {
+        String text = optionalString(a, "text");
+        String color = lower(optionalString(a, "color"));
+        String finish = lower(optionalString(a, "finish"));
+        String size = lower(optionalString(a, "size"));
+        if ("champagne".equals(color)) color = "beige";
+        if (text == null && color == null && finish == null && size == null) {
+            throw new ToolInputException("Give a pet or back name, a customer name, a colour, a finish or a size.");
+        }
+        if (text != null && com.artwithgab.awg_tracking.service.PackingService.fold(text).isEmpty()) throw new ToolInputException("Give a name with letters.");
+        if (color != null && !Set.of("red", "green", "beige", "wine", "grey", "white").contains(color)) throw new ToolInputException("Colour must be red, green, beige or wine.");
+        if (finish != null && !Set.of("shiny", "matte").contains(finish)) throw new ToolInputException("Finish must be shiny or matte.");
+        if (size != null && !Set.of("big", "medium").contains(size)) throw new ToolInputException("Size must be big or medium.");
+        var found = packing.findPainted(text, color, finish, size);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("count", found.size());
+        out.put("ornaments", found);
+        if (found.isEmpty()) out.put("note", "No painted ornament waiting to leave matches. Try fewer details, or search_orders for orders already handed over.");
+        return out;
+    }
+
+    private McpSchema.CallToolResult setTrackingNumber(Map<String, Object> a, StaffUser user) {
+        String number = requiredString(a, "trackingNumber").replaceAll("\\s+", "");
+        com.artwithgab.awg_tracking.support.AustrianPost.trackingNumber(number);
+        OrderDto order = orderService.getOrderByCode(requiredString(a, "orderCode"));
+        UUID orderId = UUID.fromString(order.id());
+        var bundle = orderService.getOrderBundle(orderId);
+        var post = bundle.items().stream().filter(i -> i.delivery() != null && i.delivery().kind() == DeliveryKind.POST).toList();
+        if (post.isEmpty()) throw new ToolInputException("Order " + order.code() + " has no Post parcel.");
+        // The staff app stops these before the hand-over dialog; the connector must too.
+        if (order.paymentReview() || order.onlinePaymentReview() || order.checkoutStatus() != null && !"confirmed".equalsIgnoreCase(order.checkoutStatus())) {
+            throw new ToolInputException("Order " + order.code() + " has a payment still to check in Stripe. Check it in the staff app first.");
+        }
+        var other = postTracking.trackingNumberUsedBy(number, order.code());
+        List<String> waiting = post.stream().filter(i -> !i.handedOver()).map(i -> i.id()).toList();
+        List<UUID> ids = (waiting.isEmpty() ? post.stream().map(i -> i.id()).toList() : waiting).stream().map(UUID::fromString).toList();
+        String customer = bundle.customer() == null || bundle.customer().name() == null || bundle.customer().name().isBlank() ? "customer pending" : bundle.customer().name();
+        int leaving = waiting.isEmpty() ? post.size() : waiting.size();
+        String who = order.code() + " (" + customer + ", " + leaving + (leaving == 1 ? " ornament" : " ornaments") + ")";
+        String what = waiting.isEmpty()
+                ? "Saves tracking number " + number + " on " + who + ". The parcel is already marked handed to Post: no e-mail is sent."
+                : "Marks the Post parcel of " + who + " handed to Post with tracking number " + number
+                        + ". The customer gets the 'on its way' e-mail with the post.at link.";
+        if (!isConfirmed(a)) {
+            dryRun(() -> {
+                orderService.setHandedOver(orderId, true, ids, number);
+                return null;
+            });
+            List<String> warnings = new ArrayList<>();
+            if (order.trackingNumber() != null && !order.trackingNumber().equalsIgnoreCase(number)) {
+                warnings.add("It replaces the number saved now: " + order.trackingNumber() + ".");
+                if ("delivered".equals(postTracking.reportedState(orderId))) {
+                    warnings.add("post.at already reported this parcel delivered; with the new number it is followed again from the start.");
+                }
+            }
+            other.ifPresent(code -> warnings.add("Order " + code + " already has this number: right only if both orders travel in one parcel."));
+            var address = post.stream().map(i -> i.delivery().address()).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            if (address != null) warnings.add("Ships to " + String.join(" ", java.util.stream.Stream.of(address.postalCode(), address.city())
+                    .filter(v -> v != null && !v.isBlank()).toList()) + ": compare it with the receipt.");
+            return preview(what, warnings);
+        }
+        orderService.setHandedOver(orderId, true, ids, number);
+        log.info("MCP set_tracking_number by staff user {} for order {}", user.getId(), orderId);
+        Map<String, Object> saved = new LinkedHashMap<>();
+        saved.put("orderCode", order.code());
+        saved.put("trackingNumber", number);
+        saved.put("trackingUrl", com.artwithgab.awg_tracking.support.AustrianPost.trackingUrl(number));
+        return done("Saved. " + what, saved);
     }
 
     private Object marketStock(Map<String, Object> a) {

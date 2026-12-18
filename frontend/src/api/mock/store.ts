@@ -2,7 +2,7 @@ import { paymentSummary } from '../../lib/paymentSummary'
 import { filterSales, viennaDate } from '../../lib/sales'
 import { readFormToken, rememberFormToken } from '../formTokens'
 import type {
-  Attribution,
+  Attribution, Shipments, ShipmentRow,
   Prices, PricesUpdate,
   InventoryItem, OrnamentSize, PaintingDay, ShopCheckoutInput, ShopItemInput, ShippingQuote,
   MakeRoomInput, MakeRoomMove, MakeRoomResult, PostCollectionDay,
@@ -2159,6 +2159,42 @@ export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: st
   if (complete !== order.handedOver) order.handedOverAt = complete ? new Date().toISOString() : undefined
   order.handedOver = complete
   emit()
+}
+
+/** Mirrors PostTrackingService.list without post.at: the mock never knows a parcel's state. */
+export function listShipments(): Shipments {
+  const today = mockTodayIso()
+  const rows: ShipmentRow[] = []
+  let lateToShip = 0
+  for (const order of state.orders) {
+    if (order.status === 'CANCELLED' || isCheckoutHold(order)) continue
+    const post = state.items.filter(i => i.orderId === order.id && i.delivery.kind === 'post')
+    if (!post.length) continue
+    const handed = (i: OrderItem) => i.handedOver ?? order.handedOver
+    if (post.some(i => !handed(i) && (i.delivery.deliveryDate ?? today) < today)) lateToShip++
+    if (!post.every(handed)) continue
+    const address = post.find(i => i.delivery.address)?.delivery.address
+    const city = [address?.postalCode, address?.city].filter(Boolean).join(' ')
+    rows.push({
+      orderId: order.id,
+      code: order.code,
+      customerName: state.customers.find(c => c.id === order.customerId)?.name ?? '',
+      ornaments: post.length,
+      city: city || null,
+      sentOn: order.handedOverAt ? viennaDate(order.handedOverAt) : post.map(i => i.delivery.deliveryDate ?? '').sort().at(-1) ?? null,
+      trackingNumber: order.trackingNumber ?? null,
+      trackingUrl: postTrackingUrl(order.trackingNumber),
+      statusKey: null,
+      status: null,
+      statusPlace: null,
+      statusAt: null,
+      checkedAt: null,
+      deliveredAt: null,
+      attention: !order.trackingNumber,
+    })
+  }
+  rows.sort((a, b) => Number(b.attention) - Number(a.attention) || (a.sentOn ?? '').localeCompare(b.sentOn ?? ''))
+  return { today, lateToShip, checkedAt: null, sent: rows, delivered: [] }
 }
 
 function hasPostAddress(items: OrderItem[]): boolean {
