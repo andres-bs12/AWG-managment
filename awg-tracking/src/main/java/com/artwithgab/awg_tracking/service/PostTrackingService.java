@@ -66,7 +66,7 @@ public class PostTrackingService {
     static final String READY_FOR_PICKUP = "readyForPickUp";
     /** The states of a parcel on its way to the customer. Any other key is a state the app has no name for. */
     static final Set<String> ON_COURSE = Set.of("aviso", "deliveryHandOver", "inDistribution", "inDelivery",
-            NOT_REACHABLE, READY_FOR_PICKUP, "delivered");
+            NOT_REACHABLE, READY_FOR_PICKUP, "delivered", Order.BY_HAND);
     private static final Map<String, String> STAFF_TEXT = Map.of(
             "aviso", "Announced",
             "deliveryHandOver", "Handed to Post",
@@ -74,7 +74,8 @@ public class PostTrackingService {
             "inDelivery", "Out for delivery",
             NOT_REACHABLE, "Not reached",
             READY_FOR_PICKUP, "At post office",
-            "delivered", "Delivered");
+            "delivered", "Delivered",
+            Order.BY_HAND, "By hand");
 
     /** Handed to the recipient in person: the after-delivery e-mail waits this long ("how do you like it?"). */
     static final Duration IN_PERSON_MAIL_AFTER = Duration.ofHours(3);
@@ -375,14 +376,17 @@ public class PostTrackingService {
         /** Collected by the customer at a Post branch. */
         POST_OFFICE,
         /** Delivered, Post does not say how. */
-        OTHER;
+        OTHER,
+        /** The owner brought it to the customer himself (no Post scan at all). */
+        BY_HAND;
 
         /** The customer holds it in their hands: they can already say how they like it. */
-        public boolean inHand() { return this == HAND || this == POST_OFFICE; }
+        public boolean inHand() { return this == HAND || this == POST_OFFICE || this == BY_HAND; }
     }
 
     /** What the public Track page says about the parcel (see TrackViewDto.parcelState). */
     public static String publicState(Order o) {
+        if (o.isDeliveredByHand()) return "delivered";
         if (o.isPostOffCourse() || o.getTrackingNumber() == null || o.getPostStatusKey() == null) return null;
         return switch (o.getPostStatusKey()) {
             case "delivered" -> "delivered";
@@ -395,6 +399,7 @@ public class PostTrackingService {
 
     /** Owner, 2026-12-19: the customer reads that it was delivered and how: in hand, in the letterbox or at the Post. */
     public static Delivery delivery(Order o) {
+        if (o.isDeliveredByHand()) return Delivery.BY_HAND;
         String detail = o.getPostStatusDetail() == null ? "" : o.getPostStatusDetail().toLowerCase(Locale.ROOT);
         // Post's own words first; only without them does "it waited at the post office" mean the customer fetched it.
         if (detail.contains("abgeholt")) return Delivery.POST_OFFICE;
@@ -559,7 +564,8 @@ public class PostTrackingService {
         // A parcel that came back was "delivered" to the sender: for the lists it has not arrived.
         Instant delivered = o.isPostOffCourse() ? null : o.getPostDeliveredAt();
         // (An unknown state is never "delivered": that key is known.)
-        boolean told = o.isPostNumberTold();
+        // By hand there is no number to tell: the thank-you e-mail is the only one.
+        boolean told = o.isPostNumberTold() || o.isDeliveredByHand();
         String mail = told && o.getPostDeliveryMailedAt() != null ? "delivery" : pickupMailed(o) ? "pickup" : null;
         Instant mailAt = "delivery".equals(mail) ? o.getPostDeliveryMailedAt() : "pickup".equals(mail) ? o.getPostPickupMailedAt() : null;
         String phone = o.getCustomer() == null || o.getCustomer().getPhone() == null || o.getCustomer().getPhone().isBlank()

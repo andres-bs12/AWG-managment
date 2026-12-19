@@ -112,7 +112,7 @@ public class CustomerMailComposer {
             case CANCELLED -> Template.CANCELLED;
             case POST_PICKUP -> Template.PICKUP;
             case POST_TRACKING, POST_TRACKING_CORRECTED -> Template.TRACKING;
-            case POST_DELIVERED -> Template.DELIVERED;
+            case POST_DELIVERED, POST_BY_HAND -> Template.DELIVERED;
             // Before the confirmation (held by Send link) an address e-mail would be the customer's first mail.
             case ADDRESS_CHANGED -> order.getDeliveryAddress() == null || (onlineHeld && !confirmedBefore) ? null : Template.ADDRESS;
             case FORM_SUBMITTED, PAYMENT_REVIEW, ONLINE_PAYMENT_REVIEW -> null;

@@ -409,6 +409,17 @@ test.describe('Agenda iPad', () => {
     await dueDialog.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(dueDialog).toHaveCount(0)
 
+    // By hand (owner, 2026-12-19): the same dialog, "By hand" already chosen, no tracking number, the rest collected at the door.
+    await unpaidCard.getByRole('button', { name: 'By hand', exact: true }).click()
+    const handDialog = page.getByRole('dialog', { name: 'Delivered by hand', exact: true })
+    await expect(handDialog.getByRole('radio', { name: 'By hand', exact: true })).toBeChecked()
+    await expect(handDialog.getByLabel('Post tracking number (optional)')).toHaveCount(0)
+    await expect(handDialog.getByRole('button', { name: 'Collect €37.00 & deliver by hand', exact: true })).toBeEnabled()
+    await handDialog.getByRole('radio', { name: 'Austrian Post', exact: true }).locator('..').click()
+    await expect(page.getByRole('dialog', { name: 'Handed to Post', exact: true }).getByLabel('Post tracking number (optional)')).toBeVisible()
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
     if (testInfo.project.name === 'ipadLandscape' || testInfo.project.name === 'staff-phone-360x640') {
       fs.mkdirSync(postShotsDir, { recursive: true })
       const tag = testInfo.project.name === 'ipadLandscape' ? 'ipad-1180' : 'phone-360'

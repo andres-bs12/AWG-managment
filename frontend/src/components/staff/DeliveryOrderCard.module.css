@@ -70,3 +70,16 @@
 .postActions > :first-child {
   margin: 0;
 }
+
+/* "Handed to Post" first and wider; "By hand" beside it (owner, 2026-12-19). Stacked on a phone. */
+.postButtons {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: var(--space-3);
+}
+
+@media (max-width: 479px) {
+  .postButtons {
+    grid-template-columns: 1fr;
+  }
+}

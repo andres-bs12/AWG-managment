@@ -240,7 +240,10 @@ public final class CustomerMailTemplates {
     public static Rendered delivered(View v, com.artwithgab.awg_tracking.service.PostTrackingService.Delivery how, int ornaments) {
         boolean en = v.en();
         boolean many = ornaments > 1;
-        String subject = (en ? "Your parcel was delivered · " : "Dein Paket wurde zugestellt · ") + v.code();
+        boolean byHand = how == com.artwithgab.awg_tracking.service.PostTrackingService.Delivery.BY_HAND;
+        // By hand (owner, 2026-12-19): no Post in it, only the thanks.
+        String subject = byHand ? (en ? "Thank you for your order · " : "Danke für deine Bestellung · ") + v.code()
+                : (en ? "Your parcel was delivered · " : "Dein Paket wurde zugestellt · ") + v.code();
         String pre = en ? (many ? "Tell me how you like your ornaments." : "Tell me how you like your ornament.")
                 : (many ? "Schreib mir, wie dir deine Kugeln gefallen." : "Schreib mir, wie dir deine Kugel gefällt.");
         Mail m = new Mail(en);
@@ -251,11 +254,14 @@ public final class CustomerMailTemplates {
             case PARCEL_BOX -> en ? "Austrian Post left your parcel in your parcel box." : "Die Post hat dein Paket in deine Empfangsbox gelegt.";
             case POST_OFFICE -> en ? "You collected your parcel at Austrian Post." : "Du hast dein Paket bei der Post abgeholt.";
             case OTHER -> en ? "Austrian Post delivered your parcel." : "Die Post hat dein Paket zugestellt.";
+            case BY_HAND -> en ? "Thank you for your order." : "Danke für deine Bestellung.";
         };
         m.text(arrived + (en ? " Just reply to this e-mail and tell me " + (many ? "how you like them." : "how you like it.")
                 : " Antworte einfach auf diese E-Mail und schreib mir, " + (many ? "wie sie dir gefallen." : "wie sie dir gefällt.")));
         m.text(en ? "Follow me on Instagram at " + INSTAGRAM_HANDLE + " and tag me in your photo once " + (many ? "they hang" : "it hangs") + " on the tree."
                 : "Folge mir auf Instagram unter " + INSTAGRAM_HANDLE + " und markiere mich auf deinem Foto, wenn " + (many ? "sie am Baum hängen." : "sie am Baum hängt."));
+        // By hand there was no "on its way" e-mail: this one confirms the payment, as every handover e-mail does.
+        if (byHand && v.paid().signum() > 0) { m.money(v, null); confirmation(m, v); }
         m.code(v);
         m.buttons(en ? "Follow on Instagram" : "Auf Instagram folgen", INSTAGRAM_URL, en ? "View order" : "Bestellung ansehen", v.trackUrl());
         m.sign();

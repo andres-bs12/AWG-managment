@@ -193,6 +193,16 @@ public class McpTools {
                                 "note", str("The note; empty removes it"),
                                 "confirm", confirmSchema()), List.of("orderCode", "note")),
                         this::setShipmentNote),
+                write("set_delivered_by_hand", "Delivered by hand",
+                        "The owner brought the Post parcel of ONE order to the customer himself (owner, 2026-12-19: a parcel without a tracking number is "
+                                + "delivered by hand). Works for a parcel still to ship (it must be painted and paid) and for one that left without a number. "
+                                + "It moves to Deliveries -> Post -> Delivered as 'By hand'; the customer gets only the thank-you e-mail (once), never the "
+                                + "'on its way with Austrian Post' e-mail. Refused if the parcel has a Post tracking number. "
+                                + "Without confirm=true it only returns a preview; call again with confirm=true after the owner agrees.",
+                        schema(Map.of(
+                                "orderCode", str("Order code, e.g. AWGK7Q2ZX"),
+                                "confirm", confirmSchema()), List.of("orderCode")),
+                        this::setDeliveredByHand),
                 read("find_painted_ornament", "Find painted ornament",
                         "Whose is this ornament? Painted ornaments that have not left yet, searched by the pet's name, the name painted on the back or the customer's name (text, "
                                 + "accents and case ignored), and/or colour (red, green, beige, wine), finish (shiny, matte) and size (big, medium). Up to 20, earliest handoff first: "
@@ -424,6 +434,39 @@ public class McpTools {
         String email = bundle.customer() == null ? null : bundle.customer().email();
         if (email == null || email.isBlank()) return "The customer has no e-mail on file: tell them the number yourself.";
         return "The customer gets the number by e-mail at the next check of post.at (within the hour), once post.at knows it; not if the parcel was already delivered.";
+    }
+
+    private McpSchema.CallToolResult setDeliveredByHand(Map<String, Object> a, StaffUser user) {
+        OrderDto order = orderService.getOrderByCode(requiredString(a, "orderCode"));
+        UUID orderId = UUID.fromString(order.id());
+        var bundle = orderService.getOrderBundle(orderId);
+        var post = bundle.items().stream().filter(i -> i.delivery() != null && i.delivery().kind() == DeliveryKind.POST).toList();
+        if (post.isEmpty()) throw new ToolInputException("Order " + order.code() + " has no Post parcel.");
+        if (order.paymentReview() || order.onlinePaymentReview() || order.checkoutStatus() != null && !"confirmed".equalsIgnoreCase(order.checkoutStatus())) {
+            throw new ToolInputException("Order " + order.code() + " has a payment still to check in Stripe. Check it in the staff app first.");
+        }
+        // The whole parcel leaves together: once one Post ornament is handed over, the parcel left.
+        boolean left = post.stream().anyMatch(i -> i.handedOver());
+        List<UUID> postIds = post.stream().map(i -> UUID.fromString(i.id())).toList();
+        Runnable act = left ? () -> orderService.setDeliveredByHand(orderId)
+                : () -> orderService.setHandedOver(orderId, true, postIds, null, null, true);
+        String email = bundle.customer() == null ? null : bundle.customer().email();
+        String mail = email == null || email.isBlank() ? "The customer has no e-mail on file: no e-mail is sent."
+                : "The customer gets the thank-you e-mail now, unless it was already sent for this parcel.";
+        String what = "Marks the Post parcel of " + order.code() + " as delivered by hand.";
+        if (!isConfirmed(a)) {
+            dryRun(() -> {
+                act.run();
+                return null;
+            });
+            return preview(what, List.of(mail));
+        }
+        act.run();
+        log.info("MCP set_delivered_by_hand by staff user {} for order {}", user.getId(), orderId);
+        Map<String, Object> saved = new LinkedHashMap<>();
+        saved.put("orderCode", order.code());
+        saved.put("delivery", "byHand");
+        return done("Saved. " + what + " " + mail, saved);
     }
 
     private McpSchema.CallToolResult setShipmentNote(Map<String, Object> a, StaffUser user) {

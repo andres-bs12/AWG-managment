@@ -175,6 +175,25 @@ public class Order {
         postOwnerAlert = null;
     }
 
+    /** State key of a Post parcel the owner brought to the customer himself (owner, 2026-12-19): no tracking number. */
+    public static final String BY_HAND = "byHand";
+
+    /** The owner delivered the parcel in person: it is delivered now and post.at is never asked about it. */
+    public void markDeliveredByHand(Instant now) {
+        clearPostStatus();
+        trackingNumber = null;
+        postStatusKey = BY_HAND;
+        postStatusLabel = "By hand";
+        postStatusAt = now;
+        postCheckedAt = now;
+        postDeliveredAt = now;
+    }
+
+    /** Whether the owner delivered this parcel himself. */
+    public boolean isDeliveredByHand() {
+        return BY_HAND.equals(postStatusKey) && postDeliveredAt != null;
+    }
+
     /** Whether the customer was already told this parcel's number by e-mail. */
     public boolean isPostNumberTold() {
         return trackingNumber != null && trackingNumber.equalsIgnoreCase(postMailNumber);

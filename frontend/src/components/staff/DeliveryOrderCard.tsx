@@ -20,7 +20,8 @@ type Props = {
   activeIds: Set<string>
   hideDueDate?: boolean
   onToggle: (item: DatedDelivery, target: boolean) => void
-  onHandToPost?: (row: DatedDelivery, trackingNumber: string) => void
+  /** `byHand`: the owner brings the parcel himself (no number, only the thank-you e-mail). */
+  onHandToPost?: (row: DatedDelivery, trackingNumber: string, byHand?: boolean) => void
 }
 
 /** A cart owns its handover controls; partial handovers never split it into separate cards. */
@@ -53,6 +54,12 @@ export function DeliveryOrderCard({ row, from, routeMode, busy, activeIds, hideD
     if (!address) return
     const text = [row.customerName && row.customerName !== 'Walk-in' ? row.customerName : '', address.replace(/ · /g, '\n')].filter(Boolean).join('\n')
     void navigator.clipboard.writeText(text).then(() => setAddressCopied(true)).catch(() => setAddressCopied(false))
+  }
+
+  function submitByHand() {
+    setTrackingError('')
+    if (onHandToPost) onHandToPost(row, '', true)
+    else onToggle(row, true)
   }
 
   function submitPostHandover() {
@@ -130,9 +137,14 @@ export function DeliveryOrderCard({ row, from, routeMode, busy, activeIds, hideD
             Undo handover
           </Button>
         ) : (
-          <Button tone="staff" size="lg" disabled={busy || !canHandToPost || trackingInvalid} onClick={submitPostHandover}>
-            Handed to Post
-          </Button>
+          <div className={styles.postButtons}>
+            <Button tone="staff" size="lg" disabled={busy || !canHandToPost || trackingInvalid} onClick={submitPostHandover}>
+              Handed to Post
+            </Button>
+            <Button tone="staff" size="lg" variant="secondary" disabled={busy || !canHandToPost} onClick={submitByHand}>
+              By hand
+            </Button>
+          </div>
         )}
       </div>
     ) : items.length > 1 ? (

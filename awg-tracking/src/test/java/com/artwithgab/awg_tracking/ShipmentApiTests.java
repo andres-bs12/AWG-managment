@@ -721,4 +721,134 @@ class ShipmentApiTests extends ApiTestSupport {
         // Told once.
         assertThat(tracking.check(false)).isEmpty();
     }
+
+    // --- By hand (owner, 2026-12-19): a parcel without a tracking number is brought by the owner himself. ---
+
+    private static final com.artwithgab.awg_tracking.service.OrderNotification.Kind BY_HAND =
+            com.artwithgab.awg_tracking.service.OrderNotification.Kind.POST_BY_HAND;
+
+    private org.springframework.test.web.servlet.ResultActions handOver(String token, String id, Map<String, Object> body) throws Exception {
+        return mvc.perform(patch("/api/orders/" + id + "/handed-over").header("Authorization", bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content(json(body)));
+    }
+
+    @Test
+    void byHandSendsOnlyTheThankYouAndIsDeliveredAtOnce() throws Exception {
+        String token = login();
+        String id = postOrder(token);
+        String code = orders.findById(UUID.fromString(id)).orElseThrow().getCode();
+        handOver(token, id, Map.of("handedOver", true, "byHand", true)).andExpect(status().isNoContent());
+
+        // Never "on its way with Austrian Post": only the thank-you.
+        assertThat(published(id, SHIPPED)).isZero();
+        assertThat(published(id, BY_HAND)).isEqualTo(1);
+        mvc.perform(get("/api/shipments").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.sent.length()").value(0))
+                .andExpect(jsonPath("$.delivered[0].code").value(code))
+                .andExpect(jsonPath("$.delivered[0].delivery").value("by_hand"))
+                .andExpect(jsonPath("$.delivered[0].status").value("By hand"))
+                .andExpect(jsonPath("$.delivered[0].trackingNumber").doesNotExist())
+                .andExpect(jsonPath("$.delivered[0].mail").value("delivery"))
+                .andExpect(jsonPath("$.delivered[0].attention").value(false));
+        mvc.perform(withIp(get("/api/track/" + code)))
+                .andExpect(jsonPath("$.parcelState").value("delivered"))
+                .andExpect(jsonPath("$.parcelDelivery").value("by_hand"));
+
+        // post.at is never asked and no second e-mail comes from the hourly round.
+        org.mockito.Mockito.clearInvocations(post);
+        assertThat(tracking.check(true)).isEmpty();
+        verify(post, never()).fetch(anyString());
+        assertThat(published(id, BY_HAND)).isEqualTo(1);
+        assertThat(published(id, com.artwithgab.awg_tracking.service.OrderNotification.Kind.POST_DELIVERED)).isZero();
+    }
+
+    @Test
+    void byHandUndoAndRedoDoesNotThankTwice() throws Exception {
+        String token = login();
+        String id = postOrder(token);
+        handOver(token, id, Map.of("handedOver", true, "byHand", true)).andExpect(status().isNoContent());
+        handOver(token, id, Map.of("handedOver", false)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/shipments").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.delivered.length()").value(0));
+        handOver(token, id, Map.of("handedOver", true, "byHand", true)).andExpect(status().isNoContent());
+        assertThat(published(id, BY_HAND)).isEqualTo(1);
+        assertThat(published(id, SHIPPED)).isZero();
+    }
+
+    @Test
+    void byHandNeedsNoAddressButRefusesANumber() throws Exception {
+        String token = login();
+        String id = postOrder(token);
+        handOver(token, id, Map.of("handedOver", true, "byHand", true, "trackingNumber", "1801213003485420122010"))
+                .andExpect(status().isBadRequest());
+        handOver(token, id, Map.of("handedOver", false, "byHand", true)).andExpect(status().isBadRequest());
+        // The owner knows where to go: a missing Post address does not stop it.
+        var order = orders.findById(UUID.fromString(id)).orElseThrow();
+        order.getDeliveryAddress().setLine1(" ");
+        orders.save(order);
+        handOver(token, id, Map.of("handedOver", true, "byHand", true)).andExpect(status().isNoContent());
+        assertThat(published(id, BY_HAND)).isEqualTo(1);
+    }
+
+    @Test
+    void byHandCollectsTheRestAtTheDoor() throws Exception {
+        String token = login();
+        String id = postOrder(token);
+        var order = orders.findById(UUID.fromString(id)).orElseThrow();
+        order.setPaymentState(PaymentState.DEPOSIT);
+        order.setAmountPaid(order.getTotal().divide(java.math.BigDecimal.valueOf(2), 2, java.math.RoundingMode.HALF_UP));
+        orders.save(order);
+        handOver(token, id, Map.of("handedOver", true, "byHand", true)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("POST_BALANCE_DUE"));
+        assertThat(published(id, BY_HAND)).isZero();
+        handOver(token, id, Map.of("handedOver", true, "byHand", true, "collectMethod", "cash")).andExpect(status().isNoContent());
+        var paid = orders.findById(UUID.fromString(id)).orElseThrow();
+        assertThat(paid.getPaymentState()).isEqualTo(PaymentState.PAID);
+        // One e-mail: the thank-you, which also confirms the payment.
+        assertThat(published(id, BY_HAND)).isEqualTo(1);
+        assertThat(published(id, SHIPPED)).isZero();
+        assertThat(published(id, com.artwithgab.awg_tracking.service.OrderNotification.Kind.PAYMENT_CHANGED)).isZero();
+    }
+
+    @Test
+    void aParcelThatLeftWithoutNumberCanBeMarkedByHandOnce() throws Exception {
+        String token = login();
+        String id = postOrder(token);
+        handOver(token, id, Map.of("handedOver", true)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/shipments").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.sent[0].reason").value("noNumber"));
+        var byHand = post("/api/shipments/" + id + "/by-hand").header("Authorization", bearer(token));
+        mvc.perform(byHand).andExpect(status().isNoContent());
+        mvc.perform(byHand).andExpect(status().isNoContent());
+        assertThat(published(id, BY_HAND)).isEqualTo(1);
+        mvc.perform(get("/api/shipments").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.sent.length()").value(0))
+                .andExpect(jsonPath("$.delivered[0].delivery").value("by_hand"));
+        mvc.perform(withIp(post("/api/shipments/" + id + "/by-hand"))).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void byHandIsRefusedForAParcelWithANumberOrNotSent() throws Exception {
+        String token = login();
+        String waiting = postOrder(token);
+        mvc.perform(post("/api/shipments/" + waiting + "/by-hand").header("Authorization", bearer(token))).andExpect(status().isConflict());
+        String id = postOrder(token, WED, 11.0);
+        ship(token, id, "1801213003485420122010");
+        mvc.perform(post("/api/shipments/" + id + "/by-hand").header("Authorization", bearer(token)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("POST_HAS_NUMBER"));
+        assertThat(published(id, BY_HAND)).isZero();
+    }
+
+    @Test
+    void byHandWithoutEmailSendsNothing() throws Exception {
+        String token = login();
+        String id = postOrder(token);
+        orders.findById(UUID.fromString(id)).orElseThrow().getCustomer().setEmail("");
+        handOver(token, id, Map.of("handedOver", true, "byHand", true)).andExpect(status().isNoContent());
+        assertThat(published(id, BY_HAND)).isZero();
+        mvc.perform(get("/api/shipments").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.delivered[0].delivery").value("by_hand"))
+                .andExpect(jsonPath("$.delivered[0].mail").doesNotExist());
+    }
 }

@@ -7,6 +7,7 @@ import {
 import { Button } from '../ui/Button'
 import staffButton from '../ui/StaffButton.module.css'
 import { SegmentedControl } from '../ui/SegmentedControl'
+import { ParcelByHandDialog } from './ParcelByHandDialog'
 import { ParcelDialog } from './ParcelDialog'
 import { ParcelNumberDialog } from './ParcelNumberDialog'
 import { StaffText } from './StaffText'
@@ -34,7 +35,7 @@ const actionClass = [staffButton.btn, staffButton.primary, staffButton.lg, staff
  */
 export function ShipmentList({ rows, delivered = false, today, tag, onTag, from, onChanged }: Props) {
   // The opened parcel is kept by id and followed through reloads; it closes when the parcel leaves this list.
-  const [open, setOpen] = useState<{ id: string; dialog: 'parcel' | 'number' } | null>(null)
+  const [open, setOpen] = useState<{ id: string; dialog: 'parcel' | 'number' | 'byHand' } | null>(null)
   const [older, setOlder] = useState(false)
   const tags = shipmentTags(rows)
   // A tag that left the list (the parcel moved on) falls back to all: a filter never shows an empty list.
@@ -92,7 +93,7 @@ export function ShipmentList({ rows, delivered = false, today, tag, onTag, from,
                   ? <a className={actionClass} href={`tel:${dialable(row.phone)}`} aria-label={`Call ${row.phone}, ${name}`}>{`Call ${row.phone}`}</a>
                   : <span className={styles.meta}>No phone</span>)}
                 {action === 'postAt' && row.trackingUrl && <a className={actionClass} href={row.trackingUrl} target="_blank" rel="noreferrer" aria-label={`post.at, ${name}`}>post.at ↗</a>}
-                {action === 'addNumber' && <Button tone="staff" size="lg" className={styles.action} aria-label={`Add number, ${name}`} onClick={() => setOpen({ id: row.orderId, dialog: 'number' })}>Add number</Button>}
+                {action === 'byHand' && <Button tone="staff" size="lg" className={styles.action} aria-label={`Delivered by hand, ${name}`} onClick={() => setOpen({ id: row.orderId, dialog: 'byHand' })}>By hand</Button>}
               </div>
             </li>
           })}
@@ -101,6 +102,8 @@ export function ShipmentList({ rows, delivered = false, today, tag, onTag, from,
     </div>
     {hidden > 0 && <Button tone="staff" variant="secondary" onClick={() => setOlder(true)}>{`Show older · ${hidden}`}</Button>}
     {openRow && open?.dialog === 'parcel' && <ParcelDialog key={openRow.orderId} row={openRow} from={from} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); onChanged() }} />}
+    {openRow && open?.dialog === 'byHand' && <ParcelByHandDialog key={openRow.orderId} row={openRow} onClose={() => setOpen(null)}
+      onAddNumber={() => setOpen({ id: openRow.orderId, dialog: 'number' })} onSaved={() => { setOpen(null); onChanged('Delivered by hand.') }} />}
     {openRow && open?.dialog === 'number' && <ParcelNumberDialog key={openRow.orderId} row={openRow} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); onChanged('Tracking number saved.') }} />}
   </>
 }

@@ -2,7 +2,7 @@ import type { ShipmentRow, Shipments } from '../domain/types'
 import { formatStaffShortDate } from './postShipping'
 
 export type ShipmentTone = 'attention' | 'delivered' | 'moving' | 'unknown'
-export type ShipmentAction = 'call' | 'postAt' | 'addNumber'
+export type ShipmentAction = 'call' | 'postAt' | 'byHand'
 
 /** Longest parcel note, in characters (same limit as the backend). */
 export const PARCEL_NOTE_MAX = 300
@@ -13,7 +13,7 @@ export const PARCEL_NOTE_MAX = 300
  */
 export const SENT_TAGS = ['Returned', 'At post office', 'Unknown state', 'No movement', 'No number',
   'Out for delivery', 'Not reached', 'On the way', 'Handed to Post', 'Announced', 'Not scanned yet'] as const
-export const DELIVERED_TAGS = ['In hand', 'Collected at Post', 'In letterbox', 'In parcel box', 'Delivered'] as const
+export const DELIVERED_TAGS = ['In hand', 'Collected at Post', 'In letterbox', 'In parcel box', 'Delivered', 'By hand'] as const
 
 const BY_REASON: Record<NonNullable<ShipmentRow['reason']>, string> = {
   returned: 'Returned', unknown: 'Unknown state', noNumber: 'No number', pickup: 'At post office', uncollected: 'At post office', stalled: 'No movement',
@@ -23,7 +23,7 @@ const BY_STATE: Record<string, string> = {
   deliveryHandOver: 'Handed to Post', aviso: 'Announced',
 }
 const BY_DELIVERY: Record<NonNullable<ShipmentRow['delivery']>, string> = {
-  hand: 'In hand', post_office: 'Collected at Post', mailbox: 'In letterbox', parcel_box: 'In parcel box', other: 'Delivered',
+  hand: 'In hand', post_office: 'Collected at Post', mailbox: 'In letterbox', parcel_box: 'In parcel box', other: 'Delivered', by_hand: 'By hand',
 }
 
 type Tagged = Pick<ShipmentRow, 'deliveredAt' | 'delivery' | 'reason' | 'statusKey'>
@@ -42,10 +42,13 @@ export function shipmentTone(row: Tagged): ShipmentTone {
   return row.statusKey && row.statusKey !== 'aviso' ? 'moving' : 'unknown'
 }
 
-/** The one next step of a parcel that needs staff: call the customer, look at post.at, or add the missing number. */
+/**
+ * The one next step of a parcel that needs staff: call the customer, look at post.at, or, without a number, mark it
+ * delivered by hand (owner, 2026-12-19: no number means he brings it himself; "Add number" stays in its dialog).
+ */
 export function shipmentAction(row: Pick<ShipmentRow, 'reason' | 'deliveredAt'>): ShipmentAction | null {
   if (row.deliveredAt || !row.reason) return null
-  if (row.reason === 'noNumber') return 'addNumber'
+  if (row.reason === 'noNumber') return 'byHand'
   return row.reason === 'unknown' || row.reason === 'stalled' ? 'postAt' : 'call'
 }
 
