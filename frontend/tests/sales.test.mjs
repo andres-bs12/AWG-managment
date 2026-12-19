@@ -108,3 +108,13 @@ test('Due lists unpaid sales and deposits; total and count leave unconfirmed che
   // What came in plus what is due is the total.
   assert.equal(Math.round((all.received.card + all.received.cash + all.received.other + all.received.due) * 100), Math.round(all.received.total * 100))
 })
+
+test('pre-orders are listed apart, by what is still to send', () => {
+  const rows = [sale('stall'), sale('web', { source: 'web' }), sale('pre', { source: 'web', preorder: true }), sale('present', { source: 'web', preorder: true, handedOver: true })]
+  assert.deepEqual(filterSales(rows, { preorder: true }).orders.map(row => row.id).sort(), ['pre', 'present'])
+  assert.deepEqual(filterSales(rows, { preorder: false }).orders.map(row => row.id).sort(), ['stall', 'web'])
+  assert.deepEqual(filterSales(rows, { preorder: true, handover: 'open' }).orders.map(row => row.id), ['pre'])
+  assert.deepEqual(filterSales(rows, { preorder: true, handover: 'sent' }).orders.map(row => row.id), ['present'])
+  assert.equal(filterSales(rows, {}).totalElements, 4)
+  assert.equal(filterSales(rows, { preorder: true }).received.count, 2)
+})

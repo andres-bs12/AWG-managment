@@ -25,6 +25,8 @@ public record OrderSummaryDto(String id, String code, String customerName, Strin
                               /** First paint day of a personalised ornament still without photos (not started); null if none. */
                               String photosMissingPaintDate,
                               /** A Post parcel is still to ship and the order has no address yet. */
-                              boolean postAddressMissing) {
+                              boolean postAddressMissing,
+                              /** A pre-order of the web shop: painted and sent after the season. */
+                              boolean preorder) {
     public record SaleItem(String id, ItemKind kind, CustomColor color, String photoUrl, String marketOrnamentId) {}
 }

@@ -436,6 +436,10 @@ class ShopPreorderTests extends ApiTestSupport {
                 .header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON)
                 .content(json(Map.of("handedOver", true, "itemIds", List.of(first.getId().toString()))))).andReturn();
         assertThat(handed.getResponse().getStatus()).as(handed.getResponse().getContentAsString()).isEqualTo(204);
+        // Staff still list it as to send, with the day of what is to come.
+        MvcResult open = mvc.perform(get("/api/orders?preorder=true&handover=open").header("Authorization", bearer(token))).andReturn();
+        assertThat(this.<String>read(open, "$.orders[0].code")).isEqualTo(order.getCode());
+        assertThat(this.<String>read(open, "$.orders[0].nextHandoffDate")).isEqualTo(planned.toString());
         MvcResult track = mvc.perform(withIp(get("/api/track/" + order.getCode()))).andReturn();
         assertThat(this.<Boolean>read(track, "$.when.preorder")).isTrue();
         assertThat(this.<String>read(track, "$.when.date")).isEqualTo("2027-03-01");
@@ -447,6 +451,44 @@ class ShopPreorderTests extends ApiTestSupport {
         OrderItem again = orders.findById(order.getId()).orElseThrow().getOrderItems().stream().filter(i -> i.getId().equals(first.getId())).findFirst().orElseThrow();
         assertThat(again.isHandedOver()).isFalse();
         assertThat(again.getHandoffDate()).isEqualTo(planned);
+    }
+
+    @Test
+    void staffListPreordersApartFromTheSeasonsSales() throws Exception {
+        String token = login();
+        Order season = orderOf(checkout(null, read(quote(), "$.arrivalTo")));
+        preorder(token, "2027-03-01", true);
+        Order pre = orderOf(preorderCheckout("2027-03"));
+        for (Order order : List.of(season, pre)) order.setCheckoutStatus(com.artwithgab.awg_tracking.enums.CheckoutStatus.CONFIRMED);
+        orders.flush();
+
+        MvcResult only = mvc.perform(get("/api/orders?preorder=true").header("Authorization", bearer(token))).andReturn();
+        assertThat(this.<Integer>read(only, "$.totalElements")).isEqualTo(1);
+        assertThat(this.<String>read(only, "$.orders[0].code")).isEqualTo(pre.getCode());
+        assertThat(this.<Boolean>read(only, "$.orders[0].preorder")).isTrue();
+        MvcResult rest = mvc.perform(get("/api/orders?preorder=false").header("Authorization", bearer(token))).andReturn();
+        assertThat(this.<String>read(rest, "$.orders[0].code")).isEqualTo(season.getCode());
+        assertThat(this.<Integer>read(rest, "$.totalElements")).isEqualTo(1);
+        // Nothing of the pre-order has been sent yet.
+        assertThat(this.<Integer>read(mvc.perform(get("/api/orders?preorder=true&handover=open").header("Authorization", bearer(token))).andReturn(), "$.totalElements")).isEqualTo(1);
+        assertThat(this.<Integer>read(mvc.perform(get("/api/orders?preorder=true&handover=sent").header("Authorization", bearer(token))).andReturn(), "$.totalElements")).isZero();
+        // The totals count the pre-orders only, and the old call lists both.
+        assertThat(this.<Integer>read(only, "$.received.count")).isEqualTo(1);
+        MvcResult all = mvc.perform(get("/api/orders").header("Authorization", bearer(token))).andReturn();
+        assertThat(this.<Integer>read(all, "$.totalElements")).isEqualTo(2);
+        assertThat(this.<Boolean>read(rest, "$.orders[0].preorder")).isFalse();
+        // Painted and handed in: it moves from "to send" to "sent".
+        pre.setPaymentState(com.artwithgab.awg_tracking.enums.PaymentState.PAID);
+        pre.setAmountPaid(pre.getTotal());
+        pre.getOrderItems().forEach(item -> item.setProductionStatus(com.artwithgab.awg_tracking.enums.ProductionStatus.FINISHED));
+        orders.flush();
+        assertThat(mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/orders/" + pre.getId() + "/handed-over")
+                .header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true)))).andReturn().getResponse().getStatus()).isEqualTo(204);
+        MvcResult sent = mvc.perform(get("/api/orders?preorder=true&handover=sent").header("Authorization", bearer(token))).andReturn();
+        assertThat(this.<String>read(sent, "$.orders[0].code")).isEqualTo(pre.getCode());
+        assertThat(this.<Integer>read(mvc.perform(get("/api/orders?preorder=true&handover=open").header("Authorization", bearer(token))).andReturn(), "$.totalElements")).isZero();
+        assertThat(mvc.perform(get("/api/orders?handover=later").header("Authorization", bearer(token))).andReturn().getResponse().getStatus()).isEqualTo(400);
+        assertThat(mvc.perform(get("/api/orders?preorder=true")).andReturn().getResponse().getStatus()).isEqualTo(401);
     }
 
     @Test

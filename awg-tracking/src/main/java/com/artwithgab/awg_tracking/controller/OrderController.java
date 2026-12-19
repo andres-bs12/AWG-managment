@@ -42,8 +42,10 @@ public class OrderController {
                              @RequestParam(defaultValue = "0") int page,
                              @RequestParam(defaultValue = "20") int size,
                              @RequestParam(required = false) String query,
-                             @RequestParam(required = false) java.util.UUID market) {
-        return orderService.listSales(state, source, from, to, page, size, query, market);
+                             @RequestParam(required = false) java.util.UUID market,
+                             @RequestParam(required = false) Boolean preorder,
+                             @RequestParam(required = false) String handover) {
+        return orderService.listSales(state, source, from, to, page, size, query, market, false, preorder, handover);
     }
 
     @GetMapping(params = "code")

@@ -945,6 +945,17 @@ public class OrderService {
     @Transactional(readOnly = true)
     public SalesPageDto listSales(String state, String source, LocalDate from, LocalDate to, int page, int size, String query, UUID market,
                                   boolean withCancelled) {
+        return listSales(state, source, from, to, page, size, query, market, withCancelled, null, null);
+    }
+
+    /**
+     * {@code preorder}: only the web shop's pre-orders (true) or only the rest (false). {@code handover}: "open"
+     * while something of the order is still to hand over or send, "sent" once all of it is.
+     */
+    @Transactional(readOnly = true)
+    public SalesPageDto listSales(String state, String source, LocalDate from, LocalDate to, int page, int size, String query, UUID market,
+                                  boolean withCancelled, Boolean preorder, String handover) {
+        if (handover != null && !Set.of("open", "sent").contains(handover)) throw new BadRequestException("Choose a valid handover state.").code("VALIDATION").field("handover");
         Set<String> states = Set.of("unpaid", "deposit", "paid", "pending", "review", "cancelled", "due");
         if (state != null && !states.contains(state)) throw new BadRequestException("Choose a valid payment state.").code("VALIDATION").field("state");
         if (source != null && !Set.of("stall", "web").contains(source)) throw new BadRequestException("Choose a valid sale source.").code("VALIDATION").field("source");
@@ -971,6 +982,8 @@ public class OrderService {
                 // Pending/review is the displayed payment state, rather than "unpaid".
                 predicates.add(cb.or(cb.isNull(root.get("checkoutStatus")), cb.equal(root.get("checkoutStatus"), CheckoutStatus.CONFIRMED)));
             }
+            if (preorder != null) predicates.add(cb.equal(root.get("preorder"), preorder));
+            if (handover != null) predicates.add(cb.equal(root.get("handedOver"), "sent".equals(handover)));
             if ("web".equals(source)) predicates.add(cb.equal(root.get("source"), OrderSource.WEB));
             if ("stall".equals(source)) predicates.add(cb.or(cb.isNull(root.get("source")), cb.equal(root.get("source"), OrderSource.STALL)));
             if (market != null) {
@@ -1057,7 +1070,9 @@ public class OrderService {
     }
 
     private static OrderSummaryDto summary(Order o, boolean includeSaleItems) {
-        String next = o.getOrderItems().stream().map(OrderItem::getHandoffDate).filter(Objects::nonNull)
+        // A pre-order partly sent: the date of what is still to come, not the day the first parcel left.
+        boolean waiting = o.isPreorder() && o.getOrderItems().stream().anyMatch(i -> !i.isHandedOver());
+        String next = o.getOrderItems().stream().filter(i -> !waiting || !i.isHandedOver()).map(OrderItem::getHandoffDate).filter(Objects::nonNull)
                 .min(Comparator.naturalOrder()).map(Object::toString).orElse(null);
         boolean web = o.getSource() == OrderSource.WEB;
         String soldAtMarketName = web ? null : o.getOrderItems().stream().map(OrderItem::getSoldOnDay)
@@ -1073,7 +1088,7 @@ public class OrderService {
                 web ? "web" : "stall", o.getStatus(),
                 o.getAmountPaid() == null ? BigDecimal.ZERO : o.getAmountPaid(), soldAtMarketName, saleItems, o.needsReview(),
                 o.isAwaitingOnlinePayment(), o.isAwaitingOnlinePayment() && o.getOnlinePaymentRequestedAt() != null
-                        ? o.getOnlinePaymentRequestedAt().toString() : null, o.isOnlinePaymentReview(), photosMissingPaintDate(o), postAddressMissing(o));
+                        ? o.getOnlinePaymentRequestedAt().toString() : null, o.isOnlinePaymentReview(), photosMissingPaintDate(o), postAddressMissing(o), o.isPreorder());
     }
 
     /** Owner, 2026-12-10: an ornament still without photos this many days before painting needs attention. */

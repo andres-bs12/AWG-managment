@@ -42,6 +42,8 @@ export function filterSales(rows: SalesRow[], filters: SalesFilters): SalesPage 
     if (filters.state === 'due' ? state !== 'unpaid' && state !== 'deposit' : filters.state && filters.state !== 'cancelled' && filters.state !== state) return false
     if (filters.source && filters.source !== (order.source ?? 'stall')) return false
     if (filters.market && filters.market !== order.soldAtMarketId) return false
+    if (filters.preorder !== undefined && filters.preorder !== !!order.preorder) return false
+    if (filters.handover && (filters.handover === 'sent') !== !!order.handedOver) return false
     const date = viennaDate(order.createdAt)
     if ((filters.from && date < filters.from) || (filters.to && date > filters.to)) return false
     if (!query) return true

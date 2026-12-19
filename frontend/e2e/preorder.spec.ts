@@ -158,3 +158,42 @@ test('with pre-order off the home page is the season page', async ({ page }) => 
   await expect(page.getByText('Christkindlmarkt-Edition 2026', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Online bestellen', exact: true })).toBeVisible()
 })
+
+test('staff see pre-orders in their own list, with payment and parcel filters', async ({ page }) => {
+  await preorderOn(page, 'en')
+  await page.evaluate(async () => {
+    const path = '/src/api/client.ts'; const { api } = await import(path)
+    const photos = (await api.forms.getForm('frm-abs103')).item.photos
+    const items = [{ kind: 'custom' as const, withName: false }]
+    const shown = await api.shop.shippingQuote(items)
+    await api.shop.checkout({ customerName: 'Paula Preorder', email: 'paula@example.com', phone: '+43 660 7654321', deliveryKind: 'post',
+      address: { line1: 'Street 1', postalCode: '1010', city: 'Wien' }, preorder: true, expectedShipMonth: shown.collectionDate.slice(0, 7), acceptTerms: true,
+      items: [{ ...items[0], size: 'big', color: 'red', finish: 'shiny', petName: 'Luna', photos }] })
+    localStorage.setItem('awg-staff-token', 'mock.staff-gaby.preorders-e2e')
+    localStorage.setItem('awg-active-market-id', 'mkt-rathaus')
+  })
+  await page.goto('/staff/preorders')
+  await expect(page.getByRole('heading', { name: 'Pre-orders', level: 1 })).toBeVisible()
+  const list = page.getByRole('list', { name: 'Pre-orders', exact: true })
+  await expect(list.getByRole('link')).toHaveCount(1)
+  await expect(list).toContainText('Paula Preorder')
+  await expect(list).toContainText('Ships March 2027')
+  // The season's sales are not pre-orders; in Sales the pre-order is named as one.
+  await page.goto('/staff/sales?q=Paula')
+  await expect(page.getByRole('list', { name: 'Sales results' })).toContainText('Web shop · Pre-order')
+  // A link copied from Sales does not hide rows behind filters this page does not show.
+  await page.goto('/staff/preorders?source=stall&market=mkt-rathaus')
+  await expect(list.getByRole('link')).toHaveCount(1)
+  await axe(page)
+  await page.goto('/staff/preorders?handover=sent')
+  await expect(page.getByRole('status').filter({ hasText: 'No pre-orders match these filters.' })).toBeVisible()
+  await page.goto('/staff/preorders?handover=open')
+  await expect(list.getByRole('link')).toHaveCount(1)
+  if (!await page.getByLabel('Parcel', { exact: true }).isVisible()) await page.getByRole('button', { name: /^Filters/ }).click()
+  await expect(page.getByLabel('Parcel', { exact: true })).toHaveValue('open')
+  await expect(page.getByLabel('Source', { exact: true })).toHaveCount(0)
+  await list.getByRole('link').click()
+  await expect(page.getByText('Pre-order', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Pre-orders' })).toBeVisible()
+  await axe(page)
+})
