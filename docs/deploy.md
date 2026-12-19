@@ -51,6 +51,7 @@ Consulta el estado con `docker compose --env-file .env ps` y los registros con `
 | `POST_TRANSIT_MIN_DAYS` / `POST_TRANSIT_MAX_DAYS` | `awg.post.transit-min-days` / `transit-max-days`. Rango de llegada en días laborables (2–3 por defecto). |
 | `POST_LAST_ARRIVAL` | `awg.post.last-arrival`. Si está vacío, un día antes de `SHOP_SEASON_END` (23 de diciembre de 2026 con el valor de temporada por defecto). |
 | `POST_PAINT_FROM` | `awg.post.paint-from`. Primer día de pintura para Post web y mínimo para calcular cuándo está listo un paquete. Por defecto `2026-11-25`. |
+| `POST_TRACKING_ENABLED` | `awg.post-tracking.enabled`. `false` apaga la consulta a post.at y con ella los correos de paquete al cliente y las alertas al dueño (por ejemplo, si post.at cambia y los estados salen mal). Por defecto `true`. Está en `docker-compose.yml`: basta ponerla en `.env` y reiniciar el backend. |
 | `POST_COLLECTION_FROM` | `awg.post.collection-from`. Primera fecha admitida para recogida de Correos, sin mínimo adicional por defecto. |
 | `POST_FINISHED_WITH_CUSTOM` | `awg.post.finished-with-custom`. `true` permite enviar acabados junto a un personalizado por Post del mismo pedido. `false` permite enviar solo personalizados. |
 | `DELIVERY_WINDOW_START` / `DELIVERY_WINDOW_END` | Franja de pedidos históricos de entrega en Viena, `HH:mm` en Europe/Vienna; `18:00` / `20:00` por defecto. |
@@ -67,7 +68,7 @@ Consulta el estado con `docker compose --env-file .env ps` y los registros con `
 
 Compose construye `DB_URL` como `jdbc:postgresql://postgres:5432/<POSTGRES_DB>` y fija `UPLOADS_DIR=/data/uploads`; no es necesario incluirlas en `.env`. Los usuarios y la base de PostgreSQL se inicializan al crear el volumen por primera vez: cambiar las variables después no actualiza automáticamente sus credenciales. Las contraseñas de staff se usan para crear las cuentas al iniciar; cambiarlas en `.env` no implica que se actualicen cuentas existentes.
 
-El Compose base no pasa `SHOP_PRIMARY_PICKUP_MARKET_ID`, `SHIPPING_FEE` ni `POST_*` al backend. Para sustituir esos valores de Spring, pásalos de forma explícita en el entorno del servicio `backend` mediante la configuración de Compose de ese entorno. Añadirlos solo a `.env` no basta. El despliegue vuelve a generar `/opt/awg/docker-compose.yml` desde el Compose del repo, así que conserva la configuración adicional fuera del archivo generado.
+El Compose base no pasa `SHOP_PRIMARY_PICKUP_MARKET_ID`, `SHIPPING_FEE` ni las demás `POST_*` (sí pasa `POST_TRACKING_ENABLED`) al backend. Para sustituir esos valores de Spring, pásalos de forma explícita en el entorno del servicio `backend` mediante la configuración de Compose de ese entorno. Añadirlos solo a `.env` no basta. El despliegue vuelve a generar `/opt/awg/docker-compose.yml` desde el Compose del repo, así que conserva la configuración adicional fuera del archivo generado.
 
 ## HTTPS y Stripe
 

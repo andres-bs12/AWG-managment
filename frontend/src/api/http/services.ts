@@ -217,6 +217,8 @@ export const httpApi: Api = {
   shipments: {
     list: () => request('/api/shipments', {}, staff),
     check: () => request('/api/shipments/check', { method: 'POST' }, { ...staff, notify: false }),
+    setNote: (orderId, note) => request(`/api/shipments/${enc(orderId)}/note`, jsonInit('PUT', { note }), staff),
+    setTrackingNumber: (orderId, trackingNumber) => request(`/api/shipments/${enc(orderId)}/tracking-number`, jsonInit('PUT', { trackingNumber }), staff),
   },
   agenda: {
     listDays: async () => (await request<AgendaDay[]>('/api/agenda/days', {}, staff)).map(fixDay),

@@ -238,7 +238,12 @@ While a pre-order has not been handed to the Post, the public track view carries
 
 A pre-order sets `orders.preorder`; `OrderDto.preorder` exposes it, and `TrackWhen.preorder` is true until the parcel is handed to the Post. Customer e-mails and the payment confirmation then say "Versand ab März 2027" instead of the arrival range. Staff sales and the staff Post cutoff are unchanged.
 
-## Post shipments (2026-12-18, Flyway V29)
+## Post shipments (2026-12-18/19, Flyway V29)
 
-- `GET /api/shipments` → `{ today, lateToShip, checkedAt, sent: Row[], delivered: Row[] }`. `Row`: `orderId, code, customerName, ornaments, city` (postcode and city), `sentOn, trackingNumber, trackingUrl, statusKey` (post.at key: `inDistribution`, `readyForPickUp`, `delivered`…), `status` (staff text), `statusPlace, statusAt, checkedAt, deliveredAt, attention` (no number, customer not reached or waiting at a post office). `lateToShip`: orders whose Post day passed and are still at home.
+- `GET /api/shipments` → `{ today, lateToShip, checkedAt, postDown, sent: Row[], delivered: Row[] }`. `postDown`: post.at has not answered for three checks in a row. `lateToShip`: orders whose Post day passed and are still at home.
+- `Row`: `orderId, code, customerName, phone, address` ("street, door · postcode city"), `ornaments, city, sentOn, trackingNumber, trackingUrl, statusKey` (post.at key), `status` (staff text), `statusDetail` (post.at's own line), `statusPlace, statusAt, checkedAt, deliveredAt, delivery` (`hand | mailbox | parcel_box | post_office | other`), `attention, reason` (`returned | unknown | noNumber | pickup | uncollected | stalled`), `mail` (`pickup | delivery`: the parcel e-mail the customer got last) with `mailAt`, and `note`. A returned or unknown parcel stays in `sent` even after post.at says delivered.
 - `POST /api/shipments/check` asks post.at first (skipped within 2 minutes of the last check) and returns the same body. The mock never knows a state (`status` null, `delivered` empty).
+- `PUT /api/shipments/{orderId}/note` with `{ note }` → 204. Up to 300 characters after trimming; a blank note removes it. 400 `VALIDATION` when it is longer or the order has no Post parcel, 404 for an unknown order, 409 when the order is cancelled, the parcel has not left yet or its details were erased by the data retention.
+- `PUT /api/shipments/{orderId}/tracking-number` with `{ trackingNumber }` → 204, for a parcel that already left (409 otherwise; 400 for a blank or malformed number). The customer gets the number by e-mail at the next check of post.at, once post.at knows it; the response promises nothing.
+- Public `GET /api/track/{code}` adds `parcelState` (`onTheWay | outForDelivery | pickup | delivered`, absent before the first scan or for a parcel coming back) and `parcelDelivery` (as `delivery` above, only when delivered).
+

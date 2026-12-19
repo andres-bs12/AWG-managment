@@ -68,6 +68,18 @@ class MailPreviewTests {
         out.put("6-thanks", CustomerMailTemplates.thanks(atStallPaid));
         out.put("7-address", CustomerMailTemplates.address(byPost));
         out.put("8-cancelled", CustomerMailTemplates.cancelled(byPost));
+        Post sent = new Post(en ? "17–18 December 2026" : "17.–18. Dezember 2026", "1801213003469580111800",
+                "https://www.post.at/s/sendungsdetails?snr=1801213003469580111800", "Musterstraße 12/3\n1180 Wien");
+        View parcel = new View(en, "AWGTEST12", "Luna", one, fee, new BigDecimal("79.00"), new BigDecimal("79.00"), null, sent, "CARD", "11.12.2026", track, mail, site);
+        View parcelOfTwo = new View(en, "AWGTEST12", "Luna", two, fee, new BigDecimal("134.00"), new BigDecimal("134.00"), null, sent, "CARD", "11.12.2026", track, mail, site);
+        out.put("10-post-tracking-number", CustomerMailTemplates.tracking(parcel, false));
+        out.put("11-post-tracking-number-corrected", CustomerMailTemplates.tracking(parcel, true));
+        out.put("12-post-pickup", CustomerMailTemplates.pickup(parcel));
+        var how = com.artwithgab.awg_tracking.service.PostTrackingService.Delivery.class;
+        out.put("13-post-delivered-in-hand", CustomerMailTemplates.delivered(parcel, Enum.valueOf(how, "HAND"), 1));
+        out.put("14-post-delivered-letterbox", CustomerMailTemplates.delivered(parcel, Enum.valueOf(how, "MAILBOX"), 1));
+        out.put("15-post-delivered-collected-at-post", CustomerMailTemplates.delivered(parcel, Enum.valueOf(how, "POST_OFFICE"), 1));
+        out.put("16-post-delivered-two-ornaments", CustomerMailTemplates.delivered(parcelOfTwo, Enum.valueOf(how, "OTHER"), 2));
         out.put("9-waitlist", CustomerMailTemplates.waitlist(en, site + "/waitlist/confirm#t", site + "/waitlist/leave#t", mail, site));
         return out;
     }

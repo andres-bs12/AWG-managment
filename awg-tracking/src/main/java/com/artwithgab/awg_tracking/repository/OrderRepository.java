@@ -115,6 +115,11 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, org.springf
 
     List<Order> findByTrackingNumberIgnoreCaseAndStatusNot(String trackingNumber, String status);
 
+    /** Active orders whose parcel post.at reported delivered at or after {@code since}. */
+    @Query("select distinct o from Order o left join fetch o.customer where o.status <> 'CANCELLED' and o.anonymizedAt is null"
+            + " and o.postDeliveredAt >= :since")
+    List<Order> findPostDeliveredSince(@org.springframework.data.repository.query.Param("since") java.time.Instant since);
+
     /** Active orders with a Post item still not handed to Post (any day). */
     @Query("select distinct o from Order o left join fetch o.customer join o.orderItems i where o.status <> 'CANCELLED' and o.anonymizedAt is null"
             + " and i.deliveryKind = com.artwithgab.awg_tracking.enums.DeliveryKind.POST and i.handedOver = false")

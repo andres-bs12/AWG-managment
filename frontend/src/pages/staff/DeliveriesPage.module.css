@@ -101,6 +101,9 @@
 .checkBar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .checkBar .hint { margin: 0; }
 .lateNote { margin: 0; }
+.actionNote { margin: 0 0 var(--space-4); }
+/* post.at is not answering: said plainly, not in red (nothing here is staff's to do). */
+.checkBar .hint[data-down='true'] { color: var(--staff-ink); font-weight: 600; }
 .lateLink {
   min-height: var(--size-control-staff);
   padding: 0;

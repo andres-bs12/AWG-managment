@@ -115,6 +115,10 @@ public class Order {
     @Column(length = 80)
     private String postStatusLabel;
 
+    /** post.at's one-line description of the latest event ("Sendung an Empfänger∗in übergeben"). */
+    @Column(length = 200)
+    private String postStatusDetail;
+
     /** Where the latest event happened: a depot or post office ("PLZ 1210"), never the customer's address. */
     @Column(length = 120)
     private String postStatusPlace;
@@ -128,14 +132,69 @@ public class Order {
     /** When post.at reported the parcel delivered; the server stops checking it. */
     private Instant postDeliveredAt;
 
-    /** Forgets what post.at said: a new or removed tracking number is a different parcel. */
+    /**
+     * post.at showed the parcel coming back or in a state the app does not know. It stays set while the number stays:
+     * a returned parcel ends "delivered" too (to the sender), and the customer must not read that it arrived.
+     */
+    @Column(nullable = false)
+    private boolean postOffCourse;
+
+    /** The last reason the owner was alerted about beyond a change of state ("stalled", "uncollected"). */
+    @Column(length = 40)
+    private String postOwnerAlert;
+
+    // Parcel e-mails to the customer go once per tracking number, whatever staff undo and redo in between.
+
+    /** The tracking number the customer was last told by e-mail ("on its way", the number, pick-up or delivery mail). */
+    @Column(length = 40)
+    private String postMailNumber;
+
+    /** When the customer was e-mailed that the parcel waits at a post office (valid for {@link #postMailNumber}). */
+    private Instant postPickupMailedAt;
+
+    /** When the after-delivery e-mail went out (valid for {@link #postMailNumber}). */
+    private Instant postDeliveryMailedAt;
+
+    /** Staff note on the Post parcel for anything special ("the neighbour took it"). Not part of the post.at state. */
+    @Column(length = 300)
+    private String postNote;
+
+    /**
+     * Forgets what post.at said: the parcel was taken back, or its number changed. What the customer was told stays,
+     * tied to {@link #postMailNumber}: the same parcel sent again is not announced twice.
+     */
     public void clearPostStatus() {
         postStatusKey = null;
         postStatusLabel = null;
+        postStatusDetail = null;
         postStatusPlace = null;
         postStatusAt = null;
         postCheckedAt = null;
         postDeliveredAt = null;
+        postOffCourse = false;
+        postOwnerAlert = null;
+    }
+
+    /** Whether the customer was already told this parcel's number by e-mail. */
+    public boolean isPostNumberTold() {
+        return trackingNumber != null && trackingNumber.equalsIgnoreCase(postMailNumber);
+    }
+
+    /** The customer is being told this parcel's number: what was sent for another number no longer counts. */
+    public void markPostNumberTold() {
+        if (isPostNumberTold()) return;
+        postMailNumber = trackingNumber;
+        postPickupMailedAt = null;
+        postDeliveryMailedAt = null;
+    }
+
+    /** Erases every trace of the parcel (data retention). */
+    public void erasePost() {
+        clearPostStatus();
+        postMailNumber = null;
+        postPickupMailedAt = null;
+        postDeliveryMailedAt = null;
+        postNote = null;
     }
 
     /** Language of customer e-mails, chosen by the customer in the shop or QR form ("de" or "en"). */

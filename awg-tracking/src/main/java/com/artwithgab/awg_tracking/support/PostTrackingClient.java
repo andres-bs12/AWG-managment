@@ -27,7 +27,7 @@ public class PostTrackingClient {
     static final String ENDPOINT = "https://api.post.at/sendungen/sv/graphql/public";
     private static final String QUERY = "query getShipment($shipmentNumber: String!) { shipment(shipmentNumber: $shipmentNumber) {"
             + " shipmentOverview { trackingStateKey trackingState shipmentEventStatus }"
-            + " shipmentHistoryDetails { trackingStateKey trackingState eventDateTime eventPlaceName } } }";
+            + " shipmentHistoryDetails { trackingStateKey trackingState trackingDesc eventDateTime eventPlaceName } } }";
     private static final DateTimeFormatter EVENT_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
     private static final ZoneId VIENNA = ZoneId.of("Europe/Vienna");
 
@@ -49,9 +49,18 @@ public class PostTrackingClient {
     /**
      * The parcel's current state: {@code key} is post.at's state key (aviso, deliveryHandOver, inDistribution,
      * inDelivery, notReachable, readyForPickUp, delivered, ...), {@code label} its German text, {@code place} and
-     * {@code at} the latest event's place and time (null when Post has none yet).
+     * {@code at} the latest event's place and time (null when Post has none yet), {@code detail} Post's one-line
+     * description of that event ("Sendung an Empfänger∗in übergeben", "Sendung wurde zugestellt"). {@code returning}:
+     * some event of the parcel's whole history says it goes back to the sender; such a parcel ends "delivered" too.
      */
-    public record Status(String key, String label, String place, Instant at) {
+    public record Status(String key, String label, String place, Instant at, String detail, boolean returning) {
+        public Status(String key, String label, String place, Instant at) { this(key, label, place, at, null); }
+
+        /** {@code returning} is read from the words of this one event. */
+        public Status(String key, String label, String place, Instant at, String detail) {
+            this(key, label, place, at, detail, comingBack(key, label, detail));
+        }
+
         public boolean delivered() { return "delivered".equals(key); }
     }
 
@@ -95,7 +104,10 @@ public class PostTrackingClient {
         JsonNode latest = null;
         Instant latestAt = null;
         JsonNode deliveredEvent = null;
+        boolean returning = false;
         for (JsonNode event : shipment.path("shipmentHistoryDetails")) {
+            // The whole history counts: a return that finished between two checks shows only in an older event.
+            if (comingBack(text(event.path("trackingStateKey"), 40), text(event.path("trackingState"), 80), text(event.path("trackingDesc"), 200))) returning = true;
             Instant at = time(event.path("eventDateTime").asString(""));
             if (at == null || text(event.path("trackingStateKey"), 40) == null) continue;
             if ("delivered".equals(text(event.path("trackingStateKey"), 40)) && deliveredEvent == null) deliveredEvent = event;
@@ -110,24 +122,36 @@ public class PostTrackingClient {
             if ("delivered".equals(key) && "COMPLETED".equals(state)) { delivered = true; deliveredLabel = text(step.path("trackingState"), 80); }
             if ("INPROGRESS".equals(state) && inProgress == null) inProgress = step;
         }
-        if (delivered) {
-            JsonNode event = deliveredEvent != null ? deliveredEvent : latest;
+        // Delivered needs its own dated event: until post.at lists it, the parcel keeps the state of its latest scan
+        // and is asked about again (the time and the words of another event must never pass for the delivery's).
+        if (delivered && (deliveredEvent != null || latest == null)) {
             String label = deliveredLabel != null ? deliveredLabel : "Zugestellt";
             return new Lookup(true, new Status("delivered", label,
-                    event == null ? null : text(event.path("eventPlaceName"), 120),
-                    event == null ? null : time(event.path("eventDateTime").asString(""))));
+                    deliveredEvent == null ? null : text(deliveredEvent.path("eventPlaceName"), 120),
+                    deliveredEvent == null ? null : time(deliveredEvent.path("eventDateTime").asString("")),
+                    deliveredEvent == null ? null : text(deliveredEvent.path("trackingDesc"), 200), returning));
         }
         if (latest != null) {
             String key = text(latest.path("trackingStateKey"), 40);
             String label = text(latest.path("trackingState"), 80);
-            return new Lookup(true, new Status(key, label == null ? key : label, text(latest.path("eventPlaceName"), 120), latestAt));
+            return new Lookup(true, new Status(key, label == null ? key : label, text(latest.path("eventPlaceName"), 120), latestAt,
+                    text(latest.path("trackingDesc"), 200), returning));
         }
         if (inProgress != null && text(inProgress.path("trackingStateKey"), 40) != null) {
             String key = text(inProgress.path("trackingStateKey"), 40);
             String label = text(inProgress.path("trackingState"), 80);
-            return new Lookup(true, new Status(key, label == null ? key : label, null, null));
+            return new Lookup(true, new Status(key, label == null ? key : label, null, null, null, returning || comingBack(key, label, null)));
         }
         return Lookup.UNKNOWN;
+    }
+
+    /** Words in post.at's key or text of an event that mean the parcel travels back to the sender. */
+    private static final java.util.List<String> RETURN_WORDS = java.util.List.of("retour", "return", "rücksend", "zurückgesend", "zurück an",
+            "an absender", "verweigert", "unzustellbar", "nicht behoben");
+
+    static boolean comingBack(String key, String label, String detail) {
+        String words = String.join(" ", key == null ? "" : key, label == null ? "" : label, detail == null ? "" : detail).toLowerCase(java.util.Locale.ROOT);
+        return RETURN_WORDS.stream().anyMatch(words::contains);
     }
 
     private static String text(JsonNode node, int max) {

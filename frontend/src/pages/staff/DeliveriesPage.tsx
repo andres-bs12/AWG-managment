@@ -16,7 +16,7 @@ import { StaffText } from '../../components/staff/StaffText'
 import type { AgendaDay, DeliveryKind, ProductionStatus } from '../../domain/types'
 import { formatHour } from '../../lib/time'
 import { formatStaffShortDate } from '../../lib/postShipping'
-import { checkedLabel } from '../../lib/shipments'
+import { actionCount, checkedLabel } from '../../lib/shipments'
 import { ShipmentList } from '../../components/staff/ShipmentList'
 import type { Shipments } from '../../domain/types'
 import { groupDeliveryOrders, isHandedOverAtSale, remainingDeliveries, type DatedDelivery } from '../../lib/staffDeliveries'
@@ -85,6 +85,7 @@ export function DeliveriesPage() {
   const [shipments, setShipments] = useState<Shipments | null>(null)
   const [shipmentsError, setShipmentsError] = useState('')
   const [checking, setChecking] = useState(false)
+  const [shipSaved, setShipSaved] = useState('')
   const [handoffError, setHandoffError] = useState('')
   const [shipBusy, setShipBusy] = useState(false)
   const shipLock = useRef(false)
@@ -130,6 +131,24 @@ export function DeliveriesPage() {
     const next = new URLSearchParams(params)
     if (value === 'to-ship') next.delete('ship')
     else next.set('ship', value)
+    next.delete('status')
+    setParams(next)
+    setShipSaved('')
+  }
+
+  /** The tag filter of Sent and Delivered lives in the URL, so Back from an order returns to the same view. */
+  function setShipStatus(tag: string | null) {
+    const next = new URLSearchParams(params)
+    if (tag) next.set('status', tag)
+    else next.delete('status')
+    setParams(next, { replace: true })
+  }
+
+  /** From "N sent parcels need action": the Sent tab, unfiltered. */
+  function showActionParcels() {
+    const next = new URLSearchParams(params)
+    next.set('ship', 'sent')
+    next.delete('status')
     setParams(next)
   }
 
@@ -144,6 +163,7 @@ export function DeliveriesPage() {
 
   async function checkPost() {
     setChecking(true)
+    setShipSaved('')
     setShipmentsError('')
     try {
       setShipments(await api.shipments.check())
@@ -322,13 +342,20 @@ export function DeliveriesPage() {
         { value: 'delivered', label: 'Delivered', hint: shipments ? String(shipments.delivered.length) : undefined },
       ]} />}
 
+      {shipView && shipTab !== 'sent' && actionCount(shipments) > 0 && <p className={styles.actionNote}>
+        <button type="button" className={styles.lateLink} onClick={showActionParcels}>
+          {`${actionCount(shipments)} ${actionCount(shipments) === 1 ? 'sent parcel needs' : 'sent parcels need'} action`}
+        </button>
+      </p>}
+
       {shipView && shipTab !== 'to-ship' ? (
         <div className={styles.panel}>
           <div className={styles.checkBar}>
-            <p className={styles.hint} role="status">{checking ? 'Checking post.at…' : shipments ? checkedLabel(shipments.checkedAt, shipments.today) ?? 'Not checked yet' : shipmentsError ? '' : 'Loading…'}</p>
+            <p className={styles.hint} role="status" data-down={shipments?.postDown || undefined}>{checking ? 'Checking post.at…' : shipments ? checkedLabel(shipments.checkedAt, shipments.today, shipments.postDown) ?? 'Not checked yet' : shipmentsError ? '' : 'Loading…'}</p>
             <Button tone="staff" variant="secondary" disabled={checking} onClick={() => void checkPost()}>Check now</Button>
           </div>
           {shipmentsError ? <p role="alert">{shipmentsError}</p> : null}
+          <p role="status">{shipSaved}</p>
           {shipments && shipments.lateToShip > 0 && <p className={styles.lateNote}>
             <button type="button" className={styles.lateLink} onClick={showLateParcels}>
               {`${shipments.lateToShip} ${shipments.lateToShip === 1 ? 'order is' : 'orders are'} late to hand to Post`}
@@ -336,7 +363,9 @@ export function DeliveriesPage() {
           </p>}
           {shipments && (shipTab === 'sent' ? shipments.sent : shipments.delivered).length === 0
             ? <p className={styles.empty}>{shipTab === 'sent' ? 'No parcels on the way.' : 'No parcels delivered yet.'}</p>
-            : shipments && <ShipmentList rows={shipTab === 'sent' ? shipments.sent : shipments.delivered} delivered={shipTab === 'delivered'} from={`/staff/deliveries?${params}`} />}
+            : shipments && <ShipmentList key={shipTab} rows={shipTab === 'sent' ? shipments.sent : shipments.delivered} delivered={shipTab === 'delivered'}
+                today={shipments.today} tag={params.get('status')} onTag={setShipStatus} from={`/staff/deliveries?${params}`}
+                onChanged={message => { setShipSaved(message ?? ''); setReload(n => n + 1) }} />}
         </div>
       ) : (
       <div className={styles.panel}>

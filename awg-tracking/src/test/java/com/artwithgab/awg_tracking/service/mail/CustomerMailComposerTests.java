@@ -159,6 +159,61 @@ class CustomerMailComposerTests {
                 && m.subject().equals("Deine Bestellung AWGTEST12 wurde storniert") && m.html().contains("artwithgab@gmail.com")));
     }
 
+    private Order parcel(String number) {
+        Order order = order("luna@example.com");
+        var item = new com.artwithgab.awg_tracking.model.OrderItem();
+        item.setOrder(order);
+        item.setItemKind(com.artwithgab.awg_tracking.enums.ItemKind.CUSTOM);
+        item.setDeliveryKind(com.artwithgab.awg_tracking.enums.DeliveryKind.POST);
+        item.setHandedOver(true);
+        item.setCost(BigDecimal.TEN);
+        order.getOrderItems().add(item);
+        order.setTrackingNumber(number);
+        return order;
+    }
+
+    @Test void parcelEventsBecomeTheParcelMails() {
+        Order order = parcel("1801213003469580111800");
+        assertThat(CustomerMailComposer.choose(OrderNotification.Kind.POST_PICKUP, order)).isEqualTo(CustomerMailComposer.Template.PICKUP);
+        assertThat(CustomerMailComposer.choose(OrderNotification.Kind.POST_TRACKING, order)).isEqualTo(CustomerMailComposer.Template.TRACKING);
+        assertThat(CustomerMailComposer.choose(OrderNotification.Kind.POST_TRACKING_CORRECTED, order)).isEqualTo(CustomerMailComposer.Template.TRACKING);
+        assertThat(CustomerMailComposer.choose(OrderNotification.Kind.POST_DELIVERED, order)).isEqualTo(CustomerMailComposer.Template.DELIVERED);
+        composer.onOrderNotification(OrderNotification.from(order, OrderNotification.Kind.POST_PICKUP));
+        verify(events).publishEvent(argThat((Object e) -> e instanceof CustomerMail m && m.recipient().equals("luna@example.com")
+                && m.subject().equals("Dein Paket liegt bei der Post zur Abholung bereit · AWGTEST12")
+                && m.html().contains("snr=1801213003469580111800")));
+        composer.onOrderNotification(OrderNotification.from(order, OrderNotification.Kind.POST_TRACKING_CORRECTED));
+        verify(events).publishEvent(argThat((Object e) -> e instanceof CustomerMail m && m.subject().equals("Neue Sendungsnummer für dein Paket · AWGTEST12")));
+    }
+
+    @Test void theMailAfterDeliverySpeaksOfTheParcelAndOfHowItArrived() {
+        // One ornament by Post, one more line in the order still to collect at the stall.
+        Order order = parcel("1801213003469580111800");
+        var stall = new com.artwithgab.awg_tracking.model.OrderItem();
+        stall.setOrder(order);
+        stall.setItemKind(com.artwithgab.awg_tracking.enums.ItemKind.CUSTOM);
+        stall.setDeliveryKind(com.artwithgab.awg_tracking.enums.DeliveryKind.MARKET);
+        stall.setCost(BigDecimal.TEN);
+        order.getOrderItems().add(stall);
+        order.setPostStatusDetail("Sendung an Empfänger∗in übergeben");
+        composer.onOrderNotification(OrderNotification.from(order, OrderNotification.Kind.POST_DELIVERED));
+        verify(events).publishEvent(argThat((Object e) -> e instanceof CustomerMail m && m.subject().equals("Dein Paket wurde zugestellt · AWGTEST12")
+                && m.text().contains("Die Post hat dir dein Paket übergeben.") && m.text().contains("wie sie dir gefällt")));
+        order.setPostStatusDetail("Sendung im Briefkasten hinterlegt");
+        composer.onOrderNotification(OrderNotification.from(order, OrderNotification.Kind.POST_DELIVERED));
+        verify(events).publishEvent(argThat((Object e) -> e instanceof CustomerMail m && m.text().contains("in deinen Briefkasten gelegt")));
+        order.setPostStatusDetail("Sendung wurde zugestellt");
+        composer.onOrderNotification(OrderNotification.from(order, OrderNotification.Kind.POST_DELIVERED));
+        verify(events).publishEvent(argThat((Object e) -> e instanceof CustomerMail m && m.text().contains("Die Post hat dein Paket zugestellt.")));
+    }
+
+    @Test void aParcelMailNeedsTheNumberItIsAbout() {
+        Order order = parcel(null);
+        composer.onOrderNotification(OrderNotification.from(order, OrderNotification.Kind.POST_PICKUP));
+        composer.onOrderNotification(OrderNotification.from(order, OrderNotification.Kind.POST_TRACKING));
+        verifyNoInteractions(events);
+    }
+
     @Test void withoutSellerDataNoSeparateReceiptIsIssued() {
         var invoices = mock(com.artwithgab.awg_tracking.repository.InvoiceRepository.class);
         var counters = mock(com.artwithgab.awg_tracking.repository.InvoiceCounterRepository.class);

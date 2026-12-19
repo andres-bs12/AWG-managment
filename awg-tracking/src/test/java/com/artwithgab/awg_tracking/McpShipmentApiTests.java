@@ -108,10 +108,27 @@ class McpShipmentApiTests extends ApiTestSupport {
         // Two orders can travel in one parcel: allowed, but flagged.
         assertThat(toolText(token, "set_tracking_number", Map.of("orderCode", other, "trackingNumber", NUMBER)))
                 .startsWith("PREVIEW").contains("Order " + code + " already has this number");
-        // Already gone: a corrected number is only stored, without a second e-mail.
+        // Already gone: the tool says what really happens with the customer's e-mail.
         assertThat(toolText(token, "set_tracking_number", Map.of("orderCode", code, "trackingNumber", "1801213003485430121034")))
-                .contains("already marked handed to Post", "no e-mail", "replaces the number saved now: " + NUMBER);
+                .contains("already marked handed to Post", "no e-mail on file", "replaces the number saved now: " + NUMBER);
+        assertThat(toolText(token, "set_tracking_number", Map.of("orderCode", code, "trackingNumber", NUMBER.toLowerCase())))
+                .contains("the number already saved", "no e-mail is sent");
+
+        // A note for anything special, after a preview.
+        assertThat(toolText(token, "set_shipment_note", Map.of("orderCode", code, "note", "Neighbour took it"))).startsWith("PREVIEW");
+        assertThat(JsonPath.<List<String>>read(toolText(token, "list_shipments", Map.of()), "$.sent[*].note")).containsOnlyNulls();
+        assertThat(toolText(token, "set_shipment_note", Map.of("orderCode", code, "note", "Neighbour took it", "confirm", true))).startsWith("Saved.");
+        assertThat(JsonPath.<List<String>>read(toolText(token, "list_shipments", Map.of()), "$.sent[*].note")).containsExactly("Neighbour took it");
+        assertThat(toolError(token, "set_shipment_note", Map.of("orderCode", code, "note", "x".repeat(301)))).contains("under 300");
+        // Replacing shows what is lost; a parcel still at home takes no note.
+        assertThat(toolText(token, "set_shipment_note", Map.of("orderCode", code, "note", "Customer called")))
+                .startsWith("PREVIEW").contains("It replaces the note saved now: Neighbour took it");
+        assertThat(toolText(token, "set_shipment_note", Map.of("orderCode", code, "note", ""))).contains("The note removed is: Neighbour took it");
+        assertThat(toolError(token, "set_shipment_note", Map.of("orderCode", other, "note", "x"))).contains("has not left yet");
         assertThat(JsonPath.<List<String>>read(toolText(token, "list_shipments", Map.of()), "$.sent[*].code")).containsExactly(code);
+        // A parcel that left carries the street and the phone for staff; the connector never does.
+        String sentList = toolText(token, "list_shipments", Map.of());
+        assertThat(sentList).contains("4020 Linz", "postDown").doesNotContain("Hauptplatz", "\"phone\"", "\"address\"");
     }
 
     @Test

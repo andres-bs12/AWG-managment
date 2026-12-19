@@ -366,10 +366,16 @@ export type PostCutoff = { lastPaintDate: string | null; collectionDate: string 
  * A parcel that left by Post. `status` is post.at's state in staff words ("On the way"), null until post.at knows the
  * number. `attention`: no tracking number, customer not reached, or waiting at a post office.
  */
+/** Why a sent parcel needs someone (backend PostTrackingService.reason). */
+export type ShipmentReason = 'noNumber' | 'pickup' | 'uncollected' | 'stalled' | 'returned' | 'unknown'
+
 export interface ShipmentRow {
   orderId: string
   code: string
   customerName: string
+  phone: string | null
+  /** One line: street, door, postcode and city. */
+  address: string | null
   ornaments: number
   city: string | null
   sentOn: string | null
@@ -377,11 +383,21 @@ export interface ShipmentRow {
   trackingUrl: string | null
   statusKey: string | null
   status: string | null
+  /** post.at's own line for the last event ("Sendung an Empfänger∗in übergeben"). */
+  statusDetail: string | null
   statusPlace: string | null
   statusAt: string | null
   checkedAt: string | null
   deliveredAt: string | null
+  /** How a delivered parcel reached the customer. */
+  delivery: 'hand' | 'mailbox' | 'parcel_box' | 'post_office' | 'other' | null
   attention: boolean
+  reason: ShipmentReason | null
+  /** The parcel e-mail the customer got last for this number, and when. */
+  mail: 'pickup' | 'delivery' | null
+  mailAt: string | null
+  /** Staff note on the parcel for anything special. */
+  note: string | null
 }
 
 /** Sent and Delivered Post lists; `lateToShip` counts orders whose Post day passed and are still at home. */
@@ -389,6 +405,8 @@ export interface Shipments {
   today: string
   lateToShip: number
   checkedAt: string | null
+  /** post.at has not answered for several checks: the states may be old. */
+  postDown: boolean
   sent: ShipmentRow[]
   delivered: ShipmentRow[]
 }
@@ -458,6 +476,10 @@ export type TrackView = {
   trackingUrl?: string | null
   /** Stall discount (list price minus what was charged). Item costs are list prices; total is net of it. */
   discount?: number
+  /** Where the Post parcel is, from post.at; absent before the first scan or without a number. */
+  parcelState?: 'onTheWay' | 'outForDelivery' | 'pickup' | 'delivered' | null
+  /** How a delivered parcel arrived. */
+  parcelDelivery?: 'hand' | 'mailbox' | 'parcel_box' | 'post_office' | 'other' | null
 }
 
 export type CustomerFormView = {

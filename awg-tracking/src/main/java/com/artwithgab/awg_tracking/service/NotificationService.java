@@ -26,6 +26,8 @@ public class NotificationService {
     @Async("notificationExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onOrderNotification(OrderNotification event) {
+        // Kinds without an owner line are customer e-mails only.
+        if (event.kind().owner.isEmpty()) return;
         boolean publicEdit = event.kind() == OrderNotification.Kind.ADDRESS_CHANGED || event.kind() == OrderNotification.Kind.FORM_SUBMITTED;
         // Both edit kinds share one budget; changing endpoint must not double the mail allowance.
         if (publicEdit && !limiter.tryAcquire("order-edit-mail", event.orderId() == null ? event.code() : event.orderId(),
@@ -101,12 +103,13 @@ public class NotificationService {
     @Async("notificationExecutor")
     public void sendShipmentUpdate(java.util.List<PostTrackingService.Change> changes, int lateToShip, String link, java.time.ZoneId zone) {
         var when = java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm", java.util.Locale.UK).withZone(zone);
-        long delivered = changes.stream().filter(c -> "Delivered".equals(c.after())).count();
-        long attention = changes.stream().filter(PostTrackingService.Change::attention).count();
+        // Parcels, not lines: one parcel is counted once, and one that needs attention never as delivered.
+        long attention = changes.stream().filter(PostTrackingService.Change::attention).map(PostTrackingService.Change::code).distinct().count();
+        long delivered = changes.stream().filter(c -> !c.attention() && "Delivered".equals(c.after())).count();
         java.util.List<String> parts = new java.util.ArrayList<>();
         if (delivered > 0) parts.add(delivered + " delivered");
         if (attention > 0) parts.add(attention + " need" + (attention == 1 ? "s" : "") + " attention");
-        long other = changes.size() - delivered - attention;
+        long other = changes.stream().filter(c -> !c.attention() && !"Delivered".equals(c.after())).count();
         if (other > 0) parts.add(other + " on the way");
         String subject = "Post parcels: " + String.join(", ", parts);
         StringBuilder text = new StringBuilder();
@@ -130,6 +133,17 @@ public class NotificationService {
         text.append('\n').append("Open the list: ").append(link).append('\n');
         html.append("<p><a href=\"").append(org.springframework.web.util.HtmlUtils.htmlEscape(link)).append("\">Open the list</a></p></body></html>");
         for (String owner : properties.mail().ownerEmails()) sendHtml(owner, subject, text.toString(), html.toString(), null);
+    }
+
+    /** Owner notice: post.at did not answer for several rounds, so the parcel states in the list may be old. */
+    @Async("notificationExecutor")
+    public void sendTrackingDown(String link) {
+        String subject = "Post parcels: post.at is not answering";
+        String line = "The app could not read post.at for several checks in a row. The parcel states in the list may be old; the post.at links still work.";
+        String text = line + "\n\nOpen the list: " + link + "\n";
+        String html = "<!doctype html><html><body style=\"font-family:Arial,sans-serif;color:#1f2937\"><h2 style=\"margin:0 0 12px\">Post parcels</h2><p style=\"color:#b42318\">"
+                + line + "</p><p><a href=\"" + org.springframework.web.util.HtmlUtils.htmlEscape(link) + "\">Open the list</a></p></body></html>";
+        for (String owner : properties.mail().ownerEmails()) sendHtml(owner, subject, text, html, null);
     }
 
     /** HTML mail with a plain-text alternative, sent as "ArtWithGab <from>". */

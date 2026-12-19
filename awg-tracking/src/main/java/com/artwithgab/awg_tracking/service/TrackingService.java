@@ -122,6 +122,9 @@ public class TrackingService {
                         month ? null : i.getArrivalFrom(), month ? null : i.getArrivalTo(), i.isHandedOver())).toList(),
                 first == null ? null : month && first.getDeliveryKind() == DeliveryKind.POST ? ViewMapper.withoutDates(withoutAddressUnless(mapper.delivery(first, index), owner)) : withoutAddressUnless(mapper.delivery(first, index), owner),
                 when, personal ? AustrianPost.trackingUrl(order.getTrackingNumber()) : null,
-                order.getDiscount() == null ? BigDecimal.ZERO : order.getDiscount());
+                order.getDiscount() == null ? BigDecimal.ZERO : order.getDiscount(),
+                personal && shipped ? PostTrackingService.publicState(order) : null,
+                personal && shipped && "delivered".equals(PostTrackingService.publicState(order))
+                        ? PostTrackingService.delivery(order).name().toLowerCase(java.util.Locale.ROOT) : null);
     }
 }

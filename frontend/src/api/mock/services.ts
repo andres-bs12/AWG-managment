@@ -7,7 +7,7 @@ import { viennaDate } from '../../lib/sales'
 import { paymentSummary } from '../../lib/paymentSummary'
 import { addUtcDays } from '../../lib/time'
 import { pickupTimes } from '../../lib/pickupTimes'
-import { collectAtHandover, listShipments,
+import { collectAtHandover, listShipments, setShipmentNote, setShipmentNumber,
   searchOrders, attentionOrders, markOrderReviewed, listSales, statsSource,
   createMockCheckout, abandonMockCheckout, getShippingQuote, getShippingWindow, listCollectionDays, setCollectionDay, makeRoom, makeRoomForBlock,
   currentPrices, updatePrices, setPreorder, activePreorder, preorderForced, listInventory, updateInventory, paintingDay, updatePaintingDay, joinWaitlist, confirmWaitlist, unsubscribeWaitlist,
@@ -118,6 +118,8 @@ export const mockApi: Api = {
   shipments: {
     list: () => later(() => listShipments()),
     check: () => later(() => listShipments(), 300),
+    setNote: (orderId, note) => later(() => setShipmentNote(orderId, note)),
+    setTrackingNumber: (orderId, trackingNumber) => later(() => setShipmentNumber(orderId, trackingNumber)),
   },
   auth: {
     login: (email, password) => later(() => mockLogin(email, password), 280),

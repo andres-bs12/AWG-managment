@@ -320,6 +320,9 @@
   --size-staff-sale-choice: 120px;
   --size-staff-handoff: 132px;
   --size-staff-qr: 220px;
+  /* Post parcel cards on tablet: the fixed side column, with the tag only and with the one action button. */
+  --size-staff-parcel-side: 160px;
+  --size-staff-parcel-action: 256px;
   --size-staff-qr-render: 720px;
   --size-staff-qr-large: 560px;
   --size-staff-quantity: 80px;
