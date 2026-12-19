@@ -39,7 +39,15 @@ public record OrderNotification(Kind kind, String code, String customerName, Str
         /** Send link: a paid session that was not recorded (paid twice, wrong amount, cancelled order): check Stripe. */
         ONLINE_PAYMENT_REVIEW("Online payment needs review in Stripe (Send link)", "", ""),
         /** Send link ended without an online payment after the customer completed the form: the held confirmation goes out. */
-        ORDER_CONFIRMED("Online payment no longer requested - order confirmed", "", "");
+        ORDER_CONFIRMED("Online payment no longer requested - order confirmed", "", ""),
+        /** post.at: the parcel waits at a post office. Customer only: the owner reads it in the Post parcels update. */
+        POST_PICKUP("", "", ""),
+        /** A tracking number saved after the "on its way" e-mail went out, once post.at knows it. Customer only. */
+        POST_TRACKING("", "", ""),
+        /** The number the customer was told was wrong: this is the right one. Customer only. */
+        POST_TRACKING_CORRECTED("", "", ""),
+        /** post.at: the parcel was delivered; the one e-mail after delivery. Customer only. */
+        POST_DELIVERED("", "", "");
         final String owner, german, english;
         Kind(String owner, String german, String english) { this.owner = owner; this.german = german; this.english = english; }
     }

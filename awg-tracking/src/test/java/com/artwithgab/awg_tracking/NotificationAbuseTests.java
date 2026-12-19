@@ -68,6 +68,14 @@ class NotificationAbuseTests {
         assertTrue(sent.getAllValues().stream().allMatch(m -> to(m).equals("owner@example.com")));
     }
 
+    @Test void parcelEventsForTheCustomerSendNoOwnerNotice() {
+        for (OrderNotification.Kind kind : new OrderNotification.Kind[]{OrderNotification.Kind.POST_PICKUP, OrderNotification.Kind.POST_TRACKING,
+                OrderNotification.Kind.POST_TRACKING_CORRECTED, OrderNotification.Kind.POST_DELIVERED}) {
+            service.onOrderNotification(OrderNotification.from(order(), kind));
+        }
+        verify(mail, never()).send(any(MimeMessage.class));
+    }
+
     @Test void ownerEditNoticesShareOneFifteenMinuteBudgetPerOrder() {
         Order order = order();
         service.onOrderNotification(OrderNotification.from(order, OrderNotification.Kind.ADDRESS_CHANGED));

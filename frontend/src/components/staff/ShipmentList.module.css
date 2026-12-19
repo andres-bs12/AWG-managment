@@ -1,0 +1,122 @@
+.groups { display: grid; gap: var(--space-5); }
+.group { display: grid; gap: var(--space-3); min-width: 0; }
+.group h2 { margin: 0; font-size: var(--type-staff-h2-size); }
+/* The same red as the "Late · Post" heading in To ship. */
+.group h2[data-danger='true'] { color: var(--staff-danger); }
+
+.list { display: grid; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
+
+/* One card per parcel. Phone: name and tag share the first line, every other line runs the full width. */
+.item {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'name tag' 'address address' 'parcel parcel' 'action action';
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+  padding: var(--space-4);
+  border: var(--border-thin) solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--staff-surface);
+  color: var(--staff-ink);
+  overflow-wrap: break-word;
+}
+/* Red means "staff act", and nothing else on this screen is red. */
+.item[data-tone='attention'] { border-color: var(--staff-danger); background: var(--color-error-surface); }
+@media (hover: hover) {
+  .item:has(.name:hover) { background: var(--color-selection-hover); }
+}
+.item:has(.name:focus-visible) { box-shadow: var(--focus); }
+
+.person, .side { display: contents; }
+.parcel { grid-area: parcel; display: grid; gap: var(--space-1); min-width: 0; }
+.parcel:empty { display: none; }
+
+/* The name is the card's button: its ::after covers the whole card, so nothing interactive sits inside anything else. */
+.name {
+  grid-area: name;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  /* The card is the touch target (::after), so the name keeps its own line height and lines up with the tag. */
+  min-height: 0;
+  line-height: inherit;
+}
+/* Above the staff rule that makes every button a 44 px target: here the whole card is the target. */
+.item .name { min-height: 0; }
+.name::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.name:focus-visible { outline: none; }
+
+.address { grid-area: address; font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); }
+.meta { color: var(--staff-muted); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); }
+/* What staff must not miss: the customer does not know yet, and the note someone wrote down. */
+.notTold, .note { color: var(--staff-ink); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); font-weight: 600; }
+.note { white-space: pre-wrap; }
+
+.tag {
+  grid-area: tag;
+  align-self: start;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--staff-slot-idle);
+  color: var(--staff-slot-idle-ink);
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tag[data-tone='moving'] { background: var(--staff-slot-painting); color: var(--staff-slot-painting-ink); }
+.tag[data-tone='delivered'] { background: var(--staff-slot-ready); color: var(--staff-slot-ready-ink); }
+.tag[data-tone='attention'] { background: var(--staff-danger); color: var(--color-on-primary); }
+
+/* The one next step, above the card's own hit area. */
+.action { grid-area: action; position: relative; margin-top: var(--space-2); width: 100%; }
+.side > .meta { grid-area: action; margin-top: var(--space-2); }
+
+/* Tablet: person, parcel and a fixed side column, so the tags line up down the list. */
+@media (min-width: 768px) {
+  .item {
+    --side: var(--size-staff-parcel-side);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--side);
+    grid-template-areas: 'person parcel side';
+    column-gap: var(--space-4);
+    align-items: start;
+  }
+  .item[data-action='true'] { --side: var(--size-staff-parcel-action); }
+  .person { grid-area: person; display: grid; gap: var(--space-1); min-width: 0; }
+  .side { grid-area: side; display: grid; gap: var(--space-2); justify-items: end; min-width: 0; }
+  /* Inside their own columns the pieces stack in order: the phone's named areas do not apply. */
+  .name, .address, .tag, .action, .side > .meta { grid-area: auto; }
+  .action { margin-top: 0; white-space: nowrap; }
+  .side > .meta { margin-top: 0; }
+}
+
+/* The tag filter: chips from tablet up (they wrap, whole phrases), one select on a phone. */
+.filter fieldset { margin: 0; }
+.filter fieldset > div { flex-wrap: wrap; }
+.filter fieldset label { flex: 0 1 auto; }
+.filterSelect { display: grid; gap: var(--space-1); font-size: var(--type-staff-meta-size); font-weight: 600; }
+.filterSelect select { width: 100%; min-width: 0; padding: var(--space-2); border: var(--border-thin) solid var(--color-control-border); border-radius: var(--radius-control); background: var(--staff-surface); color: var(--staff-ink); }
+@media (max-width: 767.98px) { .filter fieldset { display: none; } }
+@media (min-width: 768px) { .filterSelect { display: none; } }
+
+/* Parcel dialog: quiet links to what the row does not show. */
+.dialogLinks { display: grid; }
+.dialogLinks:empty { display: none; }
+.quietLink {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-control-staff);
+  color: var(--staff-btn);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.quietLink:focus-visible { outline: none; box-shadow: var(--focus); }

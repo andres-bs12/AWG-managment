@@ -185,6 +185,83 @@ public final class CustomerMailTemplates {
         return m.render(subject, pre, v);
     }
 
+    /**
+     * post.at: the parcel waits for pickup at a Post branch. Says only what post.at says: not why it is there, and
+     * not where (Post tells the recipient by its own notice, e-mail or app).
+     */
+    public static Rendered pickup(View v) {
+        boolean en = v.en();
+        Post p = v.post();
+        String subject = (en ? "Your parcel is ready for pickup at Austrian Post · " : "Dein Paket liegt bei der Post zur Abholung bereit · ") + v.code();
+        String pre = en ? "If nobody collects it, it comes back to me." : "Wird es nicht abgeholt, geht es an mich zurück.";
+        Mail m = new Mail(en);
+        m.title(en ? "Your parcel is waiting at Austrian Post" : "Dein Paket wartet bei der Post");
+        m.text(en ? "Austrian Post has it ready for pickup. Their notice says where. If nobody collects it, it comes back to me."
+                : "Es liegt bei der Post zur Abholung bereit. Wo, steht auf der Benachrichtigung der Post. Wird es nicht abgeholt, geht es an mich zurück.");
+        m.code(v);
+        m.section(en ? "Shipping" : "Versand");
+        m.card(fact(en ? "Tracking number" : "Sendungsnummer", p.trackingNumber(), null));
+        if (p.trackingUrl() != null) m.buttons(en ? "Track parcel" : "Sendung verfolgen", p.trackingUrl(), en ? "View order" : "Bestellung ansehen", v.trackUrl());
+        else m.button(en ? "View order" : "Bestellung ansehen", v.trackUrl());
+        m.sign();
+        return m.render(subject, pre, v);
+    }
+
+    /**
+     * The tracking number the customer does not have yet: saved after "on its way" went out, or {@code corrected}
+     * because the one they were told was wrong.
+     */
+    public static Rendered tracking(View v, boolean corrected) {
+        boolean en = v.en();
+        Post p = v.post();
+        String subject = (corrected ? (en ? "New tracking number for your parcel · " : "Neue Sendungsnummer für dein Paket · ")
+                : (en ? "Tracking number for your parcel · " : "Sendungsnummer für dein Paket · ")) + v.code();
+        String pre = (en ? "Tracking number " : "Sendungsnummer ") + p.trackingNumber();
+        Mail m = new Mail(en);
+        m.title(corrected ? (en ? "Your new tracking number" : "Deine neue Sendungsnummer") : (en ? "Your tracking number" : "Deine Sendungsnummer"));
+        if (corrected) {
+            m.text(en ? "The tracking number in my last e-mail was wrong. This is the right one."
+                    : "Die Sendungsnummer in meiner letzten E-Mail war falsch. Das ist die richtige.");
+        }
+        m.code(v);
+        m.section(en ? "Shipping" : "Versand");
+        m.card(fact(en ? "Tracking number" : "Sendungsnummer", p.trackingNumber(), null));
+        if (p.trackingUrl() != null) m.buttons(en ? "Track parcel" : "Sendung verfolgen", p.trackingUrl(), en ? "View order" : "Bestellung ansehen", v.trackUrl());
+        else m.button(en ? "View order" : "Bestellung ansehen", v.trackUrl());
+        m.sign();
+        return m.render(subject, pre, v);
+    }
+
+    /**
+     * The one e-mail after delivery (owner, 2026-12-18 and 19): it was delivered and how (in hand, in the letterbox,
+     * collected at the Post), how do you like it, follow and tag me. {@code ornaments} counts the parcel, not the
+     * order. Replies reach the shop (Reply-To).
+     */
+    public static Rendered delivered(View v, com.artwithgab.awg_tracking.service.PostTrackingService.Delivery how, int ornaments) {
+        boolean en = v.en();
+        boolean many = ornaments > 1;
+        String subject = (en ? "Your parcel was delivered · " : "Dein Paket wurde zugestellt · ") + v.code();
+        String pre = en ? (many ? "Tell me how you like your ornaments." : "Tell me how you like your ornament.")
+                : (many ? "Schreib mir, wie dir deine Kugeln gefallen." : "Schreib mir, wie dir deine Kugel gefällt.");
+        Mail m = new Mail(en);
+        m.title(en ? (many ? "How do you like your ornaments?" : "How do you like your ornament?") : (many ? "Wie gefallen dir deine Kugeln?" : "Wie gefällt dir deine Kugel?"));
+        String arrived = switch (how) {
+            case HAND -> en ? "Austrian Post handed your parcel to you." : "Die Post hat dir dein Paket übergeben.";
+            case MAILBOX -> en ? "Austrian Post left your parcel in your letterbox." : "Die Post hat dein Paket in deinen Briefkasten gelegt.";
+            case PARCEL_BOX -> en ? "Austrian Post left your parcel in your parcel box." : "Die Post hat dein Paket in deine Empfangsbox gelegt.";
+            case POST_OFFICE -> en ? "You collected your parcel at Austrian Post." : "Du hast dein Paket bei der Post abgeholt.";
+            case OTHER -> en ? "Austrian Post delivered your parcel." : "Die Post hat dein Paket zugestellt.";
+        };
+        m.text(arrived + (en ? " Just reply to this e-mail and tell me " + (many ? "how you like them." : "how you like it.")
+                : " Antworte einfach auf diese E-Mail und schreib mir, " + (many ? "wie sie dir gefallen." : "wie sie dir gefällt.")));
+        m.text(en ? "Follow me on Instagram at " + INSTAGRAM_HANDLE + " and tag me in your photo once " + (many ? "they hang" : "it hangs") + " on the tree."
+                : "Folge mir auf Instagram unter " + INSTAGRAM_HANDLE + " und markiere mich auf deinem Foto, wenn " + (many ? "sie am Baum hängen." : "sie am Baum hängt."));
+        m.code(v);
+        m.buttons(en ? "Follow on Instagram" : "Auf Instagram folgen", INSTAGRAM_URL, en ? "View order" : "Bestellung ansehen", v.trackUrl());
+        m.sign();
+        return m.render(subject, pre, v);
+    }
+
     public static Rendered thanks(View v) {
         boolean en = v.en();
         String name = v.firstName();

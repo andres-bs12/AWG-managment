@@ -540,7 +540,13 @@ public class OrderService {
             if (order.getAnonymizedAt() != null) {
                 throw new ConflictException("The shipment details have expired.").field("trackingNumber");
             }
-            order.setTrackingNumber(AustrianPost.trackingNumber(trackingNumber));
+            String number = AustrianPost.trackingNumber(trackingNumber);
+            // Post numbers are case-insensitive: only a different number is a different parcel.
+            boolean same = number == null ? order.getTrackingNumber() == null : number.equalsIgnoreCase(order.getTrackingNumber());
+            // What the customer was told stays with the old number (Order.postMailNumber): PostTrackingService sends
+            // the new one once post.at knows it, so a typo fixed a minute later never reaches the customer.
+            if (!same) order.clearPostStatus();
+            order.setTrackingNumber(number);
         }
         boolean paid = false;
         boolean confirmationOwed = false;
@@ -583,13 +589,35 @@ public class OrderService {
             events.publishEvent(OrderNotification.from(order, confirmationOwed ? OrderNotification.Kind.ORDER_CONFIRMED : OrderNotification.Kind.PAYMENT_CHANGED));
         }
         if (shipped) {
+            // "On its way" carries the number saved now: the customer has been told it, if there is one and they have
+            // an e-mail address. Otherwise what they were told before stands (a re-sent parcel is not announced twice).
+            String mail = order.getCustomer() == null ? null : order.getCustomer().getEmail();
+            if (order.getTrackingNumber() != null && mail != null && !mail.isBlank()) order.markPostNumberTold();
             events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.POST_SHIPPED));
         } else if (completed) {
             events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.HANDED_OVER));
         }
     }
 
+    /**
+     * Saves the Post tracking number of a parcel that already left (Deliveries: "Add number"). The customer gets it
+     * from PostTrackingService at its next check, once post.at knows the number.
+     */
+    @Transactional
+    public void setTrackingNumber(UUID orderId, String trackingNumber) {
+        if (trackingNumber == null || trackingNumber.isBlank()) {
+            throw new BadRequestException("Enter the tracking number.").code("VALIDATION").field("trackingNumber");
+        }
+        // Same lock order as every other write here (schedule, then order), or two staff actions could deadlock.
+        calendarService.lockSchedule();
+        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        if (!order.isPostShipped()) throw new ConflictException("The parcel has not left yet.");
+        setHandedOver(orderId, true, order.postItems().stream().map(OrderItem::getId).toList(), trackingNumber.strip());
+    }
+
     private boolean updateHandover(Order order) {
+        // A parcel taken back (undo, or an ornament back to painting) is followed again from scratch when it leaves.
+        if (!order.isPostShipped() && (order.getPostStatusKey() != null || order.getPostDeliveredAt() != null)) order.clearPostStatus();
         boolean complete = !order.getOrderItems().isEmpty() && order.getOrderItems().stream().allMatch(OrderItem::isHandedOver);
         boolean changed = order.isHandedOver() != complete;
         order.setHandedOver(complete);

@@ -16,6 +16,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** One customer e-mail per event (owner decision, 2026-11-22), and every template safe and contactable. */
 class CustomerMailRulesTests {
+    private static final class DELIVERY {
+        static final com.artwithgab.awg_tracking.service.PostTrackingService.Delivery HAND = com.artwithgab.awg_tracking.service.PostTrackingService.Delivery.HAND,
+                MAILBOX = com.artwithgab.awg_tracking.service.PostTrackingService.Delivery.MAILBOX,
+                PARCEL_BOX = com.artwithgab.awg_tracking.service.PostTrackingService.Delivery.PARCEL_BOX,
+                POST_OFFICE = com.artwithgab.awg_tracking.service.PostTrackingService.Delivery.POST_OFFICE,
+                OTHER = com.artwithgab.awg_tracking.service.PostTrackingService.Delivery.OTHER;
+    }
+
 
     private static Order order(PaymentState state, DeliveryKind... kinds) {
         Order order = new Order();
@@ -121,6 +129,10 @@ class CustomerMailRulesTests {
             for (var mail : List.of(CustomerMailTemplates.confirmed(v), CustomerMailTemplates.confirmed(withPost), CustomerMailTemplates.payment(v),
                     CustomerMailTemplates.ready(v), CustomerMailTemplates.ready(brought), CustomerMailTemplates.thanks(v), CustomerMailTemplates.cancelled(v),
                     CustomerMailTemplates.shipped(withPost), CustomerMailTemplates.address(withPost),
+                    CustomerMailTemplates.pickup(withPost), CustomerMailTemplates.tracking(withPost, false), CustomerMailTemplates.tracking(withPost, true),
+                    CustomerMailTemplates.delivered(withPost, DELIVERY.HAND, 1), CustomerMailTemplates.delivered(withPost, DELIVERY.MAILBOX, 1),
+                    CustomerMailTemplates.delivered(withPost, DELIVERY.PARCEL_BOX, 1), CustomerMailTemplates.delivered(withPost, DELIVERY.POST_OFFICE, 1),
+                    CustomerMailTemplates.delivered(withPost, DELIVERY.OTHER, 1),
                     CustomerMailTemplates.waitlist(en, "https://a/c#t", "https://a/u#t", "artwithgab@gmail.com", "https://artwithgab.com"))) {
                 // The HTML without its tags and addresses also covers the preheader, which the plain text does not carry.
                 String shown = mail.html().replaceAll("(?s)<head>.*?</head>", " ").replaceAll("<[^>]+>", " ");
@@ -151,7 +163,8 @@ class CustomerMailRulesTests {
                 v.paymentMethod(), v.today(), v.trackUrl(), v.contactEmail(), v.siteUrl(), new BigDecimal("3.00"));
         for (var mail : List.of(CustomerMailTemplates.confirmed(v), CustomerMailTemplates.confirmed(withPost), CustomerMailTemplates.payment(v),
                 CustomerMailTemplates.ready(v), CustomerMailTemplates.thanks(v), CustomerMailTemplates.cancelled(v), CustomerMailTemplates.shipped(withPost),
-                CustomerMailTemplates.address(withPost), CustomerMailTemplates.waitlist(false, "https://a/c#t", "https://a/u#t", "artwithgab@gmail.com", "https://artwithgab.com"),
+                CustomerMailTemplates.address(withPost), CustomerMailTemplates.pickup(withPost), CustomerMailTemplates.tracking(withPost, true),
+                CustomerMailTemplates.delivered(withPost, DELIVERY.OTHER, 1), CustomerMailTemplates.waitlist(false, "https://a/c#t", "https://a/u#t", "artwithgab@gmail.com", "https://artwithgab.com"),
                 CustomerMailTemplates.owner(new CustomerMailTemplates.OwnerNotice("Stall sale created", "AWGTEST12", "Test Customer", null, "55,00", "27,50",
                         "Deposit", "Gasse 1, 1010 Wien", List.of("Custom ornament · Red · Shiny"), "https://artwithgab.com/staff/orders/1", "https://artwithgab.com/track/AWGTEST12", "https://artwithgab.com")))) {
             assertOneFamilyAndTheScale(mail);
@@ -189,7 +202,7 @@ class CustomerMailRulesTests {
             var twoByPost = new CustomerMailTemplates.View(en, v.code(), "Luna", lines, null, v.total(), v.total(), null, post, v.paymentMethod(), v.today(), v.trackUrl(), v.contactEmail(), v.siteUrl());
             var singular = java.util.regex.Pattern.compile(en ? "(?i)your ornament\\b|\\bit hangs|pick it up" : "(?i)deine Kugel\\b|deiner Kugel\\b|hängt\\b");
             for (var mail : List.of(CustomerMailTemplates.confirmed(two), CustomerMailTemplates.ready(two), CustomerMailTemplates.thanks(two), CustomerMailTemplates.shipped(twoByPost),
-                    CustomerMailTemplates.address(twoByPost))) {
+                    CustomerMailTemplates.address(twoByPost), CustomerMailTemplates.delivered(twoByPost, DELIVERY.HAND, 2), CustomerMailTemplates.delivered(twoByPost, DELIVERY.MAILBOX, 2))) {
                 String shown = mail.subject() + "\n" + mail.html().replaceAll("(?s)<head>.*?</head>", " ").replaceAll("<[^>]+>", " ");
                 assertFalse(singular.matcher(shown).find(), () -> "singular for two ornaments in \"" + mail.subject() + "\": " + mail.text());
             }
@@ -226,7 +239,8 @@ class CustomerMailRulesTests {
                 v.paymentMethod(), v.today(), v.trackUrl(), v.contactEmail(), v.siteUrl());
         for (var mail : List.of(CustomerMailTemplates.confirmed(v), CustomerMailTemplates.payment(v), CustomerMailTemplates.ready(v),
                 CustomerMailTemplates.thanks(v), CustomerMailTemplates.cancelled(v), CustomerMailTemplates.shipped(withPost),
-                CustomerMailTemplates.address(withPost), CustomerMailTemplates.waitlist(false, "https://a/c#t", "https://a/u#t", "artwithgab@gmail.com", "https://artwithgab.com"))) {
+                CustomerMailTemplates.address(withPost), CustomerMailTemplates.pickup(withPost), CustomerMailTemplates.tracking(withPost, true),
+                CustomerMailTemplates.delivered(withPost, DELIVERY.OTHER, 1), CustomerMailTemplates.waitlist(false, "https://a/c#t", "https://a/u#t", "artwithgab@gmail.com", "https://artwithgab.com"))) {
             assertFalse(mail.html().contains("<script>") || mail.html().contains("<b>Gasse</b>"), mail.subject());
             assertTrue(mail.html().contains("@art_withgab_") && mail.html().contains("artwithgab@gmail.com"), mail.subject());
             assertTrue(mail.text().contains("@art_withgab_") && mail.text().contains("artwithgab@gmail.com"), mail.subject());
@@ -262,5 +276,48 @@ class CustomerMailRulesTests {
     @Test void germanDayLabels() {
         assertEquals("So 6. Dez", CustomerMailComposer.day(LocalDate.of(2026, 12, 6), false));
         assertEquals("Sun 6 Dec", CustomerMailComposer.day(LocalDate.of(2026, 12, 6), true));
+    }
+
+    /** Owner, 2026-12-18: the parcel e-mails fed by post.at say only what post.at says. */
+    @Test void parcelMailsCarryTheNumberAndPromiseNothingThePostDidNotSay() {
+        for (boolean en : List.of(false, true)) {
+            var v = view(en, "Luna");
+            var post = new CustomerMailTemplates.Post("17.–18. Dezember 2026", "1801213003469580111800", "https://www.post.at/s/sendungsdetails?snr=1801213003469580111800", "Gasse 1\n1180 Wien");
+            var parcel = new CustomerMailTemplates.View(en, v.code(), v.firstName(), v.lines(), null, v.total(), v.total(), null, post,
+                    v.paymentMethod(), v.today(), v.trackUrl(), v.contactEmail(), v.siteUrl());
+            var pickup = CustomerMailTemplates.pickup(parcel);
+            assertEquals((en ? "Your parcel is ready for pickup at Austrian Post · " : "Dein Paket liegt bei der Post zur Abholung bereit · ") + "AWGTEST12", pickup.subject());
+            assertTrue(pickup.html().contains("snr=1801213003469580111800") && pickup.text().contains("1801213003469580111800"));
+            assertTrue(pickup.text().contains(en ? "Shipping" : "Versand"), "the card sits under its heading");
+            // Neither why it is there nor where: post.at's public answer says neither. And no address: the parcel is not there.
+            assertFalse(pickup.text().contains("Briefkasten") || pickup.text().contains("letterbox") || pickup.text().contains("PLZ") || pickup.html().contains("1180 Wien"), pickup.text());
+
+            for (boolean corrected : List.of(false, true)) {
+                var tracking = CustomerMailTemplates.tracking(parcel, corrected);
+                assertTrue(tracking.subject().startsWith(corrected ? (en ? "New tracking number" : "Neue Sendungsnummer") : (en ? "Tracking number for your parcel" : "Sendungsnummer für dein Paket")));
+                assertTrue(tracking.text().contains("1801213003469580111800") && tracking.html().contains("snr=1801213003469580111800"));
+                assertEquals(corrected, tracking.text().contains(en ? "was wrong" : "war falsch"));
+                // The estimate travelled in "on its way" and may have passed by now.
+                assertFalse(tracking.text().contains("Dezember") || tracking.text().contains("null"), tracking.text());
+            }
+
+            // Owner, 2026-12-19: it says delivered and how, never "if you cannot find it".
+            var how = java.util.Map.of(
+                    DELIVERY.HAND, en ? "handed your parcel to you" : "hat dir dein Paket übergeben",
+                    DELIVERY.MAILBOX, en ? "in your letterbox" : "in deinen Briefkasten",
+                    DELIVERY.PARCEL_BOX, en ? "in your parcel box" : "in deine Empfangsbox",
+                    DELIVERY.POST_OFFICE, en ? "You collected your parcel at Austrian Post" : "Du hast dein Paket bei der Post abgeholt",
+                    DELIVERY.OTHER, en ? "Austrian Post delivered your parcel" : "Die Post hat dein Paket zugestellt");
+            for (var entry : how.entrySet()) {
+                var mail = CustomerMailTemplates.delivered(parcel, entry.getKey(), 1);
+                assertEquals((en ? "Your parcel was delivered · " : "Dein Paket wurde zugestellt · ") + "AWGTEST12", mail.subject());
+                assertTrue(mail.text().contains(entry.getValue()), mail.text());
+                assertFalse(mail.text().contains(en ? "not with you" : "nicht bei dir") || mail.text().contains("null"), mail.text());
+                assertTrue(mail.html().contains(CustomerMailTemplates.INSTAGRAM_URL) && mail.text().contains(CustomerMailTemplates.INSTAGRAM_HANDLE));
+                assertTrue(mail.html().contains("/track/AWGTEST12"));
+            }
+            // The parcel's ornaments decide the plural, not the order's lines (the rest may wait at the stall).
+            assertTrue(CustomerMailTemplates.delivered(parcel, DELIVERY.HAND, 2).text().contains(en ? "how you like them" : "wie sie dir gefallen"));
+        }
     }
 }

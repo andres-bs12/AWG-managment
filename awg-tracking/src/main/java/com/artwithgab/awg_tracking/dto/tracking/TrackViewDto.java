@@ -22,6 +22,13 @@ public record TrackViewDto(
         TrackWhenDto when,
         String trackingUrl,
         /** Stall discount (list price minus what was charged); 0 when none. Items show list prices. */
-        BigDecimal discount
+        BigDecimal discount,
+        /**
+         * Where the Post parcel is, from post.at: onTheWay, outForDelivery, pickup (waits at a Post branch) or
+         * delivered; null before the first scan, without a number, or for a parcel that is coming back.
+         */
+        String parcelState,
+        /** How a delivered parcel arrived: hand, mailbox, parcel_box, post_office or other. */
+        String parcelDelivery
 ) {
 }

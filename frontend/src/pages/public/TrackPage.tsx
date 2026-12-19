@@ -265,6 +265,10 @@ export function TrackPage() {
   let marketWhen: ReactNode = null
   // The server builds the link; only ever follow the Post's own tracking page.
   const trackingUrl = view?.trackingUrl?.startsWith(TRACKING_BASE_URL) ? view.trackingUrl : null
+  // Where the parcel is, as post.at last told the server; the link below shows the live state.
+  const parcelText = view?.parcelState === 'delivered'
+    ? ({ hand: 'parcelDeliveredHand', mailbox: 'parcelDeliveredMailbox', parcel_box: 'parcelDeliveredBox', post_office: 'parcelCollected', other: 'parcelDelivered' } as const)[view.parcelDelivery ?? 'other']
+    : view?.parcelState ? ({ onTheWay: 'parcelOnTheWay', outForDelivery: 'parcelOutForDelivery', pickup: 'parcelPickup' } as const)[view.parcelState] : null
   if (view) {
     const when = view.when
     if (isPost) {
@@ -419,6 +423,7 @@ export function TrackPage() {
                   {whenLines[0]}
                   {marketWhen ? <span className={styles.whenExtra}>{marketWhen}</span> : null}
                   {whenLines[1] ? <span className={styles.whenExtra}>{whenLines[1].split(/(\d+\.?–\d+\.?)/).map((part, i) => i % 2 === 1 ? <span key={i} className={styles.noBreak}>{part}</span> : part)}</span> : null}
+                  {parcelText ? <span className={styles.whenExtra}>{t(parcelText)}</span> : null}
                   {trackingUrl ? (
                     <a className={styles.trackingLink} href={trackingUrl} target="_blank" rel="noopener noreferrer">
                       {t('trackParcel')}

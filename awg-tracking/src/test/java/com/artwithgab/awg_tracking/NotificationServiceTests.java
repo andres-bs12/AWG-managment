@@ -47,6 +47,49 @@ class NotificationServiceTests {
         when(mail.createMimeMessage()).thenAnswer(invocation -> new jakarta.mail.internet.MimeMessage((jakarta.mail.Session) null));
     }
 
+    @Autowired com.artwithgab.awg_tracking.service.NotificationService notifications;
+
+    @Test void shipmentUpdateCountsParcelsAndNeverAReturnAsDelivered() throws Exception {
+        var changes = List.of(
+                new com.artwithgab.awg_tracking.service.PostTrackingService.Change("AWG1", "Ana", "On the way", "Returned (Delivered)", "PLZ 1210", null, true),
+                new com.artwithgab.awg_tracking.service.PostTrackingService.Change("AWG1", "Ana", null, "No movement since 14 Dec", null, null, true),
+                new com.artwithgab.awg_tracking.service.PostTrackingService.Change("AWG2", "Ben", null, "On the way", null, null, false));
+        notifications.sendShipmentUpdate(changes, 0, "https://artwithgab.com/staff/deliveries?kind=post&ship=sent", java.time.ZoneId.of("Europe/Vienna"));
+        var sent = org.mockito.ArgumentCaptor.forClass(jakarta.mail.internet.MimeMessage.class);
+        verify(mail, timeout(5000)).send(sent.capture());
+        sent.getValue().saveChanges();
+        assertEquals("Post parcels: 1 needs attention, 1 on the way", sent.getValue().getSubject());
+    }
+
+    @Test void trackingDownTellsTheOwnerTheStatesMayBeOld() throws Exception {
+        notifications.sendTrackingDown("https://artwithgab.com/staff/deliveries?kind=post&ship=sent");
+        var sent = org.mockito.ArgumentCaptor.forClass(jakarta.mail.internet.MimeMessage.class);
+        verify(mail, timeout(5000)).send(sent.capture());
+        sent.getValue().saveChanges();
+        assertEquals("Post parcels: post.at is not answering", sent.getValue().getSubject());
+        assertTrue(textPart(sent.getValue(), "text/plain").contains("may be old"));
+    }
+
+    @Test void shipmentUpdateGoesToTheOwnerWithEscapedNamesAndTheLateCount() throws Exception {
+        var changes = List.of(
+                new com.artwithgab.awg_tracking.service.PostTrackingService.Change("AWG1", "<b>Ana</b>", "On the way", "Delivered", "PLZ 1130", java.time.Instant.parse("2026-12-16T15:17:00Z"), false),
+                new com.artwithgab.awg_tracking.service.PostTrackingService.Change("AWG2", "Ben", null, "At post office", "PLZ 1210", null, true));
+        notifications.sendShipmentUpdate(changes, 2, "https://artwithgab.com/staff/deliveries?kind=post&ship=sent", java.time.ZoneId.of("Europe/Vienna"));
+        var sent = org.mockito.ArgumentCaptor.forClass(jakarta.mail.internet.MimeMessage.class);
+        verify(mail, timeout(5000)).send(sent.capture());
+        var message = sent.getValue();
+        message.saveChanges();
+        assertEquals("owner@example.com", recipient(message));
+        assertEquals("Post parcels: 1 delivered, 1 needs attention", message.getSubject());
+        String text = textPart(message, "text/plain");
+        String html = textPart(message, "text/html");
+        assertTrue(text.contains("AWG1 · <b>Ana</b>: Delivered (16 Dec 16:17, PLZ 1130)"));
+        assertTrue(text.contains("AWG2 · Ben: At post office (PLZ 1210) — needs attention"));
+        assertTrue(text.contains("2 orders are late to hand to Post."));
+        assertTrue(html.contains("&lt;b&gt;Ana&lt;/b&gt;") && !html.contains("<b>Ana</b>"));
+        assertTrue(html.contains("ship=sent"));
+    }
+
     @Test void salePaymentAndCancellationAreSentAfterCommit() {
         var piece = new com.artwithgab.awg_tracking.model.MarketOrnament();
         piece.setId("RM" + UUID.randomUUID().toString().substring(0, 6));

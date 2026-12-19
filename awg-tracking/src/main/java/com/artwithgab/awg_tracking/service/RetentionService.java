@@ -94,6 +94,7 @@ public class RetentionService {
         }
         order.setDeliveryAddress(null);
         order.setTrackingNumber(null);
+        order.erasePost();
         order.setCancellationReason(null);
         order.setCheckoutClientHash(null);
         // Caller-provided retry key; not needed once the sale is long done.

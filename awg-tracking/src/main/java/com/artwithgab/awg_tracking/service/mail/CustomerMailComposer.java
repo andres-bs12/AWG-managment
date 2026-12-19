@@ -43,7 +43,7 @@ public class CustomerMailComposer {
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    enum Template { CONFIRMED, PAYMENT, READY, SHIPPED, THANKS, ADDRESS, CANCELLED }
+    enum Template { CONFIRMED, PAYMENT, READY, SHIPPED, THANKS, ADDRESS, CANCELLED, PICKUP, TRACKING, DELIVERED }
 
     /**
      * Runs after the order transaction committed, in its own read-only transaction: a problem here can
@@ -77,7 +77,15 @@ public class CustomerMailComposer {
                     view.paid(), view.pickup(), new CustomerMailTemplates.Post(null, null, null, address(order.getDeliveryAddress())),
                     view.paymentMethod(), view.today(), view.trackUrl(), view.contactEmail(), view.siteUrl(), view.discount());
         }
-        events.publishEvent(new CustomerMail(email.trim(), render(template, view)));
+        if ((template == Template.PICKUP || template == Template.TRACKING) && (view.post() == null || view.post().trackingNumber() == null)) return;
+        var rendered = switch (template) {
+            case TRACKING -> CustomerMailTemplates.tracking(view, event.kind() == OrderNotification.Kind.POST_TRACKING_CORRECTED);
+            // The parcel's ornaments, not the order's: the rest of a mixed order may still wait at the stall.
+            case DELIVERED -> CustomerMailTemplates.delivered(view, com.artwithgab.awg_tracking.service.PostTrackingService.delivery(order),
+                    order.postItems().size());
+            default -> render(template, view);
+        };
+        events.publishEvent(new CustomerMail(email.trim(), rendered));
     }
 
     /** Chooses with what was true when the event was published, not with the order as it is after commit. */
@@ -102,6 +110,9 @@ public class CustomerMailComposer {
             case HANDED_OVER -> Template.THANKS;
             case POST_SHIPPED -> Template.SHIPPED;
             case CANCELLED -> Template.CANCELLED;
+            case POST_PICKUP -> Template.PICKUP;
+            case POST_TRACKING, POST_TRACKING_CORRECTED -> Template.TRACKING;
+            case POST_DELIVERED -> Template.DELIVERED;
             // Before the confirmation (held by Send link) an address e-mail would be the customer's first mail.
             case ADDRESS_CHANGED -> order.getDeliveryAddress() == null || (onlineHeld && !confirmedBefore) ? null : Template.ADDRESS;
             case FORM_SUBMITTED, PAYMENT_REVIEW, ONLINE_PAYMENT_REVIEW -> null;
@@ -117,6 +128,9 @@ public class CustomerMailComposer {
             case THANKS -> CustomerMailTemplates.thanks(view);
             case ADDRESS -> CustomerMailTemplates.address(view);
             case CANCELLED -> CustomerMailTemplates.cancelled(view);
+            case PICKUP -> CustomerMailTemplates.pickup(view);
+            case TRACKING -> CustomerMailTemplates.tracking(view, false);
+            case DELIVERED -> CustomerMailTemplates.delivered(view, com.artwithgab.awg_tracking.service.PostTrackingService.Delivery.HAND, view.lines().size());
         };
     }
 
