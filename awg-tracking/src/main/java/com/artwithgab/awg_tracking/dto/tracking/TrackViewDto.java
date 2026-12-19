@@ -25,7 +25,7 @@ public record TrackViewDto(
         BigDecimal discount,
         /**
          * Where the Post parcel is, from post.at: onTheWay, outForDelivery, pickup (waits at a Post branch) or
-         * delivered; null before the first scan, without a number, or for a parcel that is coming back.
+         * delivered (also by hand, and a parcel closed by V30); null before the first scan or for a parcel that is coming back.
          */
         String parcelState,
         /** How a delivered parcel arrived: hand, mailbox, parcel_box, post_office or other. */

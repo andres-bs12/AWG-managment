@@ -310,7 +310,7 @@ test.describe('Agenda iPad', () => {
     await axe(page)
   })
 
-  test('Agenda Post card, Deliveries Ship view with tracking, Order detail tracking & Stock Post settings', async ({ page }, testInfo) => {
+  test('Agenda Post card, Deliveries At the Post with numbers, Order page Parcel cell & Stock Post settings', async ({ page }, testInfo) => {
     const postDay: import('../src/domain/types').AgendaDay = {
       marketDay: { id: 'day-post-01', marketId: 'market-home', date: '2026-12-01', openHour: 10, closeHour: 13, isToday: false },
       market: { id: 'market-home', name: 'Casa', kind: 'home', totalCost: 0, startDate: null, finishDate: null, stall: null },
@@ -379,46 +379,49 @@ test.describe('Agenda iPad', () => {
     await expect(postCard).toContainText('2 parcels')
     await postCard.click()
 
-    // 2. Deliveries Ship view: filter All · Market · Post (no Vienna when none exist), parcel count shown once.
+    // 2. Deliveries · To ship (the old ?day=…&kind=post link lands there): both parcels under their Post day.
     await expect(page).toHaveURL(/\/staff\/deliveries\?day=2026-12-01&kind=post/)
-    await expect(page.getByRole('heading', { name: 'Ship · Post', exact: true })).toBeVisible()
-    await expect(page.getByText('2 of 2 parcels to hand to Post', { exact: true })).toBeVisible()
-    await expect(page.getByRole('heading', { level: 2, name: 'Post · Tue 1 Dec', exact: true })).toBeVisible()
-    await expect(page.getByText(/\bparcels?\b/i)).toHaveCount(1)
-    const filtersBtn = page.getByRole('button', { name: /^Filters/ })
-    if (await filtersBtn.isVisible()) await filtersBtn.click()
-    await expect(page.getByRole('radio', { name: 'Post', exact: true })).toBeChecked()
-    await expect(page.getByRole('radio', { name: 'Vienna', exact: true })).toHaveCount(0)
-    if (await filtersBtn.isVisible()) await filtersBtn.click()
+    await expect(page.getByRole('heading', { name: 'Deliveries', exact: true, level: 1 })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /^To ship · 2/ })).toHaveAttribute('aria-selected', 'true')
+    const postGroup = page.getByRole('region', { name: /^Post Tue,? 1 Dec$/ })
+    const dueRow = postGroup.getByRole('listitem').filter({ hasText: 'AWGREVIEW' })
+    const paidRow = postGroup.getByRole('listitem').filter({ hasText: 'AWGPOST2' })
+    await expect(dueRow).toContainText('Due €37.00')
+    await expect(paidRow).toContainText('Paid')
+    await expect(paidRow).toContainText('Ready')
+    await expect(paidRow).toContainText('8010 Graz')
+    // One line per parcel: the arrival waits for In progress.
+    await expect(paidRow).not.toContainText('Thu 3 – Fri 4 Dec')
 
-    const paidCard = page.getByRole('article', { name: 'Order AWGPOST2', exact: true })
-    await expect(paidCard).toContainText('Sackstraße 2 · 8010 Graz')
-    await expect(paidCard.getByRole('button', { name: 'Copy address', exact: true })).toBeVisible()
-    await expect(paidCard).toContainText('MILO')
-    await expect(paidCard).toContainText('green shiny')
-    const unpaidCard = page.getByRole('article', { name: 'Order AWGREVIEW', exact: true })
-    await expect(unpaidCard).toContainText(/Collect €37\.00 · deposit paid/)
+    // Select both: the bar offers "I delivered them" and "At the Post".
+    for (const code of ['AWGREVIEW', 'AWGPOST2']) await page.getByRole('checkbox', { name: new RegExp(`^Select .*, ${code}$`) }).check()
+    const bar = page.getByRole('group', { name: 'Selected parcels', exact: true })
+    await expect(bar).toContainText('2 selected')
+    await expect(bar.getByRole('button', { name: 'I delivered them', exact: true })).toBeVisible()
+    for (const button of await bar.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await bar.getByRole('button', { name: 'At the Post', exact: true }).click()
 
-    // Unpaid Post parcel: handover dialog explains balance must be settled first and never offers "collect later".
-    await unpaidCard.getByRole('button', { name: 'Handed to Post', exact: true }).click()
-    const dueDialog = page.getByRole('dialog', { name: 'Handed to Post', exact: true })
-    await expect(dueDialog).toBeVisible()
-    await expect(dueDialog).toContainText('Collect the remaining balance before handing the parcel to Post.')
-    await expect(dueDialog.getByRole('button', { name: /collect later/i })).toHaveCount(0)
-    await expect(dueDialog.getByRole('button', { name: 'Collect €37.00 & hand to Post', exact: true })).toBeEnabled()
-    await dueDialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(dueDialog).toHaveCount(0)
-
-    // By hand (owner, 2026-12-19): the same dialog, "By hand" already chosen, no tracking number, the rest collected at the door.
-    await unpaidCard.getByRole('button', { name: 'By hand', exact: true }).click()
-    const handDialog = page.getByRole('dialog', { name: 'Delivered by hand', exact: true })
-    await expect(handDialog.getByRole('radio', { name: 'By hand', exact: true })).toBeChecked()
-    await expect(handDialog.getByLabel('Post tracking number (optional)')).toHaveCount(0)
-    await expect(handDialog.getByRole('button', { name: 'Collect €37.00 & deliver by hand', exact: true })).toBeEnabled()
-    await handDialog.getByRole('radio', { name: 'Austrian Post', exact: true }).locator('..').click()
-    await expect(page.getByRole('dialog', { name: 'Handed to Post', exact: true }).getByLabel('Post tracking number (optional)')).toBeVisible()
-    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    // At the Post: one row per parcel; a number each is required, the money due asks how it was paid.
+    const panel = page.getByRole('region', { name: 'At the Post · 2', exact: true })
+    const dueCard = panel.getByRole('listitem').filter({ hasText: 'AWGREVIEW' }).first()
+    const paidCard = panel.getByRole('listitem').filter({ hasText: 'AWGPOST2' }).first()
+    await expect(dueCard).toContainText('Herrengasse 14, Top 3')
+    await expect(dueCard.getByRole('group', { name: '€37.00 due · paid by', exact: true })).toBeVisible()
+    await expect(paidCard.getByRole('group', { name: /due · paid by/ })).toHaveCount(0)
+    const save = panel.getByRole('button', { name: 'Handed to Post · 2', exact: true })
+    expect((await save.boundingBox())!.height).toBeGreaterThanOrEqual(56)
+    // Handed to Post waits for every number.
+    await expect(panel).toContainText('0 of 2 numbers in')
+    await expect(save).toBeDisabled()
+    await paidCard.getByLabel('Tracking number', { exact: true }).fill('1004 5678 9012')
+    await expect(save).toBeDisabled()
+    await dueCard.getByLabel('Tracking number', { exact: true }).fill('100456789012')
+    await save.click()
+    await expect(dueCard).toContainText('Same number as AWGPOST2.')
+    await dueCard.getByLabel('Tracking number', { exact: true }).fill('100456789099')
+    await save.click()
+    await expect(dueCard.getByRole('alert')).toHaveText('Choose how it was paid.')
+    expect(fixture.mutations.filter(m => m.path.endsWith('/handed-over'))).toHaveLength(0)
 
     if (testInfo.project.name === 'ipadLandscape' || testInfo.project.name === 'staff-phone-360x640') {
       fs.mkdirSync(postShotsDir, { recursive: true })
@@ -426,38 +429,49 @@ test.describe('Agenda iPad', () => {
       await page.screenshot({ path: path.join(postShotsDir, `ship-list-${tag}.png`), fullPage: true })
     }
 
-    await paidCard.getByLabel('Tracking number (optional)', { exact: true }).fill('100456789012')
-    const handToPost = paidCard.getByRole('button', { name: 'Handed to Post', exact: true })
-    expect((await handToPost.boundingBox())!.height).toBeGreaterThanOrEqual(56)
-    await handToPost.click()
-    await expect(page.getByRole('status').filter({ hasText: 'AWGPOST2 · handed to Post.' })).toBeVisible()
-    expect(fixture.mutations.find(m => m.path === '/api/orders/order-post-2/handed-over')?.body).toEqual({
-      handedOver: true,
-      itemIds: ['item-post-2'],
-      trackingNumber: '100456789012',
-    })
+    await dueCard.getByRole('radio', { name: 'Cash', exact: true }).locator('..').click()
+    await save.click()
+    await expect(page.getByRole('status').filter({ hasText: 'Handed to Post · 2 parcels' })).toBeVisible()
+    expect(fixture.mutations.filter(m => m.path.endsWith('/handed-over')).map(m => [m.path, m.body])).toEqual([
+      ['/api/orders/order-review/handed-over', { handedOver: true, itemIds: ['item-order-review'], trackingNumber: '100456789099', collectMethod: 'cash' }],
+      ['/api/orders/order-post-2/handed-over', { handedOver: true, itemIds: ['item-post-2'], trackingNumber: '100456789012' }],
+    ])
+    await expect(page.getByRole('tab', { name: /^In progress · 2/ })).toBeVisible()
+    await page.getByRole('tab', { name: /^In progress/ }).click()
+    await expect(page).toHaveURL(/ship=progress/)
+    await expect(page.getByRole('listitem').filter({ hasText: 'AWGPOST2' })).toContainText('Not scanned yet')
 
-    // 3. Order detail: arrival range, tracking link, and saving tracking refetches handedOver so a concurrent shipment is never undone.
-    await paidCard.getByRole('link', { name: /AWGPOST2/ }).click()
-    await expect(page.getByText('Arrives Thu 3 – Fri 4 Dec').first()).toBeVisible()
-    const trackLink = page.getByRole('link', { name: /Track parcel \(100456789012\)/ })
+    // 3. Order detail: the Parcel cell says what Deliveries says, and the number can still be corrected there
+    //    ("Edit number"); there is no second Post panel under the ornaments.
+    await page.getByRole('listitem').filter({ hasText: 'AWGPOST2' }).getByRole('link', { name: 'Alex Review', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'AWGPOST2', exact: true })).toBeVisible()
+    await expect(page.getByText('Not scanned yet', { exact: true })).toBeVisible()
+    await expect(page.getByText('Handed to Austrian Post.')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Post shipping', exact: true })).toHaveCount(0)
+    const trackLink = page.getByRole('link', { name: 'Track parcel …6789012', exact: true })
     await expect(trackLink).toHaveAttribute('href', 'https://www.post.at/s/sendungsdetails?snr=100456789012')
-    await page.getByLabel('Post tracking number', { exact: true }).fill('AT9876543210')
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page.getByRole('link', { name: /Track parcel \(AT9876543210\)/ })).toBeVisible()
+    await page.getByRole('button', { name: 'Edit number', exact: true }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit number · Alex Review', exact: true })
+    await edit.getByLabel('Tracking number', { exact: true }).fill('AT9876543210')
+    await edit.getByRole('button', { name: 'Save number', exact: true }).click()
+    await expect(page.getByRole('link', { name: 'Track parcel …6543210', exact: true })).toHaveAttribute('href', 'https://www.post.at/s/sendungsdetails?snr=AT9876543210')
 
-    // Simulate opening AWGREVIEW while unshipped, then another iPad ships it before Save is clicked.
+    // AWGREVIEW unshipped again: the Parcel cell names its Post day and arrival, and Handed to Post asks the number.
+    const review = fixture.records.get('order-review')!
+    Object.assign(review, { handedOver: false, trackingNumber: null, trackingUrl: null, paymentState: 'paid', amountPaid: review.total })
+    fixture.items.get('order-review')!.handedOver = false
     await page.goto('/staff/orders/order-review')
-    await expect(page.getByLabel('Post tracking number', { exact: true })).toBeVisible()
-    await page.getByLabel('Post tracking number', { exact: true }).fill('AT1122334455')
-    // Another iPad marks order-review shipped on the server while this screen stays open.
-    fixture.records.get('order-review')!.handedOver = true
-    fixture.items.get('order-review')!.handedOver = true
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page.getByRole('link', { name: /Track parcel \(AT1122334455\)/ })).toBeVisible()
+    await expect(page.getByText(/^Post day Tue,? 1 Dec$/)).toBeVisible()
+    await expect(page.getByText(/^Arrives Thu,? 3 – Fri,? 4 Dec$/)).toBeVisible()
+    await page.getByRole('button', { name: 'Handed to Post', exact: true }).click()
+    const handOver = page.getByRole('dialog', { name: 'Handed to Post', exact: true })
+    const confirm = handOver.getByRole('button', { name: 'Handed to Post', exact: true })
+    await expect(confirm).toBeDisabled()
+    await handOver.getByLabel('Post tracking number', { exact: true }).fill('AT1122 3344 55')
+    await confirm.click()
+    await expect(page.getByRole('link', { name: 'Track parcel …2334455', exact: true })).toBeVisible()
     await expect(page.getByText('Shipped', { exact: true })).toBeVisible()
-    const reviewTrackMutation = fixture.mutations.filter(m => m.path === '/api/orders/order-review/handed-over').at(-1)
-    expect(reviewTrackMutation?.body).toEqual({
+    expect(fixture.mutations.filter(m => m.path === '/api/orders/order-review/handed-over').at(-1)?.body).toEqual({
       handedOver: true,
       itemIds: ['item-order-review'],
       trackingNumber: 'AT1122334455',
@@ -516,35 +530,22 @@ test.describe('Agenda iPad', () => {
     await axe(page)
   })
 
-  test('Deliveries disables Handed to Post until every ornament in a multi-item Post parcel is finished', async ({ page }) => {
-    const partialPostDay: import('../src/domain/types').AgendaDay = {
-      marketDay: { id: 'day-post-partial', marketId: 'market-home', date: '2026-12-01', openHour: 10, closeHour: 13, isToday: false },
-      market: { id: 'market-home', name: 'Casa', kind: 'home', totalCost: 0, startDate: null, finishDate: null, stall: null },
-      slots: [],
-      deliveries: [
-        {
-          orderId: 'order-review', orderCode: 'AWGREVIEW', itemId: 'item-order-review',
-          title: 'Luna', customerName: 'Alex Review', color: 'red', finish: 'matte', backName: 'LUNA',
-          productionStatus: 'not_started', handedOver: false, deliveryKind: 'post',
-          pickupHour: null, methodLabel: 'Post · Tue 1 Dec', timeLabel: null, phone: '+43 660 1234567',
-          addressLabel: 'Herrengasse 14 · 8010 Graz', remaining: 0, paymentState: 'paid', kind: 'custom', postalCode: '8010',
-        },
-        {
-          orderId: 'order-review', orderCode: 'AWGREVIEW', itemId: 'item-second',
-          title: 'Milo', customerName: 'Alex Review', color: 'green', finish: 'shiny', backName: 'MILO',
-          productionStatus: 'finished', handedOver: false, deliveryKind: 'post',
-          pickupHour: null, methodLabel: 'Post · Tue 1 Dec', timeLabel: null, phone: '+43 660 1234567',
-          addressLabel: 'Herrengasse 14 · 8010 Graz', remaining: 0, paymentState: 'paid', kind: 'custom', postalCode: '8010',
-        },
-      ],
+  test('Deliveries keeps a multi-item Post parcel under Still to paint until every ornament is painted', async ({ page }) => {
+    const fixture = await httpFixture(page, { multi: true, finished: false })
+    for (const row of [fixture.items.get(fixture.original.id)!, fixture.extraItem!]) {
+      row.delivery = { kind: 'post', deliveryDate: '2026-12-01', arrivalFrom: '2026-12-03', arrivalTo: '2026-12-04', address: { line1: 'Herrengasse 14', postalCode: '8010', city: 'Graz' } }
+      row.photos = [{ id: 'pet-1', name: 'pet.gif', dataUrl: '/api/photos/pet-1' }]
     }
-    await httpFixture(page, { multi: true, finished: false, extraAgendaDays: [partialPostDay] })
+    await page.route('**/api/photos/pet-1', route => route.fulfill({ contentType: 'image/svg+xml', body: PET_SVG }))
     await signedIn(page, '/staff/deliveries?day=2026-12-01&kind=post')
-    const card = page.getByRole('article', { name: 'Order AWGREVIEW', exact: true })
-    await expect(card).toContainText('LUNA')
-    await expect(card).toContainText('MILO')
-    await expect(card.getByRole('button', { name: 'Handed to Post', exact: true })).toBeDisabled()
-    await expect(card.getByLabel('Tracking number (optional)', { exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Ready to send · 0', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByText('Nothing ready to send.', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Still to paint · 1', exact: true }).click()
+    const row = page.getByRole('listitem').filter({ hasText: 'AWGREVIEW' })
+    await expect(row).toContainText('To paint')
+    await expect(row).toContainText('Luna, Milo')
+    // Not selectable: nothing can be handed to Post while an ornament is unpainted.
+    await expect(page.getByRole('checkbox')).toHaveCount(0)
   })
 
   test('Agenda per-block Make room moves movable block with popup and shows plain 409 errors', async ({ page }) => {

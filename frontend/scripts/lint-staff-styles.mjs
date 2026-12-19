@@ -1,7 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises'
 import postcss from 'postcss'
 
-const roots = ['src/pages/staff', 'src/components/staff']
+const roots = ['src/pages/staff', 'src/components/staff', 'src/components/staff/parcels']
 const files = (await Promise.all(roots.map(async root => (await readdir(root)).filter(name => name.endsWith('.module.css')).map(name => `${root}/${name}`)))).flat()
 files.push('src/layouts/StaffLayout.module.css', 'src/components/ui/StaffButton.module.css', 'src/components/ui/SegmentedControl.module.css', 'src/components/ui/ChoiceList.module.css')
 const tokens = await readFile('src/styles/tokens.css', 'utf8')

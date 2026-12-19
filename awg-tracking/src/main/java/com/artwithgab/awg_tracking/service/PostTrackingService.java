@@ -1,7 +1,10 @@
 package com.artwithgab.awg_tracking.service;
 
 import com.artwithgab.awg_tracking.config.AwgProperties;
+import com.artwithgab.awg_tracking.dto.order.ParcelDto;
 import com.artwithgab.awg_tracking.dto.order.ShipmentsDto;
+import com.artwithgab.awg_tracking.enums.ItemKind;
+import com.artwithgab.awg_tracking.enums.ProductionStatus;
 import com.artwithgab.awg_tracking.exception.BadRequestException;
 import com.artwithgab.awg_tracking.exception.ConflictException;
 import com.artwithgab.awg_tracking.exception.ResourceNotFoundException;
@@ -66,7 +69,7 @@ public class PostTrackingService {
     static final String READY_FOR_PICKUP = "readyForPickUp";
     /** The states of a parcel on its way to the customer. Any other key is a state the app has no name for. */
     static final Set<String> ON_COURSE = Set.of("aviso", "deliveryHandOver", "inDistribution", "inDelivery",
-            NOT_REACHABLE, READY_FOR_PICKUP, "delivered", Order.BY_HAND);
+            NOT_REACHABLE, READY_FOR_PICKUP, "delivered", Order.BY_HAND, Order.CLOSED);
     private static final Map<String, String> STAFF_TEXT = Map.of(
             "aviso", "Announced",
             "deliveryHandOver", "Handed to Post",
@@ -75,7 +78,8 @@ public class PostTrackingService {
             NOT_REACHABLE, "Not reached",
             READY_FOR_PICKUP, "At post office",
             "delivered", "Delivered",
-            Order.BY_HAND, "By hand");
+            Order.BY_HAND, "By hand",
+            Order.CLOSED, "Delivered");
 
     /** Handed to the recipient in person: the after-delivery e-mail waits this long ("how do you like it?"). */
     static final Duration IN_PERSON_MAIL_AFTER = Duration.ofHours(3);
@@ -375,7 +379,7 @@ public class PostTrackingService {
         PARCEL_BOX,
         /** Collected by the customer at a Post branch. */
         POST_OFFICE,
-        /** Delivered, Post does not say how. */
+        /** Delivered, Post does not say how; also a parcel V30 closed without a number (how it ended is unknown). */
         OTHER,
         /** The owner brought it to the customer himself (no Post scan at all). */
         BY_HAND;
@@ -386,7 +390,7 @@ public class PostTrackingService {
 
     /** What the public Track page says about the parcel (see TrackViewDto.parcelState). */
     public static String publicState(Order o) {
-        if (o.isDeliveredByHand()) return "delivered";
+        if (o.isDeliveredByHand() || o.isPostClosed()) return "delivered";
         if (o.isPostOffCourse() || o.getTrackingNumber() == null || o.getPostStatusKey() == null) return null;
         return switch (o.getPostStatusKey()) {
             case "delivered" -> "delivered";
@@ -400,6 +404,7 @@ public class PostTrackingService {
     /** Owner, 2026-12-19: the customer reads that it was delivered and how: in hand, in the letterbox or at the Post. */
     public static Delivery delivery(Order o) {
         if (o.isDeliveredByHand()) return Delivery.BY_HAND;
+        if (o.isPostClosed()) return Delivery.OTHER;
         String detail = o.getPostStatusDetail() == null ? "" : o.getPostStatusDetail().toLowerCase(Locale.ROOT);
         // Post's own words first; only without them does "it waited at the post office" mean the customer fetched it.
         if (detail.contains("abgeholt")) return Delivery.POST_OFFICE;
@@ -435,7 +440,7 @@ public class PostTrackingService {
 
     /**
      * Why a parcel needs staff now, or null. returned (Post says it comes back), unknown (a state the app has no
-     * name for), noNumber, pickup (waits at a post office and the customer could not be e-mailed), uncollected (still
+     * name for), pickup (waits at a post office and the customer could not be e-mailed), uncollected (still
      * there after {@link #UNCOLLECTED_AFTER}), stalled (no scan for {@link #STALLED_AFTER}). A parcel at the post
      * office whose customer was e-mailed, and one the carrier just did not hand over, need nobody yet.
      */
@@ -443,7 +448,6 @@ public class PostTrackingService {
         if (o.isPostOffCourse()) return "returned";
         if (o.getPostDeliveredAt() != null) return null;
         if (unknownState(o)) return "unknown";
-        if (o.getTrackingNumber() == null) return "noNumber";
         Instant moved = lastMovement(o, zone);
         if (READY_FOR_PICKUP.equals(o.getPostStatusKey())) {
             if (moved != null && !moved.isAfter(now.minus(UNCOLLECTED_AFTER))) return "uncollected";
@@ -462,10 +466,8 @@ public class PostTrackingService {
             ZoneId zone = zone();
             Instant now = clock.instant();
             LocalDate today = LocalDate.ofInstant(now, zone);
-            List<ShipmentsDto.Row> rows = orders.findPostHandedOver().stream()
-                    .filter(Order::isPostShipped)
-                    .map(o -> row(o, now, zone))
-                    .toList();
+            List<Order> shipped = orders.findPostHandedOver().stream().filter(Order::isPostShipped).toList();
+            List<ShipmentsDto.Row> rows = shipped.stream().map(o -> row(o, now, zone)).toList();
             int late = (int) orders.findPostNotHandedBefore(today).stream()
                     .filter(o -> !o.isUnconfirmedWeb()).count();
             Instant checked = rows.stream().map(ShipmentsDto.Row::checkedAt).filter(Objects::nonNull)
@@ -477,8 +479,57 @@ public class PostTrackingService {
             List<ShipmentsDto.Row> delivered = rows.stream().filter(r -> r.deliveredAt() != null)
                     .sorted(Comparator.comparing(ShipmentsDto.Row::deliveredAt).reversed())
                     .toList();
-            return new ShipmentsDto(today, late, checked, failedRounds >= FAILED_ROUNDS_BEFORE_ALERT, sent, delivered);
+            List<ShipmentsDto.ToShipRow> toShipRows = orders.findPostNotHanded().stream()
+                    .map(o -> toShipRow(o, today))
+                    .filter(Objects::nonNull)
+                    .sorted(TO_SHIP_ORDER)
+                    .toList();
+            return new ShipmentsDto(today, late, checked, failedRounds >= FAILED_ROUNDS_BEFORE_ALERT, sent, delivered, toShipRows);
         });
+    }
+
+    /** By Post day (late ones come first), then by when ordered. */
+    private static final Comparator<ShipmentsDto.ToShipRow> TO_SHIP_ORDER =
+            Comparator.comparing(ShipmentsDto.ToShipRow::postDay, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(ShipmentsDto.ToShipRow::createdAt, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(ShipmentsDto.ToShipRow::code);
+
+    /**
+     * The staff "To ship" row of an order, or null when nothing of it is to ship: no Post ornament at home, or the
+     * order is cancelled, anonymized or an unconfirmed web checkout. A parcel that left is never to ship (owner,
+     * 2026-12-19: it left with a number, or by hand).
+     */
+    static ShipmentsDto.ToShipRow toShipRow(Order o, LocalDate today) {
+        if (o.isCancelled() || o.getAnonymizedAt() != null || o.isUnconfirmedWeb()) return null;
+        List<OrderItem> waiting = o.postItems().stream().filter(i -> !i.isHandedOver()).toList();
+        if (waiting.isEmpty()) return null;
+        LocalDate day = waiting.stream().map(OrderItem::getHandoffDate).filter(Objects::nonNull)
+                .min(Comparator.naturalOrder()).orElse(null);
+        List<OrderItem> unpainted = waiting.stream().filter(i -> i.getProductionStatus() != ProductionStatus.FINISHED).toList();
+        boolean photos = unpainted.stream().anyMatch(i -> i.getItemKind() == ItemKind.CUSTOM && i.getPhotos().isEmpty());
+        boolean backName = unpainted.stream().anyMatch(i -> i.getItemKind() == ItemKind.CUSTOM && i.isWithName()
+                && (i.getNameInOrnament() == null || i.getNameInOrnament().isBlank()));
+        return new ShipmentsDto.ToShipRow(o.getId().toString(), o.getCode(), name(o), phoneOf(o),
+                waiting.stream().map(i -> i.getId().toString()).toList(), waiting.size(),
+                petNames(waiting), photoUrl(waiting, o.postItems()), o.getCreatedAt(),
+                day, day != null && day.isBefore(today), unpainted.isEmpty(), o.isPreorder(),
+                photos, backName,
+                !OrderService.hasShippingAddress(o), addressOf(o), cityOf(o),
+                arrivalFrom(waiting), arrivalTo(waiting),
+                due(o), o.isAwaitingOnlinePayment() || o.isOnlinePaymentReview());
+    }
+
+    /**
+     * The order page's Post parcel (same rows as the Deliveries lists), or null when the order has no Post ornament,
+     * is cancelled, anonymized or an unconfirmed web checkout.
+     */
+    public static ParcelDto parcel(Order o, Instant now, ZoneId zone) {
+        if (o.postItems().isEmpty() || o.isCancelled() || o.getAnonymizedAt() != null) return null;
+        ShipmentsDto.ToShipRow toShip = toShipRow(o, LocalDate.ofInstant(now, zone));
+        ShipmentsDto.Row shipped = o.isPostShipped() ? row(o, now, zone) : null;
+        if (toShip == null && shipped == null) return null;
+        String stage = toShip != null ? "toShip" : shipped.deliveredAt() != null ? "delivered" : "inProgress";
+        return new ParcelDto(stage, toShip, shipped);
     }
 
     /**
@@ -568,15 +619,64 @@ public class PostTrackingService {
         boolean told = o.isPostNumberTold() || o.isDeliveredByHand();
         String mail = told && o.getPostDeliveryMailedAt() != null ? "delivery" : pickupMailed(o) ? "pickup" : null;
         Instant mailAt = "delivery".equals(mail) ? o.getPostDeliveryMailedAt() : "pickup".equals(mail) ? o.getPostPickupMailedAt() : null;
-        String phone = o.getCustomer() == null || o.getCustomer().getPhone() == null || o.getCustomer().getPhone().isBlank()
-                ? null : o.getCustomer().getPhone().strip();
-        return new ShipmentsDto.Row(o.getId().toString(), o.getCode(), name(o), phone, addressOf(o),
-                o.postItems().size(), cityOf(o), sentOn(o, zone),
+        List<OrderItem> items = o.postItems();
+        return new ShipmentsDto.Row(o.getId().toString(), o.getCode(), name(o), phoneOf(o), addressOf(o),
+                items.size(), cityOf(o), sentOn(o, zone),
                 o.getTrackingNumber(), AustrianPost.trackingUrl(o.getTrackingNumber()),
                 o.getPostStatusKey(), staffText(o.getPostStatusKey(), o.getPostStatusLabel()), o.getPostStatusDetail(),
                 o.getPostStatusPlace(), o.getPostStatusAt(), o.getPostCheckedAt(), delivered,
                 delivered == null ? null : delivery(o).name().toLowerCase(Locale.ROOT),
-                reason != null, reason, mail, mailAt, o.getPostNote());
+                reason != null, reason, mail, mailAt, o.getPostNote(),
+                arrivalFrom(items), arrivalTo(items), o.isPostNumberTold(),
+                pickupMailed(o) ? o.getPostPickupMailedAt() : null,
+                noMailReason(o, delivered, mail, now),
+                petNames(items), photoUrl(items, items), o.getCreatedAt(), due(o));
+    }
+
+    /**
+     * Why the customer has not been e-mailed about this parcel, when the app knows: noEmail (no address on file);
+     * for a delivered parcel without the thank-you, later (it goes at a later check), undated (post.at gave the
+     * delivery no time of its own) or tooOld (learnt too late to write about it). Null otherwise.
+     */
+    private static String noMailReason(Order o, Instant delivered, String mail, Instant now) {
+        // Closed by V30 without a number: silent on purpose, nothing to explain, not even a missing address.
+        if (o.isPostClosed()) return null;
+        if (!hasEmail(o)) return "noEmail";
+        if (delivered == null || "delivery".equals(mail) || o.isDeliveredByHand()) return null;
+        if (o.getPostStatusAt() == null || !o.getPostStatusAt().equals(o.getPostDeliveredAt())) return "undated";
+        if (o.getPostDeliveredAt().isBefore(now.minus(DELIVERY_MAIL_WITHIN))) return "tooOld";
+        return "later";
+    }
+
+    private static String phoneOf(Order o) {
+        return o.getCustomer() == null || o.getCustomer().getPhone() == null || o.getCustomer().getPhone().isBlank()
+                ? null : o.getCustomer().getPhone().strip();
+    }
+
+    /** The pets' names of these ornaments, in order, each once. */
+    private static List<String> petNames(List<OrderItem> items) {
+        return items.stream().map(OrderItem::getPetName).filter(n -> n != null && !n.isBlank())
+                .map(String::strip).distinct().toList();
+    }
+
+    /** The first reference photo of these ornaments, else of the whole parcel. */
+    private static String photoUrl(List<OrderItem> items, List<OrderItem> parcel) {
+        return Stream.concat(items.stream(), parcel.stream()).filter(i -> !i.getPhotos().isEmpty())
+                .map(i -> ViewMapper.photoUrl(i.getPhotos().getFirst())).findFirst().orElse(null);
+    }
+
+    private static LocalDate arrivalFrom(List<OrderItem> items) {
+        return items.stream().map(OrderItem::getArrivalFrom).filter(Objects::nonNull).min(Comparator.naturalOrder()).orElse(null);
+    }
+
+    private static LocalDate arrivalTo(List<OrderItem> items) {
+        return items.stream().map(OrderItem::getArrivalTo).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
+    }
+
+    /** The balance still open, or null when nothing is due. */
+    private static java.math.BigDecimal due(Order o) {
+        java.math.BigDecimal due = o.balanceDue();
+        return due.signum() > 0 ? due : null;
     }
 
     private String listLink() {

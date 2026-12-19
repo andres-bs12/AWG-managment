@@ -39,6 +39,8 @@ const messages: Record<string, [string, string]> = {
   ONLINE_PAYMENT_PROCESSING: ['Your payment is being processed.', 'Deine Zahlung wird bearbeitet.'],
   POST_ADDRESS_MISSING: ['Add the Post address in Customer details before handing the parcel to Post.', 'Die Postadresse fehlt noch.'],
   POST_BALANCE_DUE: ['Collect the remaining balance before handing the parcel to Post.', 'Der Restbetrag ist noch offen.'],
+  POST_NUMBER_REQUIRED: ['Enter the Post tracking number, or deliver the parcel by hand.', 'Die Sendungsnummer fehlt noch.'],
+  POST_DELIVERED: ['This parcel is already delivered.', 'Dieses Paket wurde schon zugestellt.'],
   ONLINE_PAYMENT_OPEN: ['The customer has a payment link open. Take the money at handover, or stop the online payment first.', 'Die Online-Zahlung steht noch aus.'],
   ONLINE_PAYMENT_PENDING: ['Waiting for the online payment. Take the money at handover, or stop the online payment first.', 'Die Online-Zahlung steht noch aus.'],
   ONLINE_DEPOSIT_PAID: ['A deposit is already recorded. Ask for the rest with Full.', 'Eine Anzahlung ist schon eingetragen.'],

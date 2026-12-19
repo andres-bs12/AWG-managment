@@ -364,10 +364,11 @@ export type PostCutoff = { lastPaintDate: string | null; collectionDate: string 
 /** `today` is the Vienna date the rows were read on. `postCutoff` is optional with older servers. */
 /**
  * A parcel that left by Post. `status` is post.at's state in staff words ("On the way"), null until post.at knows the
- * number. `attention`: no tracking number, customer not reached, or waiting at a post office.
+ * number. `attention`: customer not reached, waiting at a post office, stuck or returned. Since 2026-12-19 every parcel
+ * with Post has a number; `statusKey: 'closed'` is an older one that left without one, closed as delivered (V30).
  */
 /** Why a sent parcel needs someone (backend PostTrackingService.reason). */
-export type ShipmentReason = 'noNumber' | 'pickup' | 'uncollected' | 'stalled' | 'returned' | 'unknown'
+export type ShipmentReason = 'pickup' | 'uncollected' | 'stalled' | 'returned' | 'unknown'
 
 export interface ShipmentRow {
   orderId: string
@@ -389,8 +390,10 @@ export interface ShipmentRow {
   statusAt: string | null
   checkedAt: string | null
   deliveredAt: string | null
-  /** How a delivered parcel reached the customer. */
-  /** by_hand: the owner brought it himself (no tracking number, 2026-12-19). */
+  /**
+   * How a delivered parcel reached the customer. by_hand: the owner brought it himself (no tracking number); other:
+   * Post does not say how, or an older parcel closed without a number (statusKey 'closed').
+   */
   delivery: 'hand' | 'mailbox' | 'parcel_box' | 'post_office' | 'other' | 'by_hand' | null
   attention: boolean
   reason: ShipmentReason | null
@@ -399,9 +402,60 @@ export interface ShipmentRow {
   mailAt: string | null
   /** Staff note on the parcel for anything special. */
   note: string | null
+  /** The arrival range the customer was given (min/max over the parcel's ornaments). */
+  arrivalFrom: string | null
+  arrivalTo: string | null
+  /** The customer was e-mailed this tracking number. */
+  numberTold: boolean
+  /** When the customer was e-mailed that the parcel waits at the post office. */
+  pickupMailedAt: string | null
+  /**
+   * Why the customer was not (or will not be) e-mailed, when the app knows: noEmail (none on file); for a delivered
+   * parcel without the thank-you: later (next check), undated (post.at gave no time) or tooOld (learnt too late).
+   */
+  noMailReason: 'noEmail' | 'later' | 'undated' | 'tooOld' | null
+  petNames: string[]
+  photoUrl: string | null
+  /** When the order was placed. */
+  createdAt: string
+  /** Balance still open, only when above zero. */
+  due: number | null
 }
 
-/** Sent and Delivered Post lists; `lateToShip` counts orders whose Post day passed and are still at home. */
+/** A Post parcel still at home (staff only). `itemIds` are exactly the ornaments to hand over. */
+export interface ToShipRow {
+  orderId: string
+  code: string
+  customerName: string
+  phone: string | null
+  itemIds: string[]
+  ornaments: number
+  petNames: string[]
+  photoUrl: string | null
+  createdAt: string
+  postDay: string | null
+  late: boolean
+  /** Every ornament still to ship is painted. */
+  ready: boolean
+  preorder: boolean
+  waitingForPhotos: boolean
+  waitingForName: boolean
+  addressMissing: boolean
+  /** "street, door · PLZ city" */
+  address: string | null
+  /** "PLZ city" */
+  city: string | null
+  arrivalFrom: string | null
+  arrivalTo: string | null
+  due: number | null
+  /** An online payment is requested and not settled, or a paid one waits for a check in Stripe. */
+  paymentPending: boolean
+}
+
+/**
+ * Post parcels for Deliveries: `toShipRows` (still to reach the customer), `sent` (with Austrian Post) and
+ * `delivered`. `lateToShip` counts orders whose Post day passed and are still at home.
+ */
 export interface Shipments {
   today: string
   lateToShip: number
@@ -410,6 +464,14 @@ export interface Shipments {
   postDown: boolean
   sent: ShipmentRow[]
   delivered: ShipmentRow[]
+  toShipRows: ToShipRow[]
+}
+
+/** The Post parcel of one order for the staff order page (null without a Post ornament). */
+export interface OrderParcel {
+  stage: 'toShip' | 'inProgress' | 'delivered'
+  toShip: ToShipRow | null
+  shipped: ShipmentRow | null
 }
 
 export type LeftToPaint = { today: string; rows: LeftToPaintRow[]; postCutoff?: PostCutoff | null }

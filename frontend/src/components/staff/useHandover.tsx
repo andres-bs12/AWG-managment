@@ -44,9 +44,12 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
   const allPostFinished = postItems.length > 0 && postItems.every(item => item.productionStatus === 'finished')
   const unhandedPostIds = postItems.filter(item => !(item.handedOver ?? pending?.bundle.order.handedOver)).map(item => item.id)
   const hasSelectedPost = Boolean(pending?.target && postItems.some(item => selected.includes(item.id)))
-  const cleanTracking = tracking.trim()
+  // Receipts print the number in groups of four: spaces never count.
+  const cleanTracking = tracking.replace(/\s+/g, '')
   const handDelivery = hasSelectedPost && byHand
   const trackingInvalid = Boolean(hasSelectedPost && !byHand && cleanTracking && !TRACKING_NUMBER_REGEX.test(cleanTracking))
+  // Owner, 2026-12-19: a parcel goes to Post only with its number; without one it is delivered by hand.
+  const numberMissing = Boolean(pending?.target && hasSelectedPost && !byHand && !cleanTracking)
 
   async function perform(ids: string[], collect = false) {
     if (lock.current || !pending || !ids.length) return
@@ -64,9 +67,15 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       setError('Enter 8–40 letters or digits for the tracking number.')
       return
     }
+    if (numberMissing) return
     lock.current = true; setBusy(true); setError(''); setAddressMissing(false)
     try {
-      const sendTracking = hasSelectedPost && !handDelivery && cleanTracking ? cleanTracking : undefined
+      // Taking the whole parcel back home also drops its number: it leaves again with a number typed then, or by hand
+      // (a stale number would refuse "I delivered it" and keep the old link on Track).
+      const handedPostIds = postItems.filter(item => item.handedOver ?? pending.bundle.order.handedOver).map(item => item.id)
+      const parcelBack = !pending.target && Boolean(pending.bundle.order.trackingNumber) && handedPostIds.length > 0
+        && handedPostIds.every(id => ids.includes(id))
+      const sendTracking = parcelBack ? '' : hasSelectedPost && !handDelivery && cleanTracking ? cleanTracking : undefined
       // One call: payment and handover land together, so the customer gets a single e-mail.
       await api.orders.setHandedOver(pending.bundle.order.id, pending.target, ids, sendTracking, collect && method ? method : undefined, handDelivery || undefined)
       setPending(null)
@@ -118,8 +127,9 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
         throw new Error('There are no eligible ornaments to update.')
       }
       let initial = itemId ? [itemId] : eligible.filter(item => !initialIds || initialIds.includes(item.id)).map(item => item.id)
-      // A Post parcel ships all-or-nothing: selecting any Post item includes every unhanded Post item in the parcel.
-      if (target && bundlePostItems.some(item => initial.includes(item.id))) {
+      // A Post parcel ships all-or-nothing, and comes back home all-or-nothing too (so its number is dropped with it):
+      // selecting any Post item includes every other Post item in the same state.
+      if (bundlePostItems.some(item => initial.includes(item.id))) {
         const allEligiblePost = eligible.filter(item => item.delivery.kind === 'post').map(item => item.id)
         initial = [...new Set([...initial, ...allEligiblePost])]
       }
@@ -155,7 +165,7 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
   const count = selected.length
   const noun = `${count} ${count === 1 ? 'ornament' : 'ornaments'}`
   function toggleItem(item: Bundle['items'][number], checked: boolean) {
-    if (pending?.target && item.delivery.kind === 'post') {
+    if (pending && item.delivery.kind === 'post') {
       const eligiblePostIds = eligible.filter(row => row.delivery.kind === 'post').map(row => row.id)
       setSelected(current => checked
         ? [...new Set([...current, ...eligiblePostIds])]
@@ -183,8 +193,9 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       onChange={value => { setByHand(value === 'hand'); setError(''); setAddressMissing(false) }}
       options={[{ value: 'post', label: 'Austrian Post' }, { value: 'hand', label: 'By hand' }]} />}
     {hasSelectedPost && !byHand && (
-      <Field label="Post tracking number (optional)" htmlFor="handover-tracking" error={trackingInvalid ? 'Enter 8–40 letters or digits.' : undefined}>
-        <input id="handover-tracking" value={tracking} autoComplete="off" disabled={busy} onChange={event => { setTracking(event.target.value); setError('') }} />
+      <Field label="Post tracking number" htmlFor="handover-tracking" error={trackingInvalid ? 'Enter 8–40 letters or digits.' : undefined}>
+        <input id="handover-tracking" value={tracking} required autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} disabled={busy}
+          onChange={event => { setTracking(event.target.value); setError('') }} />
       </Field>
     )}
     {balance > 0 && <div className={styles.due}>
@@ -206,8 +217,8 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       ) : null}
       {balance > 0 && !hasSelectedPost && !onlineOpen && <Button tone="staff" variant="secondary" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>Hand over, collect later</Button>}
       {balance > 0
-        ? <Button tone="staff" disabled={busy || !method || !count || trackingInvalid} onClick={() => void perform(selected, true)}>{`Collect ${formatEur(balance, 'en')} & ${hasSelectedPost ? (handDelivery ? 'deliver by hand' : 'hand to Post') : 'hand over'}`}</Button>
-        : <Button tone="staff" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>{pending.target ? (hasSelectedPost ? postTitle : (items.length > 1 ? `Hand over ${noun}` : 'Hand over')) : (items.length > 1 ? `Undo ${noun}` : 'Undo handover')}</Button>}
+        ? <Button tone="staff" disabled={busy || !method || !count || trackingInvalid || numberMissing} onClick={() => void perform(selected, true)}>{`Collect ${formatEur(balance, 'en')} & ${hasSelectedPost ? (handDelivery ? 'deliver by hand' : 'hand to Post') : 'hand over'}`}</Button>
+        : <Button tone="staff" disabled={busy || !count || trackingInvalid || numberMissing} onClick={() => void perform(selected)}>{pending.target ? (hasSelectedPost ? postTitle : (items.length > 1 ? `Hand over ${noun}` : 'Hand over')) : (items.length > 1 ? `Undo ${noun}` : 'Undo handover')}</Button>}
     </div>
   </StaffDialog> : null
   return { request, busy, dialog }

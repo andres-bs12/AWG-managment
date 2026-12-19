@@ -98,6 +98,8 @@ export type OrderService = {
     customer: import('../domain/types').Customer
     items: import('../domain/types').OrderItem[]
     blocks: import('../domain/types').TimeBlock[]
+    /** The Post parcel for staff; null (or absent with older servers) without a Post ornament. */
+    parcel?: import('../domain/types').OrderParcel | null
   }>
   createSale: (input: CreateSaleInput, idempotencyKey: string) => Promise<Order>
   cancelOrder: (orderId: string, reason?: string) => Promise<void>

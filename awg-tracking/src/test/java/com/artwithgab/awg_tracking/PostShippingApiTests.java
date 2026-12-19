@@ -313,19 +313,24 @@ class PostShippingApiTests extends ApiTestSupport {
         mvc.perform(get("/api/orders/attention").header("Authorization", bearer(token)))
                 .andExpect(jsonPath("$[?(@.id=='" + id + "')]").isEmpty());
 
+        // Owner, 2026-12-19: never to Post without the tracking number.
+        mvc.perform(patch("/api/orders/" + id + "/handed-over").header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true, "collectMethod", "card"))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("POST_NUMBER_REQUIRED"));
+        assertThat(order.isHandedOver()).isFalse();
         // Unpaid: the rest is collected before the parcel leaves, never skipped by a stale screen.
         mvc.perform(patch("/api/orders/" + id + "/handed-over").header("Authorization", bearer(token))
-                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true))))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true, "trackingNumber", "AT12345678"))))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POST_BALANCE_DUE"));
         assertThat(order.isHandedOver()).isFalse();
         mvc.perform(patch("/api/orders/" + id + "/handed-over").header("Authorization", bearer(token))
-                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true, "collectMethod", "card"))))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true, "collectMethod", "card", "trackingNumber", "AT12345678"))))
                 .andExpect(status().isNoContent());
         assertThat(order.isHandedOver()).isTrue();
     }
 
     @Test
-    void trackingIsValidatedStoredExposedClearedAndAnonymized() throws Exception {
+    void trackingIsValidatedStoredExposedKeptAndAnonymized() throws Exception {
         String token = login();
         String id = saleOk(token, finishedPost(), customPost(WED, 10.0));
         var order = orders.findById(UUID.fromString(id)).orElseThrow();
@@ -366,10 +371,10 @@ class PostShippingApiTests extends ApiTestSupport {
 
         mvc.perform(patch("/api/orders/" + id + "/handed-over").header("Authorization", bearer(token))
                         .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true, "trackingNumber", " "))))
-                .andExpect(status().isNoContent());
-        assertThat(order.getTrackingNumber()).isNull();
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("POST_NUMBER_REQUIRED"));
+        // A parcel with Post keeps its number: a blank one never wipes it.
+        assertThat(order.getTrackingNumber()).isEqualTo("AT12345678");
 
-        order.setTrackingNumber("AT12345678");
         order.setHandedOverAt(clock.instant().minus(Duration.ofDays(61)));
         retention.run();
         assertThat(order.getTrackingNumber()).isNull();

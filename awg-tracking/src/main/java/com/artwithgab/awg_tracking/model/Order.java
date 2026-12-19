@@ -193,6 +193,18 @@ public class Order {
         return BY_HAND.equals(postStatusKey) && postDeliveredAt != null;
     }
 
+    /**
+     * State key of a parcel handed to Post without a tracking number before a number became required (owner,
+     * 2026-12-19). Migration V30 closed those as delivered, silently: how it ended is unknown, post.at is never asked
+     * and the customer gets no parcel e-mail for it.
+     */
+    public static final String CLOSED = "closed";
+
+    /** Whether this parcel was closed as delivered without a tracking number (see {@link #CLOSED}). */
+    public boolean isPostClosed() {
+        return CLOSED.equals(postStatusKey) && postDeliveredAt != null;
+    }
+
     /** Whether the customer was already told this parcel's number by e-mail. */
     public boolean isPostNumberTold() {
         return trackingNumber != null && trackingNumber.equalsIgnoreCase(postMailNumber);

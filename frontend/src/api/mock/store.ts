@@ -2,7 +2,7 @@ import { paymentSummary } from '../../lib/paymentSummary'
 import { filterSales, viennaDate } from '../../lib/sales'
 import { readFormToken, rememberFormToken } from '../formTokens'
 import type {
-  Attribution, Shipments, ShipmentRow,
+  Attribution, OrderParcel, Shipments, ShipmentRow, ToShipRow,
   Prices, PricesUpdate,
   InventoryItem, OrnamentSize, PaintingDay, ShopCheckoutInput, ShopItemInput, ShippingQuote,
   MakeRoomInput, MakeRoomMove, MakeRoomResult, PostCollectionDay,
@@ -54,6 +54,7 @@ import { marketPickupDates, paintDatesToTry } from '../../lib/calendar'
 import { bookedPaintRange, hasPaintOverlap, paintElapsedUntil } from '../../lib/slots'
 import { addUtcDays, formatDateLabel, formatHour, formatMinutes, hoursOverlap, utcWeekday } from '../../lib/time'
 import { createSeed, DEMO_NOW_HOUR, SEED_REVISION, STAFF_ACCOUNTS, STORAGE_KEY, type MockState } from './seed'
+import type { MockPostState, WithMockPost } from './seedParcels'
 import { uid as newUuid } from '../../lib/uid'
 import { returnMarketPieces, sellMarketPieces } from './marketStock'
 
@@ -1467,7 +1468,7 @@ export function getOrderBundle(id: string) {
   if (!customer) throw new Error('Customer missing')
   const items = state.items.filter(i => i.orderId === order.id).map(withPickupMarket)
   const blocks = state.blocks.filter((b) => items.some((i) => i.id === b.orderItemId))
-  return { order, customer, items, blocks }
+  return { order, customer, items, blocks, parcel: parcelOf(order) }
 }
 
 export async function createSale(input: CreateSaleInput): Promise<Order> {
@@ -2103,7 +2104,7 @@ export function setItemStatus(orderId: string, itemId: string, status: Productio
     order.handedOver = false
     order.handedOverAt = undefined
     // Mirrors the backend: a parcel taken back is no longer delivered by hand.
-    if (item.delivery.kind === 'post') (order as WithByHand).postByHandAt = null
+    if (item.delivery.kind === 'post') { (order as WithMockPost).postByHandAt = null; (order as WithMockPost).postState = null }
   }
   emit()
 }
@@ -2136,21 +2137,42 @@ export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: st
   if (itemIds && (!itemIds.length || selected.length !== itemIds.length)) throw new Error('Select valid items from this order.')
   if (handedOver && selected.some(i => i.productionStatus !== 'finished')) throw new Error('Finish all ornaments before marking handed over')
   // Mirrors OrderService.setHandedOver: a parcel never leaves without an address or with the rest unpaid.
-  const shipsNow = handedOver && selected.some(i => i.delivery.kind === 'post' && !i.handedOver)
+  const handed = isHanded(order)
+  const shipsNow = handedOver && selected.some(i => i.delivery.kind === 'post' && !handed(i))
   if (byHand && (!shipsNow || (trackingNumber ?? '').trim())) throw Object.assign(new Error('Select the Post parcel to deliver by hand.'), { status: 400, code: 'VALIDATION' })
   // Mirrors OrderService: the whole parcel goes by hand at once, and a stored number is never wiped.
-  if (byHand && items.some(i => i.delivery.kind === 'post' && !i.handedOver && !selected.includes(i))) {
+  if (byHand && items.some(i => i.delivery.kind === 'post' && !handed(i) && !selected.includes(i))) {
     throw Object.assign(new Error('The whole Post parcel is delivered by hand at once.'), { status: 400, code: 'VALIDATION' })
   }
   if (byHand && order.trackingNumber) throw sendLinkError('This parcel has a Post tracking number: Austrian Post delivers it.', 409, 'POST_HAS_NUMBER')
   if (!byHand && (trackingNumber ?? '').trim() && byHandAt(order)) throw sendLinkError('This parcel was delivered by hand: it takes no tracking number.', 409, 'POST_BY_HAND')
   if (shipsNow && !byHand && !hasPostAddress(items)) throw sendLinkError('Add the Post address in Customer details before handing the parcel to Post.', 409, 'POST_ADDRESS_MISSING')
-  if (shipsNow && !collecting && paymentSummary(order).remaining > 0) throw sendLinkError('Collect the remaining balance before handing the parcel to Post.', 409, 'POST_BALANCE_DUE')
+  // Mirrors OrderService (owner, 2026-12-19): a parcel goes to Post only with its number, and a blank one never wipes
+  // the number of a parcel that left. A parcel closed without one (V30) takes no number any more.
+  const numberNeeded = !byHand && !byHandAt(order) && !postClosed(order)
+    && (shipsNow || (handedOver && selected.some(i => i.delivery.kind === 'post' && handed(i))))
+  // Mirrors OrderService: a parcel that stays with Post after this call (only a Market ornament undone) keeps its number.
+  const postItems = items.filter(i => i.delivery.kind === 'post')
+  const keepsNumber = !byHand && !byHandAt(order) && !postClosed(order) && !!order.trackingNumber
+    && postItems.length > 0 && postItems.every(i => (selected.includes(i) ? handedOver : handed(i)))
   if (trackingNumber !== undefined) {
-    const clean = (trackingNumber ?? '').trim() || null
+    const clean = (trackingNumber ?? '').trim()
+    if (clean && postClosed(order)) throw Object.assign(sendLinkError('This parcel is already delivered.', 409, 'POST_DELIVERED'), { field: 'trackingNumber' })
+    if (!clean && (numberNeeded || keepsNumber)) throw numberRequired()
+  }
+  if (numberNeeded && !(trackingNumber ?? order.trackingNumber ?? '').trim()) throw numberRequired()
+  if (shipsNow && !collecting && paymentSummary(order).remaining > 0) throw sendLinkError('Collect the remaining balance before handing the parcel to Post.', 409, 'POST_BALANCE_DUE')
+  const wasShipped = postShipped(order)
+  if (trackingNumber !== undefined) {
+    // Mirrors AustrianPost.trackingNumber: blank is no number, anything else must match as typed (no trimming).
+    const clean = (trackingNumber ?? '').trim() ? trackingNumber : null
     if (clean && !TRACKING_NUMBER_REGEX.test(clean)) {
       throw Object.assign(new Error('Enter a parcel number with 8–40 letters or digits.'), { code: 'VALIDATION', field: 'trackingNumber', status: 400 })
     }
+    // Mirrors OrderService: Post numbers are case-insensitive, and a different one starts over at post.at. The
+    // customer has not been told a corrected number yet (PostTrackingService sends it once post.at knows it).
+    const same = (clean ?? '').toUpperCase() === (order.trackingNumber ?? '').toUpperCase()
+    if (!same) (order as WithMockPost).postState = clean ? { statusKey: null, numberTold: false } : null
     order.trackingNumber = clean
     order.trackingUrl = postTrackingUrl(clean)
   }
@@ -2169,17 +2191,31 @@ export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: st
   order.handedOver = complete
   // Mirrors Order.markDeliveredByHand / updateHandover: by hand it is delivered at once; taken back, it is not.
   const post = items.filter(i => i.delivery.kind === 'post')
-  if (byHand && shipsNow) { markByHand(order) } else if (post.some(i => !i.handedOver)) (order as WithByHand).postByHandAt = null
+  if (byHand && shipsNow) { markByHand(order) } else if (post.some(i => !i.handedOver)) { (order as WithMockPost).postByHandAt = null; (order as WithMockPost).postState = null }
+  else if (!wasShipped && postShipped(order) && order.trackingNumber) {
+    // Mirrors OrderService: "on its way" carries the number saved now, when the customer has an e-mail address.
+    const email = state.customers.find(c => c.id === order.customerId)?.email?.trim()
+    if (email) (order as WithMockPost).postState = { ...(postState(order) ?? { statusKey: null }), numberTold: true }
+  }
   emit()
 }
 
+function numberRequired() {
+  return Object.assign(new Error('Enter the Post tracking number, or deliver the parcel by hand.'), { status: 400, code: 'POST_NUMBER_REQUIRED', field: 'trackingNumber' })
+}
+
+/** Mock only: an older parcel that left without a number, closed as delivered (post_status_key = closed, V30). */
+const postClosed = (order: Order) => postState(order)?.statusKey === 'closed'
+
 /** Mock only: when the owner brought the parcel himself (post_status_key = byHand in the backend). */
-type WithByHand = Order & { postByHandAt?: string | null }
-const byHandAt = (order: Order) => (order as WithByHand).postByHandAt ?? null
+const byHandAt = (order: Order) => (order as WithMockPost).postByHandAt ?? null
+/** Mock only: what post.at last said (post_status_* in the backend); null until it knows the number. */
+const postState = (order: Order): MockPostState | null => (order as WithMockPost).postState ?? null
 function markByHand(order: Order) {
   order.trackingNumber = null
   order.trackingUrl = null
-  ;(order as WithByHand).postByHandAt = new Date().toISOString()
+  ;(order as WithMockPost).postByHandAt = new Date().toISOString()
+  ;(order as WithMockPost).postState = null
 }
 
 /** Mirrors OrderService.setDeliveredByHand: a parcel that left without a number was brought by the owner. */
@@ -2191,11 +2227,11 @@ export function setShipmentByHand(orderId: string) {
   if (!post.every(i => i.handedOver ?? order.handedOver)) throw Object.assign(new Error('The parcel has not left yet.'), { status: 409 })
   if (byHandAt(order)) return
   if (order.trackingNumber) throw Object.assign(new Error('This parcel has a Post tracking number: Austrian Post delivers it.'), { status: 409, code: 'POST_HAS_NUMBER' })
+  if (postState(order)?.deliveredAt) throw Object.assign(new Error('This parcel is already delivered.'), { status: 409, code: 'POST_DELIVERED' })
   markByHand(order)
   emit()
 }
 
-/** Mirrors PostTrackingService.list without post.at: the mock never knows a parcel's state. */
 /** Mock only: the parcel note lives on the order row, as post_note does in the backend. */
 type WithParcelNote = Order & { postNote?: string | null }
 const parcelNote = (order: Order) => (order as WithParcelNote).postNote ?? null
@@ -2216,54 +2252,189 @@ export function setShipmentNote(orderId: string, note: string) {
 export function setShipmentNumber(orderId: string, trackingNumber: string) {
   const order = requireOrder(orderId)
   const post = state.items.filter(i => i.orderId === orderId && i.delivery.kind === 'post')
-  if (!trackingNumber.trim()) throw Object.assign(new Error('Enter the tracking number.'), { status: 400 })
+  if (!trackingNumber.trim()) throw numberRequired()
   if (!post.length || !post.every(i => i.handedOver ?? order.handedOver)) throw Object.assign(new Error('The parcel has not left yet.'), { status: 409 })
   setHandedOver(orderId, true, post.map(i => i.id), trackingNumber.trim())
 }
 
+/** post.at states the app knows (PostTrackingService.ON_COURSE); any other key is an unknown state. */
+const ON_COURSE = new Set(['aviso', 'deliveryHandOver', 'inDistribution', 'inDelivery', 'notReachable', 'readyForPickUp', 'delivered'])
+const STAFF_TEXT: Record<string, string> = {
+  aviso: 'Announced', deliveryHandOver: 'Handed to Post', inDistribution: 'On the way', inDelivery: 'Out for delivery',
+  notReachable: 'Not reached', readyForPickUp: 'At post office', delivered: 'Delivered',
+}
+const DAY_MS = 86_400_000
+
+const isHanded = (order: Order) => (item: OrderItem) => item.handedOver ?? order.handedOver
+function postItemsOf(order: Order) {
+  return state.items.filter(i => i.orderId === order.id && i.delivery.kind === 'post')
+}
+function postShipped(order: Order) {
+  const post = postItemsOf(order)
+  return post.length > 0 && post.every(isHanded(order))
+}
+function sentOnOf(order: Order, post: OrderItem[]) {
+  return order.handedOverAt ? viennaDate(order.handedOverAt) : post.map(i => i.delivery.deliveryDate ?? '').sort().at(-1) ?? null
+}
+function addressParts(post: OrderItem[]) {
+  const address = post.find(i => i.delivery.address)?.delivery.address
+  const city = [address?.postalCode, address?.city].filter(Boolean).join(' ')
+  return { address: [[address?.line1, address?.line2].filter(Boolean).join(', '), city].filter(Boolean).join(' · ') || null, city: city || null }
+}
+function petNamesOf(items: OrderItem[]) {
+  return [...new Set(items.map(i => i.petName.trim()).filter(Boolean))]
+}
+function arrivalOf(items: OrderItem[]) {
+  const from = items.map(i => i.delivery.arrivalFrom).filter((d): d is string => Boolean(d)).sort()
+  const to = items.map(i => i.delivery.arrivalTo).filter((d): d is string => Boolean(d)).sort()
+  return { arrivalFrom: from[0] ?? null, arrivalTo: to.at(-1) ?? null }
+}
+const dueOf = (order: Order) => { const due = paymentSummary(order).remaining; return due > 0 ? due : null }
+const createdAtOf = (order: Order) => /[zZ]$|[+-]\d\d:\d\d$/.test(order.createdAt) ? order.createdAt : `${order.createdAt}Z`
+
+/** "Now" of the demo: the real clock in 2026, else noon of the pinned demo day (so the seed's ages stay as written). */
+function mockNow(): number {
+  // Same test as mockTodayIso: in 2026 the real day is the demo day.
+  return new Date().getFullYear() === 2026 ? Date.now() : Date.parse(`${mockTodayIso()}T12:00:00Z`)
+}
+
+/** Mirrors PostTrackingService.reason. */
+function shipmentReason(order: Order, sentOn: string | null): ShipmentRow['reason'] {
+  const post = postState(order)
+  if (post?.offCourse) return 'returned'
+  if (post?.deliveredAt || byHandAt(order)) return null
+  if (post?.statusKey && !ON_COURSE.has(post.statusKey)) return 'unknown'
+  // Every parcel with Post has a number; the only ones without are delivered (by hand, or closed by V30).
+  if (!order.trackingNumber) return null
+  const moved = post?.statusAt ? Date.parse(post.statusAt) : sentOn ? Date.parse(`${sentOn}T00:00:00Z`) : null
+  if (post?.statusKey === 'readyForPickUp') {
+    if (moved !== null && moved <= mockNow() - 5 * DAY_MS) return 'uncollected'
+    return post.numberTold && post.pickupMailedAt ? null : 'pickup'
+  }
+  return moved !== null && moved <= mockNow() - 4 * DAY_MS ? 'stalled' : null
+}
+
+/** Mirrors PostTrackingService.row. */
+function shipmentRow(order: Order): ShipmentRow {
+  const post = postItemsOf(order)
+  const customer = state.customers.find(c => c.id === order.customerId)
+  const hasEmail = Boolean(customer?.email?.trim())
+  const hand = byHandAt(order)
+  const tracked = postState(order)
+  const sentOn = sentOnOf(order, post)
+  const reason = shipmentReason(order, sentOn)
+  const deliveredAt = hand ?? (tracked?.offCourse ? null : tracked?.deliveredAt ?? null)
+  const told = Boolean(tracked?.numberTold) || Boolean(hand)
+  const pickupMailed = Boolean(tracked?.numberTold && tracked?.pickupMailedAt)
+  const deliveryMailedAt = hand ? (hasEmail ? hand : null) : tracked?.deliveryMailedAt ?? null
+  const mail = told && deliveryMailedAt ? 'delivery' : pickupMailed ? 'pickup' : null
+  const statusKey = hand ? 'byHand' : tracked?.statusKey ?? null
+  // Closed by V30: a neutral "Delivered", never e-mailed and never said why.
+  const closed = statusKey === 'closed'
+  return {
+    orderId: order.id,
+    code: order.code,
+    customerName: customer?.name ?? '',
+    phone: customer?.phone?.trim() || null,
+    ...addressParts(post),
+    ornaments: post.length,
+    sentOn,
+    trackingNumber: order.trackingNumber ?? null,
+    trackingUrl: postTrackingUrl(order.trackingNumber),
+    statusKey,
+    status: hand ? 'By hand' : closed ? 'Delivered' : statusKey ? STAFF_TEXT[statusKey] ?? statusKey : null,
+    statusDetail: tracked?.statusDetail ?? null,
+    statusPlace: hand ? null : tracked?.statusPlace ?? null,
+    statusAt: hand ?? tracked?.statusAt ?? null,
+    checkedAt: hand ?? (tracked ? tracked.statusAt ?? null : null),
+    deliveredAt,
+    delivery: hand ? 'by_hand' : deliveredAt ? tracked?.delivery ?? 'other' : null,
+    attention: reason !== null,
+    reason,
+    mail,
+    mailAt: mail === 'delivery' ? deliveryMailedAt : mail === 'pickup' ? tracked?.pickupMailedAt ?? null : null,
+    note: parcelNote(order),
+    ...arrivalOf(post),
+    numberTold: Boolean(tracked?.numberTold),
+    pickupMailedAt: pickupMailed ? tracked?.pickupMailedAt ?? null : null,
+    noMailReason: closed ? null : !hasEmail ? 'noEmail' : deliveredAt && mail !== 'delivery' && !hand ? 'later' : null,
+    petNames: petNamesOf(post),
+    photoUrl: post.find(i => i.photos.length)?.photos[0].dataUrl ?? null,
+    createdAt: createdAtOf(order),
+    due: dueOf(order),
+  }
+}
+
+/** Mirrors PostTrackingService.toShipRow; null when nothing of the order is to ship. */
+function toShipRow(order: Order, today: string): ToShipRow | null {
+  if (order.status === 'CANCELLED' || isCheckoutHold(order)) return null
+  const post = postItemsOf(order)
+  const waiting = post.filter(i => !isHanded(order)(i))
+  if (!waiting.length) return null
+  const days = waiting.map(i => i.delivery.deliveryDate).filter((d): d is string => Boolean(d)).sort()
+  const postDay = days[0] ?? null
+  const unpainted = waiting.filter(i => i.productionStatus !== 'finished')
+  const customer = state.customers.find(c => c.id === order.customerId)
+  return {
+    orderId: order.id,
+    code: order.code,
+    customerName: customer?.name ?? '',
+    phone: customer?.phone?.trim() || null,
+    itemIds: waiting.map(i => i.id),
+    ornaments: waiting.length,
+    petNames: petNamesOf(waiting),
+    photoUrl: [...waiting, ...post].find(i => i.photos.length)?.photos[0].dataUrl ?? null,
+    createdAt: createdAtOf(order),
+    postDay,
+    late: postDay !== null && postDay < today,
+    ready: unpainted.length === 0,
+    preorder: Boolean(order.preorder),
+    waitingForPhotos: unpainted.some(i => i.kind === 'custom' && i.photos.length === 0),
+    waitingForName: unpainted.some(i => i.kind === 'custom' && i.withName && !i.backName.trim()),
+    addressMissing: !hasPostAddress(post),
+    ...addressParts(post),
+    ...arrivalOf(waiting),
+    due: dueOf(order),
+    paymentPending: awaitingOnlinePayment(order) || Boolean(order.onlinePaymentReview),
+  }
+}
+
+/** Mirrors PostTrackingService: by Post day (late first), then when it was bought, then the code. */
+const TO_SHIP_ORDER = (a: ToShipRow, b: ToShipRow) => (a.postDay ?? '\uffff').localeCompare(b.postDay ?? '\uffff')
+  || a.createdAt.localeCompare(b.createdAt) || a.code.localeCompare(b.code)
+
+/** Mirrors PostTrackingService.list, with the post.at states the demo parcels carry. */
 export function listShipments(): Shipments {
   const today = mockTodayIso()
   const rows: ShipmentRow[] = []
+  const toShipRows: ToShipRow[] = []
   let lateToShip = 0
   for (const order of state.orders) {
     if (order.status === 'CANCELLED' || isCheckoutHold(order)) continue
-    const post = state.items.filter(i => i.orderId === order.id && i.delivery.kind === 'post')
+    const post = postItemsOf(order)
     if (!post.length) continue
-    const handed = (i: OrderItem) => i.handedOver ?? order.handedOver
-    if (post.some(i => !handed(i) && (i.delivery.deliveryDate ?? today) < today)) lateToShip++
-    if (!post.every(handed)) continue
-    const address = post.find(i => i.delivery.address)?.delivery.address
-    const city = [address?.postalCode, address?.city].filter(Boolean).join(' ')
-    const customer = state.customers.find(c => c.id === order.customerId)
-    rows.push({
-      orderId: order.id,
-      code: order.code,
-      customerName: customer?.name ?? '',
-      phone: customer?.phone?.trim() || null,
-      address: [[address?.line1, address?.line2].filter(Boolean).join(', '), city].filter(Boolean).join(' · ') || null,
-      ornaments: post.length,
-      city: city || null,
-      sentOn: order.handedOverAt ? viennaDate(order.handedOverAt) : post.map(i => i.delivery.deliveryDate ?? '').sort().at(-1) ?? null,
-      trackingNumber: order.trackingNumber ?? null,
-      trackingUrl: postTrackingUrl(order.trackingNumber),
-      statusKey: byHandAt(order) ? 'byHand' : null,
-      status: byHandAt(order) ? 'By hand' : null,
-      statusDetail: null,
-      statusPlace: null,
-      statusAt: byHandAt(order),
-      checkedAt: byHandAt(order),
-      deliveredAt: byHandAt(order),
-      delivery: byHandAt(order) ? 'by_hand' : null,
-      attention: !byHandAt(order) && !order.trackingNumber,
-      reason: byHandAt(order) || order.trackingNumber ? null : 'noNumber',
-      mail: byHandAt(order) && customer?.email ? 'delivery' : null,
-      mailAt: byHandAt(order) && customer?.email ? byHandAt(order) : null,
-      note: parcelNote(order),
-    })
+    if (post.some(i => !isHanded(order)(i) && (i.delivery.deliveryDate ?? today) < today)) lateToShip++
+    const waiting = toShipRow(order, today)
+    if (waiting) toShipRows.push(waiting)
+    if (postShipped(order)) rows.push(shipmentRow(order))
   }
-  rows.sort((a, b) => Number(b.attention) - Number(a.attention) || (a.sentOn ?? '').localeCompare(b.sentOn ?? ''))
-  return { today, lateToShip, checkedAt: null, postDown: false, sent: rows.filter(r => !r.deliveredAt),
-    delivered: rows.filter(r => r.deliveredAt).sort((a, b) => (b.deliveredAt ?? '').localeCompare(a.deliveredAt ?? '')) }
+  const checked = rows.map(row => row.checkedAt).filter((at): at is string => Boolean(at)).sort().at(-1) ?? null
+  const waitingSince = (row: ShipmentRow) => row.statusAt ?? row.sentOn ?? ''
+  return {
+    today, lateToShip, checkedAt: checked, postDown: false,
+    sent: rows.filter(r => !r.deliveredAt).sort((a, b) => Number(b.attention) - Number(a.attention) || waitingSince(a).localeCompare(waitingSince(b))),
+    delivered: rows.filter(r => r.deliveredAt).sort((a, b) => (b.deliveredAt ?? '').localeCompare(a.deliveredAt ?? '')),
+    toShipRows: toShipRows.sort(TO_SHIP_ORDER),
+  }
+}
+
+/** Mirrors PostTrackingService.parcel: the order page's Post parcel, or null. */
+function parcelOf(order: Order): OrderParcel | null {
+  if (!postItemsOf(order).length || order.status === 'CANCELLED') return null
+  const toShip = toShipRow(order, mockTodayIso())
+  const shipped = postShipped(order) ? shipmentRow(order) : null
+  if (!toShip && !shipped) return null
+  return { stage: toShip ? 'toShip' : shipped?.deliveredAt ? 'delivered' : 'inProgress', toShip, shipped }
 }
 
 function hasPostAddress(items: OrderItem[]): boolean {

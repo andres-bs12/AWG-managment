@@ -16,6 +16,7 @@ const InventoryPage = lazy(() => import('./pages/staff/InventoryPage').then(modu
 const PaintingDaysPage = lazy(() => import('./pages/staff/PaintingDaysPage').then(module => ({ default: module.PaintingDaysPage })))
 const AgendaPage = lazy(() => import('./pages/staff/AgendaPage').then(module => ({ default: module.AgendaPage })))
 const DeliveriesPage = lazy(() => import('./pages/staff/DeliveriesPage').then(module => ({ default: module.DeliveriesPage })))
+const MarketPickupsPage = lazy(() => import('./pages/staff/MarketPickupsPage').then(module => ({ default: module.MarketPickupsPage })))
 const LoginPage = lazy(() => import('./pages/staff/LoginPage').then(module => ({ default: module.LoginPage })))
 const MarketEditorPage = lazy(() => import('./pages/staff/MarketEditorPage').then(module => ({ default: module.MarketEditorPage })))
 const MarketsPage = lazy(() => import('./pages/staff/MarketsPage').then(module => ({ default: module.MarketsPage })))
@@ -77,6 +78,7 @@ export default function App() {
                 <Route path="/staff/painting-days" element={<PaintingDaysPage />} />
                 <Route path="/staff/agenda" element={<AgendaPage />} />
                 <Route path="/staff/deliveries" element={<DeliveriesPage />} />
+                <Route path="/staff/pickups" element={<MarketPickupsPage />} />
                 <Route path="/staff/markets" element={<MarketsPage />} />
                 <Route path="/staff/markets/new" element={<MarketEditorPage />} />
                 <Route path="/staff/markets/:id" element={<MarketEditorPage />} />

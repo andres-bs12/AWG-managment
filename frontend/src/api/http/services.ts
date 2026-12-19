@@ -11,6 +11,7 @@ import type {
   OrderItem,
   PayView,
   Photo,
+  Shipments,
   ShopConfig,
   ShippingQuote,
   ShopPickupDay,
@@ -60,6 +61,21 @@ function jsonInit(method: string, body?: unknown): RequestInit {
 function formTokenHeader(code: string): Record<string, string> {
   const token = readFormToken(code)
   return token ? { 'X-Form-Token': token } : {}
+}
+
+/** Parcel thumbnails come as /api/photos/... like every other staff photo: prefix the API origin. */
+function withPhoto<T extends { photoUrl: string | null }>(row: T): T {
+  return { ...row, photoUrl: absUrl(row.photoUrl ?? undefined) ?? null }
+}
+
+/** A server before the To ship list (rolling deploy) answers without it: an empty list, never a crash. */
+function withToShip(shipments: Shipments): Shipments {
+  return {
+    ...shipments,
+    toShipRows: (shipments.toShipRows ?? []).map(withPhoto),
+    sent: (shipments.sent ?? []).map(withPhoto),
+    delivered: (shipments.delivered ?? []).map(withPhoto),
+  }
 }
 
 async function request<T>(path: string, init: RequestInit = {}, opts: RequestOptions = {}): Promise<T> {
@@ -215,8 +231,8 @@ export const httpApi: Api = {
     deleteMarketDay: (id) => request(`/api/market-days/${enc(id)}`, { method: 'DELETE' }, staff),
   },
   shipments: {
-    list: () => request('/api/shipments', {}, staff),
-    check: () => request('/api/shipments/check', { method: 'POST' }, { ...staff, notify: false }),
+    list: async () => withToShip(await request<Shipments>('/api/shipments', {}, staff)),
+    check: async () => withToShip(await request<Shipments>('/api/shipments/check', { method: 'POST' }, { ...staff, notify: false })),
     setNote: (orderId, note) => request(`/api/shipments/${enc(orderId)}/note`, jsonInit('PUT', { note }), staff),
     setTrackingNumber: (orderId, trackingNumber) => request(`/api/shipments/${enc(orderId)}/tracking-number`, jsonInit('PUT', { trackingNumber }), staff),
     setByHand: (orderId) => request(`/api/shipments/${enc(orderId)}/by-hand`, { method: 'POST' }, staff),
@@ -267,6 +283,13 @@ export const httpApi: Api = {
         staff,
       )
       fixItems(bundle.items)
+      if (bundle.parcel) {
+        bundle.parcel = {
+          ...bundle.parcel,
+          toShip: bundle.parcel.toShip ? withPhoto(bundle.parcel.toShip) : null,
+          shipped: bundle.parcel.shipped ? withPhoto(bundle.parcel.shipped) : null,
+        }
+      }
       return bundle
     },
     createSale: (input, key) => request('/api/orders', { ...jsonInit('POST', input), headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key } }, staff),

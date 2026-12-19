@@ -1,121 +1,129 @@
-/* Design system §4.2: PageHeader block → content 24px; h1 → its line below 8px. */
-.head {
-  margin-bottom: var(--space-5);
-}
+/* Deliveries: header with the search box, three tabs, the chips of the tab, then its rows. */
+.page { display: grid; gap: var(--space-4); min-width: 0; }
 
-.head h1 {
-  margin-bottom: var(--space-2);
-}
-
-.hint {
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-4); }
+.head h1 { margin: 0; }
+.search {
+  flex: 0 1 calc(var(--size-staff-name) * 2.4);
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
   color: var(--staff-muted);
   font-size: var(--type-staff-meta-size);
-  max-width: var(--layout-reading-max);
+  font-weight: 600;
 }
-
-.panel {
-  background: var(--staff-surface);
-  border: var(--border-thin) solid var(--staff-line);
-  border-radius: var(--space-3);
-  padding: var(--space-4);
-}
-
-.filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(var(--size-staff-name), 1fr));
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
-}
-
-.group {
-  margin-top: var(--space-4);
-}
-
-.group:first-of-type {
-  margin-top: var(--space-1);
-}
-
-.group h2 {
-  margin-bottom: var(--space-1);
-  font-size: var(--type-staff-body-size);
-}
-
-.empty {
-  color: var(--staff-muted);
-  font-size: var(--type-staff-meta-size);
-  margin-bottom: var(--space-3);
-}
-
-.empty {
-  margin: 0;
-  font-size: var(--type-staff-body-size);
-}
-
-.dayFilters { grid-column: 1 / -1; min-width: 0; }
-.dayFilters fieldset > div { flex-wrap: wrap; }
-.filters fieldset { margin: 0; }
-.dayFilters label { flex: 0 0 auto; }
-.past { display: flex; align-items: center; gap: var(--space-2); margin: 0; justify-self: start; }
-.past input { width: var(--size-check); height: var(--size-check); accent-color: var(--staff-btn); }
-/* Day first (what to hand over when), then one row that narrows it: Handoff → Pickup market → Production. */
-/* Segmented control → following content 24px; field → field 24px; sections 32px with the divider centred (16 + line + 16). */
-.dayBlock { display: grid; gap: var(--space-5); min-width: 0; }
-.refine { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-5); border-top: var(--border-thin) solid var(--staff-line); padding-top: var(--space-4); min-width: 0; }
-.refine > * { min-width: 0; }
-.refine .market { flex: 1 1 var(--size-staff-name); max-width: calc(var(--size-staff-name) * 1.6); margin: 0; }
-.refine .market label { font-size: inherit; line-height: inherit; }
-.market select { width: 100%; }
-
-/* A card and its handover action read as one unit, clearly apart from the next order. */
-.item {
-  display: grid;
-  gap: var(--space-2);
-  margin-bottom: var(--space-5);
-}
-
-.item > :first-child {
-  margin-bottom: 0;
-}
-
-.panel { display: grid; gap: var(--space-4); min-width: 0; background: transparent; border: 0; padding: 0; }
-/* The live-region line stays in the DOM while empty but must not take a gap slot. */
-.panel > p:empty { display: none; }
-.filters { grid-template-columns: minmax(0, 1fr); margin: 0; padding: var(--space-4); border: var(--border-thin) solid var(--staff-line); border-radius: var(--radius); background: var(--staff-surface); gap: var(--space-4); }
-.filters > * { min-width: 0; }
-.group { display: grid; gap: var(--space-3); margin-top: 0; }
-.group h2 { margin-bottom: var(--space-1); font-size: var(--type-staff-h2-size); }
-.shipGroups { display: grid; gap: var(--space-5); }
-.quickDay { display: grid; gap: var(--space-1); font-size: var(--type-staff-meta-size); font-weight: 600; }
-.quickDay select { width: 100%; min-width: 0; padding: var(--space-2); border: var(--border-thin) solid var(--color-control-border); border-radius: var(--radius-control); background: var(--staff-surface); color: var(--staff-ink); }
-@media (min-width: 768px) { .quickDay { display: none; } }
-@media (max-width: 767px) {
-  .dayFilters { display: none; }
-  .filters { gap: var(--space-5); }
-  .refine { border-top: 0; padding-top: 0; }
-  .refine .market { max-width: none; flex-basis: 100%; }
-  .head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; }
-  .head h1 { margin: 0; }
-}
-
-/* Sent / Delivered: when post.at was last read, and the button to read it now. */
-.checkBar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
-.checkBar .hint { margin: 0; }
-.lateNote { margin: 0; }
-.actionNote { margin: 0 0 var(--space-4); }
-/* post.at is not answering: said plainly, not in red (nothing here is staff's to do). */
-.checkBar .hint[data-down='true'] { color: var(--staff-ink); font-weight: 600; }
-.lateLink {
+.search input {
+  width: 100%;
+  min-width: 0;
   min-height: var(--size-control-staff);
-  padding: 0;
+  padding: 0 var(--space-3);
+  border: var(--border-thin) solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--staff-surface);
+  color: var(--staff-ink);
+  font: inherit;
+  font-size: var(--type-staff-body-size);
+  font-weight: 400;
+}
+.search input:focus-visible { outline: none; box-shadow: var(--focus); }
+
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--staff-slot-idle);
+}
+.tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* One space wide between the name and "· 10". */
+  gap: var(--space-1);
+  min-height: var(--size-control-staff);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
   border: 0;
-  background: none;
-  color: var(--staff-danger);
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--staff-ink);
   font: inherit;
   font-weight: 600;
-  text-align: start;
-  text-decoration: underline;
   cursor: pointer;
 }
-.lateLink:focus-visible { outline: none; box-shadow: var(--focus); }
-/* A Post day that passed with parcels still at home. */
-.group h2[data-late='true'] { color: var(--staff-danger); }
+.tab[aria-selected='true'] { background: var(--staff-surface); color: var(--staff-selected); box-shadow: var(--shadow-1); }
+.tab:focus-visible { outline: none; box-shadow: var(--focus); }
+.tabName { white-space: nowrap; }
+.tabMeta { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+.tabCount { font-weight: 400; }
+.warn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--space-5);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-error-surface);
+  color: var(--color-error);
+  font-size: var(--type-staff-meta-size);
+  white-space: nowrap;
+}
+.warnCount { display: none; }
+
+.panel { display: grid; gap: var(--space-4); min-width: 0; }
+.panel > p:empty { display: none; }
+.error { display: grid; gap: var(--space-3); justify-items: start; }
+.error p { margin: 0; }
+.saved { margin: 0; color: var(--staff-selected); font-weight: 600; }
+
+/* Chips, then the Post days hint or the post.at line at the end. The chips never wrap: on a phone they scroll. */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-width: 0; }
+.chips {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; white-space: nowrap; }
+.hint { margin-inline-start: auto; color: var(--staff-muted); font-size: var(--type-staff-meta-size); white-space: nowrap; }
+.chip {
+  min-height: var(--size-control-staff);
+  padding: 0 var(--space-4);
+  border: var(--border-thin) solid var(--color-control-border);
+  border-radius: var(--radius-pill);
+  background: var(--staff-surface);
+  color: var(--staff-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* One selection style everywhere: green border and green surface. Same height as the others. */
+.chip[aria-pressed='true'] {
+  padding: 0 calc(var(--space-4) - var(--border-thin));
+  border: var(--border-control) solid var(--staff-selected);
+  background: var(--color-selected-surface);
+  color: var(--staff-selected);
+}
+/* Inside the scroller an outer ring would be cut off: the same two rings, drawn inside the chip. */
+.chip:focus-visible { outline: none; box-shadow: inset 0 0 0 calc(var(--border-control) * 2) var(--color-focus), inset 0 0 0 calc(var(--border-control) * 3) var(--color-focus-gap); }
+.checked { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-inline-start: auto; color: var(--staff-muted); font-size: var(--type-staff-meta-size); }
+.checked [data-down='true'] { color: var(--staff-ink); font-weight: 600; }
+/* Below iPad portrait (820 px) the tabs stack their count under the name, so "In progress · 12 [2 problems]" never overflows. */
+@media (max-width: 819.98px) {
+  .tabs { gap: 0; }
+  .tab { flex-direction: column; gap: 0; padding-inline: var(--space-1); font-size: var(--type-staff-meta-size); }
+  /* The count goes under the name (without its dot, which never starts a line), so "In progress · 12" fits a third
+     of a 360 px screen; the problems are only their number, in red beside it. */
+  .tabMeta { gap: var(--space-1); }
+  .tabDot { display: none; }
+  .warn { font-size: var(--type-staff-mark-size); }
+  .warnText { display: none; }
+  .warnCount { display: inline; }
+}

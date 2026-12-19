@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -130,10 +131,19 @@ class McpShipmentApiTests extends ApiTestSupport {
         // A parcel that left carries the street and the phone for staff; the connector never does.
         String sentList = toolText(token, "list_shipments", Map.of());
         assertThat(sentList).contains("4020 Linz", "postDown").doesNotContain("Hauptplatz", "\"phone\"", "\"address\"");
+        // Fields added for the staff Deliveries page (photo, pets, payment, arrival, e-mails) never reach the connector.
+        assertThat(JsonPath.<Map<String, Object>>read(sentList, "$").keySet())
+                .containsExactly("today", "lateToShip", "lastCheckedAt", "postDown", "toShip", "sent", "delivered");
+        assertThat(JsonPath.<Map<String, Object>>read(sentList, "$.sent[0]").keySet()).containsExactly("orderId", "code", "customerName",
+                "ornaments", "city", "sentOn", "trackingNumber", "trackingUrl", "statusKey", "status", "statusDetail", "statusPlace",
+                "statusAt", "checkedAt", "deliveredAt", "delivery", "attention", "reason", "mail", "mailAt", "note");
+        String detail = toolText(token, "get_order", Map.of("code", code));
+        assertThat(JsonPath.<Map<String, Object>>read(detail, "$").keySet()).doesNotContain("parcel");
+        assertThat(detail).doesNotContain("petNames", "photoUrl", "toShipRows");
     }
 
     @Test
-    void deliveredByHandAfterAPreviewForAParcelAtHomeOrOneThatLeftWithoutNumber() throws Exception {
+    void deliveredByHandAfterAPreviewOnlyForAParcelAtHome() throws Exception {
         String app = login();
         String token = mcpToken();
         String home = paintedPost(app, "Lola", "LOLA", 10.0);
@@ -145,11 +155,11 @@ class McpShipmentApiTests extends ApiTestSupport {
         assertThat(JsonPath.<List<String>>read(toolText(token, "list_shipments", Map.of()), "$.delivered[*].code")).contains(homeCode);
         assertThat(JsonPath.<Boolean>read(bundle(app, home), "$.order.handedOver")).isTrue();
 
-        // Left without a number: by hand too. With a Post number: refused.
+        // Owner, 2026-12-19: never to Post without a number, so no parcel leaves without one. With a Post number: refused.
         String left = paintedPost(app, "Milo", "MILO", 11.0);
         mvc.perform(patch("/api/orders/" + left + "/handed-over").header("Authorization", bearer(app))
-                .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true)))).andExpect(status().isNoContent());
-        assertThat(toolText(token, "set_delivered_by_hand", Map.of("orderCode", code(app, left), "confirm", true))).startsWith("Saved.");
+                .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true)))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("POST_NUMBER_REQUIRED"));
         String posted = paintedPost(app, "Rex", "REX", 12.0);
         assertThat(toolText(token, "set_tracking_number", Map.of("orderCode", code(app, posted), "trackingNumber", NUMBER, "confirm", true))).startsWith("Saved.");
         assertThat(toolError(token, "set_delivered_by_hand", Map.of("orderCode", code(app, posted), "confirm", true))).contains("tracking number");

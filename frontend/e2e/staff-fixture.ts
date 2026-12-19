@@ -1,5 +1,5 @@
 import { expect, type Page, type Route } from '@playwright/test'
-import type { AgendaDay, CreateSaleInput, Market, Order, OrderItem, PostCollectionWeekday, TimeBlock } from '../src/domain/types'
+import type { AgendaDay, CreateSaleInput, Market, Order, OrderItem, OrderParcel, PostCollectionWeekday, ShipmentRow, Shipments, TimeBlock, ToShipRow } from '../src/domain/types'
 import type { MarketOrnament } from '../src/domain/marketStock'
 import { isCollectionOn, isWorkingDay, postTrackingUrl, shippingWindowAfter } from '../src/lib/postShipping'
 import { addUtcDays, formatHour } from '../src/lib/time'
@@ -21,6 +21,49 @@ export function item(parent: Order, overrides: Partial<OrderItem> = {}): OrderIt
 }
 export function summary(parent: Order, checkoutStatus: string | null = null) {
   return { id: parent.id, code: parent.code, customerName: 'Alex Review', phone: '+43 660 1234567', createdAt: parent.createdAt, paymentState: parent.paymentState, checkoutStatus, total: parent.total, items: parent.itemIds.length, nextHandoffDate: today, handedOver: parent.handedOver }
+}
+
+/**
+ * The Post parcel of a fixture order, as the backend builds it (PostTrackingService.toShipRow / row / parcel) but
+ * without post.at: a sent parcel is "not scanned yet". `byHandAt` marks a parcel the owner brought himself.
+ */
+export function fixtureParcel(parent: Order, list: OrderItem[], byHandAt: string | null = null, customerName = 'Alex Review'): OrderParcel | null {
+  const post = list.filter(row => row.delivery.kind === 'post')
+  if (!post.length || parent.status === 'CANCELLED') return null
+  const handed = (row: OrderItem) => row.handedOver ?? parent.handedOver
+  const shipped = post.every(handed)
+  const address = post.find(row => row.delivery.address)?.delivery.address ?? null
+  const city = address ? `${address.postalCode} ${address.city}` : null
+  const line = address ? `${[address.line1, address.line2].filter(Boolean).join(', ')} · ${city}` : null
+  const due = parent.paymentState === 'paid' ? null : Math.round((parent.total - (parent.amountPaid ?? 0)) * 100) / 100 || null
+  const pets = [...new Set(post.map(row => row.petName).filter(Boolean))]
+  const photoUrl = post.find(row => row.photos.length)?.photos[0].dataUrl ?? null
+  const createdAt = `${parent.createdAt.slice(0, 19)}Z`
+  const waiting = post.filter(row => !handed(row))
+  const dates = waiting.map(row => row.delivery.deliveryDate).filter((date): date is string => Boolean(date)).sort()
+  const from = post.map(row => row.delivery.arrivalFrom).filter((date): date is string => Boolean(date)).sort()[0] ?? null
+  const to = post.map(row => row.delivery.arrivalTo).filter((date): date is string => Boolean(date)).sort().at(-1) ?? null
+  const sentOn = parent.handedOverAt?.slice(0, 10) ?? today
+  const toShip: ToShipRow | null = waiting.length ? {
+    orderId: parent.id, code: parent.code, customerName, phone: '+43 660 1234567', itemIds: waiting.map(row => row.id), ornaments: waiting.length,
+    petNames: pets, photoUrl, createdAt, postDay: dates[0] ?? null, late: Boolean(dates[0] && dates[0] < today),
+    ready: waiting.every(row => row.productionStatus === 'finished'), preorder: Boolean(parent.preorder),
+    waitingForPhotos: waiting.some(row => row.productionStatus !== 'finished' && row.kind === 'custom' && !row.photos.length),
+    waitingForName: waiting.some(row => row.productionStatus !== 'finished' && row.kind === 'custom' && row.withName && !row.backName.trim()),
+    addressMissing: !address?.line1, address: line, city, arrivalFrom: from, arrivalTo: to, due,
+    paymentPending: Boolean(parent.onlinePayment),
+  } : null
+  const row: ShipmentRow | null = shipped ? {
+    orderId: parent.id, code: parent.code, customerName, phone: '+43 660 1234567', address: line, ornaments: post.length, city, sentOn,
+    trackingNumber: parent.trackingNumber ?? null, trackingUrl: postTrackingUrl(parent.trackingNumber),
+    statusKey: byHandAt ? 'byHand' : null, status: byHandAt ? 'By hand' : null, statusDetail: null, statusPlace: null, statusAt: byHandAt,
+    checkedAt: null, deliveredAt: byHandAt, delivery: byHandAt ? 'by_hand' : null, attention: false,
+    reason: null, mail: byHandAt ? 'delivery' : null, mailAt: byHandAt, note: null,
+    arrivalFrom: from, arrivalTo: to, numberTold: Boolean(parent.trackingNumber), pickupMailedAt: null, noMailReason: null,
+    petNames: pets, photoUrl, createdAt, due,
+  } : null
+  if (!toShip && !row) return null
+  return { stage: toShip ? 'toShip' : row?.deliveredAt ? 'delivered' : 'inProgress', toShip, shipped: row }
 }
 
 type FixtureOptions = { multi?: boolean; mixedHandoff?: boolean; finished?: boolean; handedOver?: boolean; held?: boolean; attention?: boolean; missingForm?: boolean; controlledClock?: boolean; checkoutStatus?: 'pending' | 'review'; extraAgendaDays?: AgendaDay[] }
@@ -90,9 +133,25 @@ export async function httpFixture(page: Page, options: FixtureOptions = {}) {
   let allDays = [marketDay, ...(options.mixedHandoff ? [{ ...marketDay, id: 'day-vienna', marketId: 'market-home', date: '2026-12-02', isToday: false }] : []), ...spareDays]
   let paintingDays = [{ date: '2026-11-05', open: true, maxPaintings: 2, booked: 0, openHour: 10, closeHour: 20 }, { date: today, open: true, maxPaintings: 2, booked: 1, openHour: 10, closeHour: 20 }, { date: '2026-11-07', open: true, maxPaintings: 2, booked: 3, openHour: 10, closeHour: 20 }, ...spareDays.map(day => ({ date: day.date, open: true, maxPaintings: 2, booked: 0, openHour: 10, closeHour: 20 }))]
 
+  // Post parcels the owner brought himself (byHand on handed-over, or POST /api/shipments/{id}/by-hand).
+  const byHand = new Map<string, string>()
+  // A parcel post.at has spoken about (the fixture has no post.at): set by a test for the order page.
+  const parcelOverrides = new Map<string, OrderParcel>()
+  const orderItems = (id: string) => [items.get(id)!, ...(id === original.id && extraItem ? [extraItem] : [])]
   const bundle = (id: string) => {
     const parent = records.get(id)!
-    return { order: parent, customer: { id: parent.customerId, name: 'Alex Review', phone: '+43 660 1234567', email: 'alex@example.com' }, items: [items.get(id)!, ...(id === original.id && extraItem ? [extraItem] : [])], blocks: blocks.has(id) ? [blocks.get(id)!] : [] }
+    const list = orderItems(id)
+    return { order: parent, customer: { id: parent.customerId, name: 'Alex Review', phone: '+43 660 1234567', email: 'alex@example.com' }, items: list, blocks: blocks.has(id) ? [blocks.get(id)!] : [], parcel: parcelOverrides.get(id) ?? fixtureParcel(parent, list, byHand.get(id) ?? null) }
+  }
+  /** GET /api/shipments from the fixture orders: every Post parcel, to ship or sent. */
+  const shipments = (): Shipments => {
+    const parcels = [...records.values()].map(parent => fixtureParcel(parent, orderItems(parent.id), byHand.get(parent.id) ?? null)).filter((row): row is OrderParcel => Boolean(row))
+    const sent = parcels.map(parcel => parcel.shipped).filter((row): row is ShipmentRow => Boolean(row))
+    return {
+      today, lateToShip: parcels.filter(parcel => parcel.toShip?.late).length, checkedAt: null, postDown: false,
+      sent: sent.filter(row => !row.deliveredAt), delivered: sent.filter(row => row.deliveredAt),
+      toShipRows: parcels.map(parcel => parcel.toShip).filter((row): row is ToShipRow => Boolean(row)),
+    }
   }
   const day = (selectedDay = marketDay): AgendaDay => {
     const slots = [...records.values()].flatMap(parent => {
@@ -175,8 +234,20 @@ export async function httpFixture(page: Page, options: FixtureOptions = {}) {
     }
     // Agenda reads the number for its "Left to paint" button; a spec that needs rows routes this path itself.
     if (path === '/api/agenda/left-to-paint') return json(route, { today, rows: [] })
-    if (path === '/api/shipments' || path === '/api/shipments/check') return json(route, { today, lateToShip: 0, checkedAt: null, postDown: false, sent: [], delivered: [] })
-    if (/^\/api\/shipments\/[^/]+\/(note|tracking-number)$/.test(path)) return route.fulfill({ status: 204 })
+    if (path === '/api/shipments' || path === '/api/shipments/check') return json(route, shipments())
+    const handByHand = /^\/api\/shipments\/([^/]+)\/by-hand$/.exec(path)
+    if (handByHand && method === 'POST') { mutations.push({ path, body: null }); byHand.set(handByHand[1], new Date().toISOString()); return route.fulfill({ status: 204 }) }
+    const number = /^\/api\/shipments\/([^/]+)\/tracking-number$/.exec(path)
+    if (number && method === 'PUT') {
+      // Like OrderService.setTrackingNumber: corrects the number of a parcel that left with one.
+      const body = request.postDataJSON() as { trackingNumber: string }
+      mutations.push({ path, body })
+      const parent = records.get(number[1])!
+      parent.trackingNumber = body.trackingNumber
+      parent.trackingUrl = postTrackingUrl(body.trackingNumber)
+      return route.fulfill({ status: 204 })
+    }
+    if (/^\/api\/shipments\/[^/]+\/note$/.test(path)) return route.fulfill({ status: 204 })
     if (path === '/api/agenda/capacity') return json(route, { ok: true, slot: { date: today, startHour: 13, endHour: 14 }, remainingHours: 4, message: 'Available' })
     if (path === '/api/agenda/move-suggestion') return json(route, null)
     if (path === '/api/orders/search') { searches.push(url.searchParams.get('q') ?? ''); return json(route, [...records.values()].map(row => summary(row))) }
@@ -246,6 +317,11 @@ export async function httpFixture(page: Page, options: FixtureOptions = {}) {
       if (handed) {
         const parent = records.get(handed[1])!
         const list = [items.get(handed[1])!, ...(handed[1] === original.id && extraItem ? [extraItem] : [])]
+        // Like OrderService (owner, 2026-12-19): Post ornaments leave only with their number, unless by hand.
+        const posting = body.handedOver && !body.byHand && list.some(row => row.delivery.kind === 'post' && (!body.itemIds || body.itemIds.includes(row.id)))
+        if (posting && !String(body.trackingNumber ?? parent.trackingNumber ?? '').trim()) {
+          return json(route, { code: 'POST_NUMBER_REQUIRED', field: 'trackingNumber', message: 'Enter the Post tracking number, or deliver the parcel by hand.' }, 400)
+        }
         if (body.trackingNumber !== undefined) {
           const clean = (body.trackingNumber ?? '').trim() || null
           parent.trackingNumber = clean
@@ -253,6 +329,9 @@ export async function httpFixture(page: Page, options: FixtureOptions = {}) {
         }
         for (const row of list) if (!body.itemIds || body.itemIds.includes(row.id)) row.handedOver = body.handedOver
         parent.handedOver = list.every(row => row.handedOver)
+        if (body.handedOver && list.some(row => row.delivery.kind === 'post')) parent.handedOverAt ??= new Date().toISOString()
+        if (body.byHand) byHand.set(parent.id, new Date().toISOString())
+        else if (!body.handedOver) byHand.delete(parent.id)
         // Collecting the rest rides on the same call, like the real backend.
         if (body.handedOver && body.collectMethod) Object.assign(parent, { paymentState: 'paid', paymentMethod: body.collectMethod, amountPaid: parent.total })
         return route.fulfill({ status: 204 })
@@ -273,7 +352,7 @@ export async function httpFixture(page: Page, options: FixtureOptions = {}) {
     }
     return json(route, { message: `Unstubbed staff request: ${method} ${path}` }, 501)
   })
-  return { original, records, items, mutations, saleRequests, searches, marketPieces, get dayReads() { return dayReads }, setMeStatus(value: typeof meStatus) { meStatus = value }, setLogoutOffline() { logoutOffline = true }, expireAgenda() { agendaStatus = 401 }, rejectMutations(code: string, message: string) { mutationError = { code, message } } }
+  return { original, extraItem, records, items, mutations, saleRequests, searches, marketPieces, get dayReads() { return dayReads }, setParcel(id: string, parcel: OrderParcel) { parcelOverrides.set(id, parcel) }, setMeStatus(value: typeof meStatus) { meStatus = value }, setLogoutOffline() { logoutOffline = true }, expireAgenda() { agendaStatus = 401 }, rejectMutations(code: string, message: string) { mutationError = { code, message } } }
 }
 
 export async function navigation(page: Page, to: string) {

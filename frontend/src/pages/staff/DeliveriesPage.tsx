@@ -1,418 +1,295 @@
-import { SegmentedControl } from '../../components/ui/SegmentedControl'
-import { useHandover } from '../../components/staff/useHandover'
-import { useStaffClock } from '../../lib/staffClock'
-import { useStaffMarket } from '../../lib/staffMarket'
-import { Field } from '../../components/ui/Field'
-import { Button } from '../../components/ui/Button'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
-import { useStaffRefresh } from '../../lib/useStaffRefresh'
-import { dayChipLabel } from '../../components/staff/DeliveryRow'
+import type { PostCollectionWeekday, Shipments, ToShipRow } from '../../domain/types'
+import { Button } from '../../components/ui/Button'
 import { StaffBackLink } from '../../components/staff/StaffBackLink'
-import { DeliveryOrderCard } from '../../components/staff/DeliveryOrderCard'
-import { StaffFilters } from '../../components/staff/StaffFilters'
 import { StaffText } from '../../components/staff/StaffText'
-import type { AgendaDay, DeliveryKind, ProductionStatus } from '../../domain/types'
-import { formatHour } from '../../lib/time'
-import { formatStaffShortDate } from '../../lib/postShipping'
-import { actionCount, checkedLabel } from '../../lib/shipments'
-import { ShipmentList } from '../../components/staff/ShipmentList'
-import type { Shipments } from '../../domain/types'
-import { groupDeliveryOrders, isHandedOverAtSale, remainingDeliveries, type DatedDelivery } from '../../lib/staffDeliveries'
+import { AtPostPanel } from '../../components/staff/parcels/AtPostPanel'
+import { DeliveredByYouDialog } from '../../components/staff/parcels/DeliveredByYouDialog'
+import { ParcelTable, type ParcelGroup } from '../../components/staff/parcels/ParcelTable'
+import parcelStyles from '../../components/staff/parcels/Parcels.module.css'
+import {
+  canSelect, checkedLabel, deliveredHow, deliveredView, inProgressView, isProblem, parcelLists, toShipChip, toShipGroups, toShipView,
+  type DoneChip, type ParcelAction, type ParcelTab, type ParcelView, type ShipChip,
+} from '../../lib/shipments'
+import { useStaffRefresh } from '../../lib/useStaffRefresh'
 import styles from './DeliveriesPage.module.css'
 
-
-type DayFilter = 'all' | string
-type StatusFilter = 'all' | ProductionStatus
-type KindFilter = 'all' | DeliveryKind
-
-
-const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'not_started', label: 'Not started' },
-  { value: 'in_progress', label: 'Started' },
-  { value: 'finished', label: 'Finished' },
+const TABS: { id: ParcelTab; label: string; param: string | null }[] = [
+  { id: 'ship', label: 'To ship', param: null },
+  { id: 'progress', label: 'In progress', param: 'progress' },
+  { id: 'done', label: 'Delivered', param: 'delivered' },
 ]
 
-type ShipTab = 'to-ship' | 'sent' | 'delivered'
-function parseShipParam(raw: string | null): ShipTab {
-  return raw === 'sent' || raw === 'delivered' ? raw : 'to-ship'
+/** `ship=sent` is the old In progress (owner alert e-mails link to it); `kind`, `day`, `status` and `mode` are ignored. */
+function parseTab(raw: string | null): ParcelTab {
+  if (raw === 'sent' || raw === 'progress') return 'progress'
+  return raw === 'delivered' ? 'done' : 'ship'
 }
 
-function parseKindParam(raw: string | null): KindFilter {
-  return raw === 'market' || raw === 'post' || raw === 'vienna' ? raw : 'all'
+const LABELS: Record<Exclude<ParcelTab, 'ship'>, { date: string; arrives: string; last: string }> = {
+  progress: { date: 'Sent', arrives: 'Arrives', last: 'Next step · e-mail' },
+  done: { date: 'Sent', arrives: 'Delivered', last: 'Thank-you' },
 }
 
-/** Route order: Vienna postcode, falling back to the address line when no postcode is stored. */
-function routeKey(row: DatedDelivery): string {
-  return (row.postalCode || row.addressLabel || '').trim()
+const WEEKDAY: Record<PostCollectionWeekday, string> = { monday: 'Mon', tuesday: 'Tue', wednesday: 'Wed', thursday: 'Thu', friday: 'Fri' }
+const WEEK: PostCollectionWeekday[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']
+
+/** "Post days: Tue · Fri", from the Post settings in Stock; null when they could not be read. */
+function postDaysLabel(days: PostCollectionWeekday[] | null): string | null {
+  if (!days?.length) return null
+  return `Post days: ${WEEK.filter(day => days.includes(day)).map(day => WEEKDAY[day]).join(' · ')}`
 }
 
-function byPostcode(a: DatedDelivery, b: DatedDelivery): number {
-  return routeKey(a).localeCompare(routeKey(b), 'en', { numeric: true })
-}
-
-function flattenDays(days: AgendaDay[]): DatedDelivery[] {
-  return days.flatMap(day => day.deliveries.map(row => {
-    const stalls = day.marketDays ?? (day.market.kind === 'market' ? [day.marketDay] : [])
-    const pickup = row.deliveryKind !== 'market' ? undefined
-      : row.marketDayId ? stalls.find(stall => stall.id === row.marketDayId)
-        : row.marketId ? stalls.find(stall => stall.marketId === row.marketId)
-          : stalls.length === 1 ? stalls[0] : undefined
-    return {
-      ...row,
-      date: day.marketDay.date,
-      marketHours: pickup ? `${formatHour(pickup.openHour)}–${formatHour(pickup.closeHour)}` : undefined,
-    }
-  }))
-}
-
+/**
+ * Deliveries: Post parcels and the ones the owner brings himself (owner, 2026-12-19). To ship (select and hand them
+ * to Post with their numbers, or say you delivered them), In progress (with Austrian Post: what each needs) and
+ * Delivered (how each ended). Market pickups have their own page.
+ */
 export function DeliveriesPage() {
   const version = useStaffRefresh()
-  const clock = useStaffClock()
-  const { activeMarket, stalls } = useStaffMarket()
-  const [stallFilter, setStallFilter] = useState<{ activeId: string | undefined; value: string }>()
-  const [includePast, setIncludePast] = useState(false)
   const [params, setParams] = useSearchParams()
-  const routeMode = params.get('mode') === 'route'
-  const dayParam = params.get('day')
-  const dayFilter: DayFilter = dayParam || 'all'
-  const [days, setDays] = useState<AgendaDay[]>([])
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-  const kindFilter: KindFilter = parseKindParam(params.get('kind'))
-  const shipTab = parseShipParam(params.get('ship'))
+  const tab = parseTab(params.get('ship'))
+  const query = params.get('q') ?? ''
   const [shipments, setShipments] = useState<Shipments | null>(null)
-  const [shipmentsError, setShipmentsError] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const [reload, setReload] = useState(0)
   const [checking, setChecking] = useState(false)
-  const [shipSaved, setShipSaved] = useState('')
-  const [handoffError, setHandoffError] = useState('')
-  const [shipBusy, setShipBusy] = useState(false)
-  const shipLock = useRef(false)
-  // Rows keep the position they were first shown in until the filters change: a handover or an undo
-  // never moves another order's button under the finger. New rows go after the known ones.
-  const positions = useRef({ view: '', order: new Map<string, number>() })
-  const [handoverStatus, setHandoverStatus] = useState('')
-  const marketOptions = useMemo(() => [...new Map(
-    days.flatMap(day => day.markets ?? (day.market.kind === 'market' ? [day.market] : [])).map(market => [market.id, market]),
-  ).values()].sort((a, b) => a.name.localeCompare(b.name)), [days])
-  const activeId = activeMarket?.id
-  const stallDefault = stalls.length > 1 ? activeId ?? 'all' : 'all'
-  const requestedStall = stallFilter && stallFilter.activeId === activeId ? stallFilter.value : stallDefault
-  const marketFilter = marketOptions.some(market => market.id === requestedStall) ? requestedStall : 'all'
-  const view = [dayFilter, statusFilter, kindFilter, marketFilter, routeMode, includePast].join('|')
-  useEffect(() => { setHandoverStatus('') }, [view])
-  function stableOrder(rows: DatedDelivery[]): DatedDelivery[] {
-    if (positions.current.view !== view) positions.current = { view, order: new Map() }
-    const order = positions.current.order
-    const key = (row: DatedDelivery) => row.orderId
-    for (const row of [...rows].sort((a, b) => Number(a.handedOver) - Number(b.handedOver))) {
-      if (!order.has(key(row))) order.set(key(row), order.size)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  // The parcels in "At the Post" and "I delivered them", by order: their rows always come from the latest list, so
+  // money that became due on another device shows its "paid by" question before the retry.
+  const [postIds, setPostIds] = useState<string[] | null>(null)
+  const [byYouIds, setByYouIds] = useState<string[] | null>(null)
+  const [postDays, setPostDays] = useState<PostCollectionWeekday[] | null>(null)
+  const [saved, setSaved] = useState('')
+  const tabRefs = useRef<Record<ParcelTab, HTMLButtonElement | null>>({ ship: null, progress: null, done: null })
+
+  /** A new list; a parcel that left To ship meanwhile (sent or cancelled elsewhere) drops out of the panel and dialog. */
+  function received(next: Shipments) {
+    setShipments(next)
+    const still = new Set(next.toShipRows.map(row => row.orderId))
+    const prune = (ids: string[] | null) => {
+      if (!ids) return ids
+      const rest = ids.filter(id => still.has(id))
+      return rest.length === ids.length ? ids : rest.length ? rest : null
     }
-    return [...rows].sort((a, b) => order.get(key(a))! - order.get(key(b))!)
+    setPostIds(prune)
+    setByYouIds(prune)
   }
 
-  function setDayFilter(value: string) {
+  useEffect(() => {
+    let cancelled = false
+    api.shipments.list()
+      .then(next => { if (!cancelled) { received(next); setLoadError('') } })
+      .catch(err => { if (!cancelled) setLoadError(err instanceof Error && err.message ? err.message : 'Could not load the parcels.') })
+    return () => { cancelled = true }
+  }, [version, reload])
+
+  // The weekly Post days of Stock, for the hint over To ship. Without them the hint stays away (never a guess).
+  useEffect(() => {
+    let cancelled = false
+    api.prices.get().then(prices => { if (!cancelled) setPostDays(prices.postCollectionDays) }).catch(() => { /* no hint */ })
+    return () => { cancelled = true }
+  }, [version])
+
+  const rowsOf = (ids: string[] | null): ToShipRow[] | null => {
+    if (!ids || !shipments) return null
+    const rows = ids.map(id => shipments.toShipRows.find(row => row.orderId === id)).filter((row): row is ToShipRow => Boolean(row))
+    return rows.length ? rows : null
+  }
+  const post = rowsOf(postIds)
+  const byYou = rowsOf(byYouIds)
+  // At the Post stays open (with what was typed) while another tab is looked at; it shows only under To ship.
+  const atPost = tab === 'ship' && post !== null
+
+  const today = shipments?.today ?? ''
+  const lists = useMemo(() => shipments ? parcelLists(shipments, query) : { ship: [], progress: [], done: [] }, [shipments, query])
+  const problems = lists.progress.filter(isProblem).length
+
+  const chipSets = {
+    ship: [
+      { id: 'ready', label: 'Ready to send', count: lists.ship.filter(row => toShipChip(row) === 'ready').length },
+      { id: 'paint', label: 'Still to paint', count: lists.ship.filter(row => toShipChip(row) === 'paint').length },
+    ],
+    progress: [
+      { id: 'all', label: 'All', count: lists.progress.length },
+      { id: 'help', label: 'Problems', count: problems },
+      { id: 'way', label: 'On the way', count: lists.progress.length - problems },
+    ],
+    done: [
+      { id: 'all', label: 'All', count: lists.done.length },
+      { id: 'home', label: 'At home', count: lists.done.filter(row => deliveredHow(row) === 'home').length },
+      { id: 'office', label: 'Post office', count: lists.done.filter(row => deliveredHow(row) === 'office').length },
+      { id: 'you', label: 'By you', count: lists.done.filter(row => deliveredHow(row) === 'you').length },
+    ],
+  }[tab]
+  const requested = params.get('show')
+  const chip = chipSets.some(option => option.id === requested) ? requested! : chipSets[0].id
+
+  const shipRows = lists.ship.filter(row => toShipChip(row) === (chip as ShipChip))
+  const selectable = tab === 'ship' && chip === 'ready'
+  // Only rows on screen count: the search box can hide a selected row, and it is never sent unseen.
+  const chosen = selectable ? shipRows.filter(row => selected.has(row.orderId) && canSelect(row)) : []
+
+  function update(change: Record<string, string | null>, replace = false) {
     const next = new URLSearchParams(params)
-    if (value === 'all') next.delete('day')
-    else next.set('day', value)
-    setParams(next)
+    for (const [key, value] of Object.entries(change)) {
+      if (value === null || value === '') next.delete(key)
+      else next.set(key, value)
+    }
+    // Filters of the old page: never carried into the new tabs.
+    for (const key of ['kind', 'day', 'status', 'mode']) next.delete(key)
+    setParams(next, { replace })
   }
 
-  function setKindFilter(value: KindFilter) {
-    const next = new URLSearchParams(params)
-    if (value === 'all') next.delete('kind')
-    else next.set('kind', value)
-    if (value !== 'post') next.delete('ship')
-    setParams(next)
+  function pickTab(id: ParcelTab) {
+    update({ ship: TABS.find(option => option.id === id)!.param, show: null })
+    setSelected(new Set())
+    setSaved('')
   }
 
-  function setShipTab(value: ShipTab) {
-    const next = new URLSearchParams(params)
-    if (value === 'to-ship') next.delete('ship')
-    else next.set('ship', value)
-    next.delete('status')
-    setParams(next)
-    setShipSaved('')
+  function onTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    event.preventDefault()
+    const next = TABS[(index + (event.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]
+    pickTab(next.id)
+    tabRefs.current[next.id]?.focus()
   }
 
-  /** The tag filter of Sent and Delivered lives in the URL, so Back from an order returns to the same view. */
-  function setShipStatus(tag: string | null) {
-    const next = new URLSearchParams(params)
-    if (tag) next.set('status', tag)
-    else next.delete('status')
-    setParams(next, { replace: true })
+  function pickChip(id: string) {
+    update({ show: id === chipSets[0].id ? null : id }, true)
+    setSelected(new Set())
   }
 
-  /** From "N sent parcels need action": the Sent tab, unfiltered. */
-  function showActionParcels() {
-    const next = new URLSearchParams(params)
-    next.set('ship', 'sent')
-    next.delete('status')
-    setParams(next)
-  }
-
-  /** From "N orders are late": every parcel still at home, whatever day or production filter was on. */
-  function showLateParcels() {
-    const next = new URLSearchParams(params)
-    next.delete('ship')
-    next.delete('day')
-    setParams(next)
-    setStatusFilter('all')
+  function toggle(orderId: string) {
+    setSelected(current => {
+      const next = new Set(current)
+      if (next.has(orderId)) next.delete(orderId)
+      else next.add(orderId)
+      return next
+    })
   }
 
   async function checkPost() {
     setChecking(true)
-    setShipSaved('')
-    setShipmentsError('')
+    setSaved('')
     try {
-      setShipments(await api.shipments.check())
+      received(await api.shipments.check())
+      setLoadError('')
     } catch (err) {
-      setShipmentsError(err instanceof Error && err.message ? err.message : 'Could not check post.at.')
+      setLoadError(err instanceof Error && err.message ? err.message : 'Could not check post.at.')
     } finally {
       setChecking(false)
     }
   }
 
-  const [loadError, setLoadError] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [reload, setReload] = useState(0)
-
-  useEffect(() => {
-    let cancelled = false
-    setLoadError('')
-    api.agenda
-      .listDays()
-      .then((next) => {
-        if (!cancelled) setDays(next)
-      })
-      .catch((err) => {
-        if (!cancelled) setLoadError(err instanceof Error ? err.message : 'Could not load deliveries')
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
+  /** After a save, also one where every order failed: the list reloads, so a retry works on what the server has now. */
+  function afterSave(savedIds: string[], verb: string, keep: (update: (ids: string[] | null) => string[] | null) => void) {
+    if (savedIds.length) {
+      const count = savedIds.length
+      setSaved(`${verb} · ${count} ${count === 1 ? 'parcel' : 'parcels'}`)
+      setSelected(current => new Set([...current].filter(id => !savedIds.includes(id))))
     }
-  }, [version, reload])
-
-  const shipKind = !routeMode && kindFilter === 'post'
-  useEffect(() => {
-    if (!shipKind) return
-    let cancelled = false
-    api.shipments.list()
-      .then(next => { if (!cancelled) { setShipments(next); setShipmentsError('') } })
-      .catch(err => { if (!cancelled) setShipmentsError(err instanceof Error && err.message ? err.message : 'Could not load the parcels.') })
-    return () => { cancelled = true }
-  }, [shipKind, version, reload])
-
-  const todayDate = days.find(day => day.marketDay.isToday)?.marketDay.date ?? clock.date
-  const handover = useHandover(change => { setHandoverStatus(`${change.code} · ${change.itemIds.length} ${change.itemIds.length === 1 ? 'ornament' : 'ornaments'} ${change.target ? 'handed over' : 'handover undone'}.`); setReload(n => n + 1) }, setHandoffError, () => setReload(n => n + 1))
-  function toggle(row: DatedDelivery, target: boolean) {
-    setHandoverStatus('')
-    const matchingIds = filtered.filter(item => item.orderId === row.orderId).map(item => item.itemId)
-    void handover.request(row.orderId, target, row.count ? undefined : row.itemId, row.count ? matchingIds : undefined)
+    keep(ids => { const rest = (ids ?? []).filter(id => !savedIds.includes(id)); return rest.length ? rest : null })
+    setReload(n => n + 1)
   }
 
-  async function handToPost(row: DatedDelivery, trackingNumber: string, byHand = false) {
-    setHandoverStatus('')
-    setHandoffError('')
-    const postItems = (row.members ?? [row]).filter(item => item.deliveryKind === 'post')
-    const allPostFinished = postItems.length > 0 && postItems.every(item => item.productionStatus === 'finished')
-    const postIds = postItems.filter(item => !item.handedOver).map(item => item.itemId)
-    if (!allPostFinished || !postIds.length) return
-    if ((row.remaining ?? 0) > 0) {
-      void handover.request(row.orderId, true, undefined, postIds, byHand ? undefined : trackingNumber, byHand)
-      return
-    }
-    if (shipLock.current) return
-    shipLock.current = true
-    setShipBusy(true)
-    try {
-      await api.orders.setHandedOver(row.orderId, true, postIds, byHand ? undefined : trackingNumber || undefined, undefined, byHand || undefined)
-      setHandoverStatus(`${row.orderCode} · ${byHand ? 'delivered by hand' : 'handed to Post'}.`)
-      setReload(n => n + 1)
-    } catch (err) {
-      setHandoffError(err instanceof Error ? err.message : 'Could not mark parcel as handed to Post.')
-    } finally {
-      shipLock.current = false
-      setShipBusy(false)
+  const from = `/staff/deliveries${params.size ? `?${params}` : ''}`
+
+  function action(view: ParcelView): ReactNode {
+    const next: ParcelAction | null = view.action
+    if (!next) return null
+    switch (next.kind) {
+      case 'call': return <a className={parcelStyles.action} href={`tel:${next.tel}`} aria-label={`Call ${next.phone}, ${view.name}`}>Call</a>
+      case 'postAt': return <a className={parcelStyles.action} href={next.url} target="_blank" rel="noreferrer" aria-label={`post.at, ${view.name}`}>post.at ↗</a>
+      case 'addAddress': return <Link className={parcelStyles.action} to={`/staff/orders/${view.orderId}`} state={{ from }} aria-label={`Add address, ${view.name}`}>Add address</Link>
+      case 'formLink': return <Link className={parcelStyles.action} to={`/staff/orders/${view.orderId}`} state={{ from }} aria-label={`Form link, ${view.name}`}>Form link</Link>
     }
   }
 
-  const dated = useMemo(() => flattenDays(days), [days])
-  const hasLegacyVienna = useMemo(() => dated.some(row => row.deliveryKind === 'vienna'), [dated])
-  const kindOptions: { value: KindFilter; label: string }[] = useMemo(() => [
-    { value: 'all', label: 'All' },
-    { value: 'market', label: 'Market' },
-    { value: 'post', label: 'Post' },
-    ...(hasLegacyVienna ? [{ value: 'vienna' as const, label: 'Vienna' }] : []),
-  ], [hasLegacyVienna])
-  const effectiveKind: KindFilter = kindFilter === 'vienna' && !hasLegacyVienna ? 'all' : kindFilter
-  const shipView = !routeMode && effectiveKind === 'post'
-  // Every filter except the day: the day chips are built from these rows, so a chip only exists
-  // for a day that has something to hand over under the current Handoff/Market/Production choice.
-  function matchesOtherFilters(row: DatedDelivery): boolean {
-    if (isHandedOverAtSale(row)) return false
-    if (routeMode && row.deliveryKind !== 'vienna') return false
-    if (effectiveKind !== 'all' && row.deliveryKind !== effectiveKind) return false
-    if (!routeMode && effectiveKind !== 'vienna' && effectiveKind !== 'post' && marketFilter !== 'all' && row.marketId !== marketFilter) return false
-    if (statusFilter !== 'all' && row.productionStatus !== statusFilter) return false
-    return true
-  }
-  // A mixed order also holds market pickups: the parcel has left once its Post ornaments have.
-  const parcelAtHome = (order: DatedDelivery) => (order.members ?? [order]).some(item => item.deliveryKind === 'post' && !item.handedOver)
-  // A parcel that missed its Post day stays in To ship until it leaves, however old the day is.
-  const lateParcel = (row: DatedDelivery) => shipView && row.deliveryKind === 'post' && !row.handedOver && row.date < todayDate
-  const candidates = dated.filter(row => matchesOtherFilters(row) && (includePast || row.date >= todayDate || lateParcel(row)))
-  const filtered = dated.filter(row => {
-    if (!matchesOtherFilters(row)) return false
-    if (dayFilter !== 'all') return row.date === dayFilter
-    return includePast || row.date >= todayDate || lateParcel(row)
-  })
-
-  const grouped = groupDeliveryOrders(filtered, dated)
-  // The run follows the route, not the order of first sight. A postcode never changes on handover, so the list stays put.
-  const orders = routeMode ? [...grouped].sort(byPostcode) : stableOrder(grouped)
-  const shipGroups = useMemo(() => {
-    if (!shipView) return []
-    const byDate = new Map<string, DatedDelivery[]>()
-    for (const order of orders) {
-      const date = (order.members?.find(item => item.deliveryKind === 'post') ?? order).date
-      const bucket = byDate.get(date) ?? []
-      bucket.push(order)
-      byDate.set(date, bucket)
+  function groups(): ParcelGroup[] {
+    if (tab === 'ship') {
+      if (chip === 'ready') return toShipGroups(shipRows, today).map(group => ({ key: group.key, label: group.label, late: group.late, views: group.rows.map(row => toShipView(row, today)) }))
+      return [{ key: 'paint', views: shipRows.map(row => toShipView(row, today)) }]
     }
-    return [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b))
-  }, [shipView, orders])
-  const activeIds = new Set(filtered.map(item => item.itemId))
-  const remainingCount = remainingDeliveries(orders, routeMode, activeIds)
-
-  // Only days with deliveries get a chip, each with its order count; the chosen day stays even when
-  // a filter empties it, so the selection never disappears from under the finger.
-  const ordersByDate = new Map<string, Set<string>>()
-  for (const row of candidates) ordersByDate.set(row.date, (ordersByDate.get(row.date) ?? new Set()).add(row.orderId))
-  const totalOrders = new Set(candidates.map(row => row.orderId)).size
-  const dayOptions = [
-    { value: 'all', label: includePast ? 'All days' : 'Upcoming', hint: String(totalOrders) },
-    ...days
-      .filter(day => ordersByDate.has(day.marketDay.date) || day.marketDay.date === dayFilter)
-      .map(day => ({ value: day.marketDay.date, label: dayChipLabel(day), hint: String(ordersByDate.get(day.marketDay.date)?.size ?? 0) })),
-  ]
-  const quickDayOptions = dayOptions.map(option => ({ value: option.value, label: `${option.label} · ${option.hint}` }))
-
-  const emptyMessage = (() => {
-    if (shipView) return 'No Post parcels match these filters.'
-    if (statusFilter !== 'all' || effectiveKind !== 'all' || marketFilter !== 'all') return 'No deliveries match these filters.'
-    if (dayFilter !== 'all') return 'No deliveries for this day.'
-    return 'No deliveries in the agenda.'
-  })()
-
-  if (loadError && !days.length) {
-    return (
-      <section>
-        <h1>Deliveries</h1>
-        <p role="alert">{loadError}</p>
-        <Button tone="staff" onClick={() => { setLoading(true); setReload((value) => value + 1) }}>Try again</Button>
-      </section>
-    )
+    if (tab === 'progress') {
+      const rows = lists.progress.filter(row => chip === 'all' || (chip === 'help' ? isProblem(row) : !isProblem(row)))
+      // Problems first, the longest waiting on top; then the rest by the day they left.
+      const since = (row: typeof rows[number]) => row.statusAt ?? row.sentOn ?? ''
+      rows.sort((a, b) => Number(isProblem(b)) - Number(isProblem(a)) || since(a).localeCompare(since(b)))
+      return [{ key: 'progress', views: rows.map(row => inProgressView(row, today)) }]
+    }
+    const rows = lists.done.filter(row => chip === 'all' || deliveredHow(row) === (chip as DoneChip))
+    return [{ key: 'done', views: rows.map(row => deliveredView(row, today)) }]
   }
-  if (loading && !days.length) return <p role="status">Loading deliveries…</p>
 
-  const activeMarketFilterCount = Number(!routeMode && effectiveKind !== 'vienna' && effectiveKind !== 'post' && marketFilter !== 'all')
+  const emptyText = query.trim() ? `Nothing here for «${query.trim()}».` : ({
+    ship: chip === 'ready' ? 'Nothing ready to send.' : 'Nothing left to paint.',
+    progress: chip === 'help' ? 'No problems.' : 'No parcels on the way.',
+    done: 'No parcels delivered yet.',
+  })[tab]
 
-  return (
-    <section>
-      <StaffBackLink to="/staff/agenda" label="Agenda" />
-      <div className={styles.head}>
-        <h1>{routeMode ? 'Delivery run' : shipView ? 'Ship · Post' : 'Deliveries'}</h1>
-        {routeMode ? (
-          <p className={styles.hint}>{remainingCount} {remainingCount === 1 ? 'ornament' : 'ornaments'} remaining</p>
-        ) : shipView && shipTab === 'to-ship' && orders.length > 0 ? (
-          <p className={styles.hint}>{orders.filter(parcelAtHome).length} of {orders.length} {orders.length === 1 ? 'parcel' : 'parcels'} to hand to Post</p>
-        ) : !shipView && hasLegacyVienna ? (
-          <Button tone="staff" onClick={() => { const next = new URLSearchParams(params); next.set('mode', 'route'); next.delete('kind'); if (!dayParam) { const today = days.find(day => day.marketDay.isToday); if (today) next.set('day', today.marketDay.date) } setParams(next); setStatusFilter('all') }}>Open delivery run</Button>
-        ) : null}
-      </div>
+  const counts: Record<ParcelTab, number> = { ship: lists.ship.length, progress: lists.progress.length, done: lists.done.length }
+  const hint = tab === 'ship' ? postDaysLabel(postDays) : null
 
-      {shipView && <SegmentedControl legend="Show" name="ship-tab" value={shipTab} onChange={setShipTab} options={[
-        { value: 'to-ship', label: 'To ship', hint: String(orders.filter(parcelAtHome).length) },
-        { value: 'sent', label: 'Sent', hint: shipments ? String(shipments.sent.length) : undefined },
-        { value: 'delivered', label: 'Delivered', hint: shipments ? String(shipments.delivered.length) : undefined },
-      ]} />}
+  return <section className={styles.page}>
+    <StaffBackLink to="/staff/agenda" label="Agenda" />
+    <div className={styles.head}>
+      <h1>Deliveries</h1>
+      <label className={styles.search}>Search
+        <input type="search" value={query} placeholder="Order code, tracking number or name" autoComplete="off" enterKeyHint="search"
+          disabled={atPost} onChange={event => { update({ q: event.target.value }, true) }} />
+      </label>
+    </div>
 
-      {shipView && shipTab !== 'sent' && actionCount(shipments) > 0 && <p className={styles.actionNote}>
-        <button type="button" className={styles.lateLink} onClick={showActionParcels}>
-          {`${actionCount(shipments)} ${actionCount(shipments) === 1 ? 'sent parcel needs' : 'sent parcels need'} action`}
-        </button>
-      </p>}
+    <div role="tablist" aria-label="Deliveries" className={styles.tabs}>
+      {TABS.map((option, index) => <button key={option.id} ref={node => { tabRefs.current[option.id] = node }} type="button" role="tab" id={`parcels-tab-${option.id}`}
+        aria-label={shipments ? [`${option.label} · ${counts[option.id]}`, option.id === 'progress' && problems > 0 ? `${problems} ${problems === 1 ? 'problem' : 'problems'}` : null].filter(Boolean).join(', ') : option.label}
+        aria-selected={tab === option.id} aria-controls="parcels-panel" tabIndex={tab === option.id ? 0 : -1} className={styles.tab}
+        onClick={() => pickTab(option.id)} onKeyDown={event => onTabKey(event, index)}>
+        <span className={styles.tabName}>{option.label}</span>
+        {shipments ? <span className={styles.tabMeta}>
+          <span className={styles.tabCount}><span className={styles.tabDot}>· </span>{counts[option.id]}</span>
+          {/* On a phone only the number, in red beside the count: the tab's name says the rest. */}
+          {option.id === 'progress' && problems > 0 ? <span className={styles.warn}><span className={styles.warnText}>{`${problems} ${problems === 1 ? 'problem' : 'problems'}`}</span><span className={styles.warnCount}>{problems}</span></span> : null}
+        </span> : null}
+      </button>)}
+    </div>
 
-      {shipView && shipTab !== 'to-ship' ? (
-        <div className={styles.panel}>
-          <div className={styles.checkBar}>
-            <p className={styles.hint} role="status" data-down={shipments?.postDown || undefined}>{checking ? 'Checking post.at…' : shipments ? checkedLabel(shipments.checkedAt, shipments.today, shipments.postDown) ?? 'Not checked yet' : shipmentsError ? '' : 'Loading…'}</p>
-            <Button tone="staff" variant="secondary" disabled={checking} onClick={() => void checkPost()}>Check now</Button>
+    <div role="tabpanel" id="parcels-panel" aria-labelledby={`parcels-tab-${tab}`} className={styles.panel}>
+      {loadError ? <div className={styles.error}><p role="alert">{loadError}</p>{!shipments ? <Button tone="staff" onClick={() => setReload(n => n + 1)}>Try again</Button> : null}</div> : null}
+      <p className={styles.saved} role="status"><StaffText>{saved}</StaffText></p>
+      {shipments && post ? <div hidden={!atPost}>
+        <AtPostPanel rows={post} onBack={() => setPostIds(null)}
+          onRemove={orderId => { setPostIds(current => { const rest = (current ?? []).filter(id => id !== orderId); return rest.length ? rest : null }); setSelected(current => { const next = new Set(current); next.delete(orderId); return next }) }}
+          onSaved={ids => afterSave(ids, 'Handed to Post', setPostIds)} />
+      </div> : null}
+      {!shipments ? (loadError ? null : <p role="status">Loading deliveries…</p>) : atPost ? null : <>
+        <div className={styles.toolbar}>
+          <div className={styles.chips}>
+            {chipSets.map(option => <button key={option.id} type="button" className={styles.chip} aria-pressed={chip === option.id} onClick={() => pickChip(option.id)}>
+              {`${option.label} · ${option.count}`}
+            </button>)}
           </div>
-          {shipmentsError ? <p role="alert">{shipmentsError}</p> : null}
-          <p role="status">{shipSaved}</p>
-          {shipments && shipments.lateToShip > 0 && <p className={styles.lateNote}>
-            <button type="button" className={styles.lateLink} onClick={showLateParcels}>
-              {`${shipments.lateToShip} ${shipments.lateToShip === 1 ? 'order is' : 'orders are'} late to hand to Post`}
-            </button>
-          </p>}
-          {shipments && (shipTab === 'sent' ? shipments.sent : shipments.delivered).length === 0
-            ? <p className={styles.empty}>{shipTab === 'sent' ? 'No parcels on the way.' : 'No parcels delivered yet.'}</p>
-            : shipments && <ShipmentList key={shipTab} rows={shipTab === 'sent' ? shipments.sent : shipments.delivered} delivered={shipTab === 'delivered'}
-                today={shipments.today} tag={params.get('status')} onTag={setShipStatus} from={`/staff/deliveries?${params}`}
-                onChanged={message => { setShipSaved(message ?? ''); setReload(n => n + 1) }} />}
+          {hint ? <span className={styles.hint}>{hint}</span> : null}
+          {tab !== 'ship' ? <span className={styles.checked}>
+            <span data-down={shipments.postDown || undefined}>{checking ? 'Checking post.at…' : checkedLabel(shipments.checkedAt, shipments.today, shipments.postDown) ?? 'Not checked yet'}</span>
+            <Button tone="staff" variant="ghost" disabled={checking} onClick={() => void checkPost()}>Check now</Button>
+          </span> : null}
         </div>
-      ) : (
-      <div className={styles.panel}>
-        <StaffFilters mobileInline count={Number(dayFilter !== 'all') + Number(statusFilter !== 'all') + Number(effectiveKind !== 'all') + activeMarketFilterCount + Number(includePast)} inline={<label className={styles.quickDay}>Day<select aria-label="Delivery day" value={dayFilter} onChange={event => setDayFilter(event.target.value)}>{quickDayOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>}>
-        <div className={styles.filters}>
-          <div className={styles.dayBlock}>
-            <div className={styles.dayFilters}><SegmentedControl legend="Day" name="delivery-day" value={dayFilter} onChange={setDayFilter} options={dayOptions} /></div>
-            <label className={styles.past}><input type="checkbox" checked={includePast} onChange={event => setIncludePast(event.target.checked)} /> Include past days</label>
-          </div>
-          {!routeMode ? <div className={styles.refine}>
-            <SegmentedControl legend="Handoff" name="delivery-kind" value={effectiveKind} onChange={setKindFilter} options={kindOptions} />
-            {marketOptions.length > 1 && effectiveKind !== 'vienna' && effectiveKind !== 'post' && <Field className={styles.market} label="Pickup market" htmlFor="deliveries-market">
-              <select id="deliveries-market" value={marketFilter} onChange={event => setStallFilter({ activeId, value: event.target.value })}>
-                <option value="all">Any market</option>
-                {marketOptions.map(market => <option key={market.id} value={market.id}>{market.name}</option>)}
-              </select>
-            </Field>}
-            <SegmentedControl legend="Production" name="delivery-status" value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} />
-          </div> : <Button tone="staff" variant="secondary" onClick={() => { const next = new URLSearchParams(params); next.delete('mode'); setParams(next) }}>Exit delivery run</Button>}
-        </div>
-        </StaffFilters>
-        {handover.dialog}
-        {handoffError ? <p role="alert">{handoffError}</p> : null}
-        <p className={styles.hint} role="status"><StaffText>{handoverStatus}</StaffText></p>
+        <ParcelTable variant={tab === 'ship' ? 'ship' : 'sent'} labels={tab === 'ship' ? undefined : LABELS[tab]} groups={groups()} from={from} empty={emptyText} action={action}
+          selection={selectable ? { selected, toggle, can: orderId => { const row = shipRows.find(entry => entry.orderId === orderId); return Boolean(row && canSelect(row)) } } : undefined} />
+        {chosen.length > 0 ? <div className={parcelStyles.bar} role="group" aria-label="Selected parcels">
+          <strong className={parcelStyles.barCount}>{`${chosen.length} selected`}</strong>
+          <button type="button" className={parcelStyles.barButton} onClick={() => setSelected(new Set())}>Clear</button>
+          <button type="button" className={parcelStyles.barButton} onClick={() => setByYouIds(chosen.map(row => row.orderId))}>{chosen.length === 1 ? 'I delivered it' : 'I delivered them'}</button>
+          <button type="button" className={parcelStyles.barButton} data-main="true" onClick={() => { setSaved(''); setPostIds(chosen.map(row => row.orderId)) }}>At the Post</button>
+        </div> : null}
+      </>}
+    </div>
 
-        {orders.length === 0 ? (
-          <p className={styles.empty}>{emptyMessage}</p>
-        ) : shipView ? (
-          <div className={styles.shipGroups}>
-            {shipGroups.map(([date, groupOrders]) => (
-              <section key={date} className={styles.group} aria-labelledby={`ship-day-${date}`}>
-                <h2 id={`ship-day-${date}`} data-late={date < todayDate && groupOrders.some(parcelAtHome) ? 'true' : undefined}>
-                  <StaffText>{`${date < todayDate && groupOrders.some(parcelAtHome) ? 'Late · ' : ''}Post · ${formatStaffShortDate(date)}`}</StaffText>
-                </h2>
-                {groupOrders.map(row => (
-                  <DeliveryOrderCard key={row.orderId} row={row} from={`/staff/deliveries?${params}`} routeMode={false} busy={handover.busy || shipBusy} activeIds={activeIds} hideDueDate onToggle={toggle} onHandToPost={(r, t, hand) => void handToPost(r, t, hand)} />
-                ))}
-              </section>
-            ))}
-          </div>
-        ) : (
-          <div className={styles.group}>
-            {orders.map(row => <DeliveryOrderCard key={row.orderId} row={row} from={`/staff/deliveries?${params}`} routeMode={routeMode} busy={handover.busy || shipBusy} activeIds={activeIds} onToggle={toggle} onHandToPost={(r, t, hand) => void handToPost(r, t, hand)} />)}
-          </div>
-        )}
-      </div>
-      )}
-    </section>
-  )
+    {byYou ? <DeliveredByYouDialog rows={byYou} onClose={() => setByYouIds(null)}
+      onSaved={ids => afterSave(ids, 'Delivered by you', setByYouIds)} /> : null}
+  </section>
 }

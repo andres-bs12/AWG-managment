@@ -31,7 +31,9 @@ import { balanceLabel } from '../../lib/sendLink'
 import { formatEur } from '../../lib/money'
 import { paymentSummary } from '../../lib/paymentSummary'
 import { attributionLabel, colorLabel, finishLabel } from '../../lib/stats'
-import { TRACKING_NUMBER_REGEX } from '../../lib/postShipping'
+import { ParcelCell } from '../../components/staff/parcels/ParcelCell'
+import { ParcelNoteDialog } from '../../components/staff/ParcelNoteDialog'
+import { ParcelNumberDialog } from '../../components/staff/ParcelNumberDialog'
 import styles from './OrderDetailPage.module.css'
 
 type Bundle = Awaited<ReturnType<typeof api.orders.getOrderBundle>>
@@ -59,10 +61,11 @@ function OrderDetail({ id }: { id: string }) {
   const [requestOnlineOpen, setRequestOnlineOpen] = useState(false)
   const actionLock = useRef(false)
   const [addressCopied, setAddressCopied] = useState(false)
-  const [trackingDraft, setTrackingDraft] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
   const [handoffItemId, setHandoffItemId] = useState<string | null>(null)
   const [noteItemId, setNoteItemId] = useState<string | null>(null)
+  const [parcelNoteOpen, setParcelNoteOpen] = useState(false)
+  const [numberOpen, setNumberOpen] = useState(false)
   const clock = useStaffClock()
 
   useEffect(() => {
@@ -133,11 +136,8 @@ function OrderDetail({ id }: { id: string }) {
   const noteItem = noteItemId ? items.find(item => item.id === noteItemId) : undefined
   const openPostItem = postItems.find(item => !(item.handedOver ?? order.handedOver))
   const postShipped = postItems.length > 0 && postItems.every(item => item.handedOver ?? order.handedOver)
-  const trackingValue = trackingDraft ?? order.trackingNumber ?? ''
-  const trimmedTracking = trackingValue.trim()
-  const trackingInvalid = Boolean(trimmedTracking && !TRACKING_NUMBER_REGEX.test(trimmedTracking))
-  const trackingDirty = trimmedTracking !== (order.trackingNumber ?? '')
   const handoffs = [...new Set(items.map(item => handoffLabel(item, days)))]
+  const otherHandoffs = [...new Set(items.filter(item => item.delivery.kind !== 'post').map(item => handoffLabel(item, days)))]
   // Handed over: say where and when it actually happened (place · day · time), not the market's opening hours.
   const handedOverAt = order.handedOver && order.handedOverAt ? new Date(order.handedOverAt) : null
   const handedOverText = handedOverAt ? [
@@ -162,7 +162,9 @@ function OrderDetail({ id }: { id: string }) {
       ? 'Awaiting payment'
       : webPaymentHeld
         ? (order.checkoutStatus === 'pending' ? 'Waiting for online payment' : 'Payment review')
-        : postShipped
+        : bundle.parcel?.stage === 'delivered'
+          ? 'Delivered'
+          : postShipped
           ? 'Shipped'
           : order.handedOver
             ? (viennaItem ? 'Delivered' : 'Handed over')
@@ -240,7 +242,22 @@ function OrderDetail({ id }: { id: string }) {
     {order.paymentReview ? <InsetNote tone="warning"><p role="alert">Stripe reported a payment that does not match this order. Check it in Stripe, then record it as paid or deposit (or cancel the order). It remains held on the agenda until resolved.</p></InsetNote> : null}
     {awaitingOnline && order.onlinePayment?.overdue ? <InsetNote tone="warning"><p role="status">No online payment for 2 days.</p></InsetNote> : null}
     <div className={styles.overview} data-delivery={Boolean(deliveryItem)} data-sold="true">
-      <div><span>{order.handedOver ? (postItem ? 'Handed to Post' : deliveryItem ? 'Delivered' : 'Picked up') : postItem ? 'Post shipping' : deliveryItem ? 'Delivery' : 'Pickup'}</span><div className={styles.cellRow}><strong><StaffText>{handedOverText ?? (handoffs.join(' / ') || 'Not scheduled')}</StaffText></strong></div>
+      {bundle.parcel ? <div><span>Parcel</span>
+        <ParcelCell parcel={bundle.parcel} today={clock.date} onNote={() => setParcelNoteOpen(true)}
+          onHandOver={paymentHeld || busy || handover.busy || itemStatus.unconfirmed ? undefined : () => { void handover.request(id, true, undefined, postItems.filter(item => !(item.handedOver ?? order.handedOver)).map(item => item.id)) }}
+          onChangeDay={openPostItem && !paymentHeld && !busy ? () => setHandoffItemId(openPostItem.id) : undefined}
+          onEditNumber={busy ? undefined : () => setNumberOpen(true)}>
+          {/* A mixed order: its market pickups stay named next to the parcel. */}
+          {otherHandoffs.length ? <span className={styles.arrivalLine}><StaffText>{otherHandoffs.join(' / ')}</StaffText></span> : null}
+          {bundle.parcel.stage === 'toShip' && addressText ? <div className={styles.handoffActions}>
+            <span>{addressText}</span>
+            <button type="button" className={styles.inlineCopy} onClick={() => {
+              const full = [customer.name, deliveryAddress?.line1, deliveryAddress?.line2, `${deliveryAddress?.postalCode ?? ''} ${deliveryAddress?.city ?? ''}`.trim()].filter(Boolean).join('\n')
+              void navigator.clipboard.writeText(full).then(() => setAddressCopied(true)).catch(() => setActionError('Could not copy address.'))
+            }}>{addressCopied ? 'Address copied' : 'Copy address'}</button>
+          </div> : null}
+        </ParcelCell>
+      </div> : <div><span>{order.handedOver ? (postItem ? 'Handed to Post' : deliveryItem ? 'Delivered' : 'Picked up') : postItem ? 'Post shipping' : deliveryItem ? 'Delivery' : 'Pickup'}</span><div className={styles.cellRow}><strong><StaffText>{handedOverText ?? (handoffs.join(' / ') || 'Not scheduled')}</StaffText></strong></div>
         {arrivalText ? <span className={styles.arrivalLine}>{arrivalText}</span> : null}
         {deliveryItem ? <div className={styles.handoffActions}>
           {addressText ? (
@@ -258,7 +275,7 @@ function OrderDetail({ id }: { id: string }) {
           ) : <span>Address pending</span>}
           {customer.phone ? <a href={`tel:${customer.phone}`}>{customer.phone}</a> : null}
         </div> : null}
-      </div>
+      </div>}
       {/* Stall sales: the market the sale counts for is its own cell of the summary, changed from here (no panel below). */}
       {stallSale ? <SoldAtCell order={order} days={days} markets={markets} busy={busy}
         onSave={marketDayId => runAction(() => api.orders.setSaleMarket(id, marketDayId), 'Market changed.')} />
@@ -317,56 +334,13 @@ function OrderDetail({ id }: { id: string }) {
         })}
       </section>
       <aside className={styles.support} aria-label="Order management">
-        {/* Handed over: the summary at the top already says where and when, so only a Post parcel keeps this panel (tracking). */}
-        {order.handedOver && !postItem ? null : <section className={styles.panel} aria-labelledby="handoff-heading">
+        {/* The Post parcel lives in the Parcel cell at the top (Handed to Post, Change Post day, Edit number): no second
+            panel here (owner, 2026-12-19). Handed over, a market pickup or delivery is said by the summary too. */}
+        {bundle.parcel || order.handedOver ? null : <section className={styles.panel} aria-labelledby="handoff-heading">
           <h2 id="handoff-heading">{postItem ? 'Post shipping' : deliveryItem ? 'Delivery' : 'Pickup'}</h2>
           {arrivalText ? <p className={styles.arrivalMeta}>{arrivalText}</p> : null}
-          {order.handedOver ? <p className={styles.muted}>{postItem ? 'Handed to Austrian Post.' : deliveryItem ? 'Delivered to the customer.' : 'Picked up at the stall.'}</p> : allFinished ? null : <p className={styles.muted}>{`${items.filter(item => item.productionStatus !== 'finished').length} still to finish.`}</p>}
-          {/* One parcel, one Post day: the change lives here once, not on every ornament. */}
-          {openPostItem && !paymentHeld ? <Button tone="staff" variant="ghost" disabled={busy} onClick={() => setHandoffItemId(openPostItem.id)}>Change Post day</Button> : null}
-          {postItem && !paymentHeld ? (
-            <div className={styles.trackingBox}>
-              {order.trackingUrl && order.trackingNumber ? (
-                <a className={styles.trackingLink} href={order.trackingUrl} target="_blank" rel="noreferrer">
-                  Track parcel ({order.trackingNumber}) ↗
-                </a>
-              ) : null}
-              <div className={styles.trackingRow}>
-                <Field label="Post tracking number" htmlFor="order-tracking-number" error={trackingInvalid ? 'Enter 8–40 letters or digits.' : undefined}>
-                  <input
-                    id="order-tracking-number"
-                    value={trackingValue}
-                    autoComplete="off"
-                    disabled={busy}
-                    onChange={event => setTrackingDraft(event.target.value)}
-                  />
-                </Field>
-                <Button
-                  tone="staff"
-                  variant="secondary"
-                  disabled={busy || trackingInvalid || !trackingDirty}
-                  onClick={async () => {
-                    const ok = await runAction(async () => {
-                      // Refetch first so we merge against the latest server handedOver state instead of resending stale loaded state.
-                      const fresh = await api.orders.getOrderBundle(order.id)
-                      if (fresh.order.status === 'CANCELLED') {
-                        setBundle(fresh)
-                        throw new Error('This order is cancelled.')
-                      }
-                      const freshPost = fresh.items.find(item => item.id === postItem.id) ?? fresh.items.find(item => item.delivery.kind === 'post')
-                      if (!freshPost) throw new Error('This order has no Post shipment.')
-                      const freshHandedOver = Boolean(freshPost.handedOver ?? fresh.order.handedOver)
-                      await api.orders.setHandedOver(order.id, freshHandedOver, [freshPost.id], trimmedTracking)
-                    }, trimmedTracking ? 'Tracking number saved.' : 'Tracking number cleared.')
-                    if (ok) setTrackingDraft(null)
-                  }}
-                >
-                  Save
-                </Button>
-              </div>
-            </div>
-          ) : null}
-          {order.handedOver ? null : paymentHeld ? <p className={styles.muted}>{order.checkoutStatus === 'pending' ? 'The customer has not finished paying online. It appears in deliveries once Stripe confirms the payment.' : 'Resolve the online payment below before delivery.'}</p> : <Button tone="staff" fullWidth variant={allFinished ? 'primary' : 'secondary'} disabled={busy || handover.busy || itemStatus.unconfirmed || !allFinished} onClick={() => { void handover.request(id, true, undefined, undefined, postItem ? trimmedTracking : undefined) }}>{postItem ? 'Handed to Post' : deliveryItem ? 'Mark delivered' : 'Mark picked up'}</Button>}
+          {allFinished ? null : <p className={styles.muted}>{`${items.filter(item => item.productionStatus !== 'finished').length} still to finish.`}</p>}
+          {paymentHeld ? <p className={styles.muted}>{order.checkoutStatus === 'pending' ? 'The customer has not finished paying online. It appears in deliveries once Stripe confirms the payment.' : 'Resolve the online payment below before delivery.'}</p> : <Button tone="staff" fullWidth variant={allFinished ? 'primary' : 'secondary'} disabled={busy || handover.busy || itemStatus.unconfirmed || !allFinished} onClick={() => { void handover.request(id, true) }}>{postItem ? 'Handed to Post' : deliveryItem ? 'Mark delivered' : 'Mark picked up'}</Button>}
         </section>}
         <OrderPaymentPanel
           order={order}
@@ -409,6 +383,11 @@ function OrderDetail({ id }: { id: string }) {
       // "Change Post day" stands for the whole parcel: with several ornaments in it, none changes kind from here.
       kindSwitch={!(handoffItem.delivery.kind === 'post' && items.filter(row => row.delivery.kind === 'post' && !(row.handedOver ?? order.handedOver)).length > 1)}
       onSaved={kind => { setHandoffItemId(null); setActionError(''); setNotice(kind === 'post' ? 'Post day changed.' : 'Pickup changed.'); setRetry(value => value + 1) }} />}
+    {numberOpen && bundle.parcel?.shipped?.trackingNumber ? <ParcelNumberDialog row={{ orderId: order.id, code: order.code, customerName: customer.name }} number={bundle.parcel.shipped.trackingNumber}
+      onClose={() => setNumberOpen(false)}
+      onSaved={() => { setNumberOpen(false); setActionError(''); setNotice('Tracking number saved.'); setRetry(value => value + 1) }} /> : null}
+    {parcelNoteOpen && bundle.parcel?.shipped ? <ParcelNoteDialog orderId={order.id} note={bundle.parcel.shipped.note} onClose={() => setParcelNoteOpen(false)}
+      onSaved={() => { setParcelNoteOpen(false); setActionError(''); setNotice('Parcel note saved.'); setRetry(value => value + 1) }} /> : null}
     {noteItem && <StaffNoteDialog item={noteItem} onClose={() => setNoteItemId(null)}
       onSaved={() => { setNoteItemId(null); setActionError(''); setNotice('Staff note saved.'); setRetry(value => value + 1) }} />}
     {itemStatus.dialog}{handover.dialog}

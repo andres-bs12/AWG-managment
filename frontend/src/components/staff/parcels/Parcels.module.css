@@ -1,0 +1,527 @@
+/* Deliveries: one compact row per parcel. Wide (iPad landscape, desktop): a grid of columns under one header row.
+   Narrow (phone, iPad portrait): the same cells stacked, with Payment and the next step always in view. To ship
+   (`.ship*`) is one line per parcel from 900 px and two lines below (a third for the step on a phone). */
+
+.table {
+  container-type: inline-size;
+  min-width: 0;
+  background: var(--staff-surface);
+  border: var(--border-thin) solid var(--staff-line);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+
+.head { display: none; }
+
+.group { min-width: 0; }
+
+/* `.group` outweighs the staff page's own heading size: a group title is a thin row, not a heading block. */
+.group .groupTitle {
+  margin: 0;
+  padding: var(--space-1) var(--space-4);
+  border-top: var(--border-thin) solid var(--staff-line);
+  background: var(--staff-bg);
+  color: var(--staff-selected);
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
+  font-weight: 700;
+}
+.group:first-of-type .groupTitle { border-top: 0; }
+.group .groupTitle[data-late='true'] { color: var(--staff-danger); }
+
+.rows { list-style: none; margin: 0; padding: 0; }
+
+.row {
+  display: grid;
+  /* Only Payment sizes the last column; the dates share the two flexible ones, so a long arrival never squeezes the name. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-areas:
+    'customer customer pay'
+    'status status status'
+    'date arrives arrives'
+    'last last last';
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--border-thin) solid var(--staff-line);
+  font-size: var(--type-staff-body-size);
+  min-width: 0;
+}
+.rows > .row:first-child { border-top: 0; }
+.group + .group .rows > .row:first-child, .groupTitle + .rows > .row:first-child { border-top: var(--border-thin) solid var(--staff-line); }
+.row[data-selectable='true'] {
+  grid-template-columns: var(--size-control-staff) minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-areas:
+    'check customer customer pay'
+    'check status status status'
+    'check date arrives arrives'
+    'check last last last';
+}
+.row[data-selected='true'] { background: var(--color-selected-surface); }
+
+.check { grid-area: check; display: flex; align-items: flex-start; justify-content: center; }
+.checkLabel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control-staff);
+  height: var(--size-control-staff);
+  cursor: pointer;
+}
+.checkLabel input { width: var(--size-check); height: var(--size-check); margin: 0; accent-color: var(--staff-selected); cursor: pointer; }
+.checkLabel:has(input:focus-visible) { border-radius: var(--radius-control); box-shadow: var(--focus); }
+.checkLabel input:focus-visible { outline: none; }
+
+.customer { grid-area: customer; display: flex; gap: var(--space-3); align-items: center; min-width: 0; }
+.who { display: flex; flex-direction: column; min-width: 0; }
+/* The name keeps its 44 px target without pushing "code · pets" away from it. */
+.who .name {
+  min-height: 0;
+  padding-block: calc((var(--size-control-staff) - var(--type-staff-body-line-box)) / 2);
+  margin-block: calc((var(--type-staff-body-line-box) - var(--size-control-staff)) / 2);
+}
+.name {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control-staff);
+  color: var(--staff-ink);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.name:focus-visible { outline: none; border-radius: var(--radius-small); box-shadow: var(--focus); }
+@media (hover: hover) { .name:hover { text-decoration: underline; } }
+.sub { color: var(--staff-muted); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); overflow-wrap: anywhere; min-width: 0; }
+
+.status { grid-area: status; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; }
+.note { color: var(--staff-ink); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.date, .arrives { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.date { grid-area: date; }
+.arrives { grid-area: arrives; text-align: end; }
+.date[data-late='true'] > :first-child { color: var(--staff-danger); font-weight: 600; }
+/* The column name, only where there are no columns. */
+.cellLabel { color: var(--staff-muted); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); }
+
+.track {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: var(--size-control-staff);
+  color: var(--staff-btn);
+  font-size: var(--type-staff-meta-size);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.track:focus-visible { outline: none; border-radius: var(--radius-small); box-shadow: var(--focus); }
+
+.pay { grid-area: pay; align-self: center; color: var(--staff-ok); font-weight: 600; white-space: nowrap; text-align: end; }
+.pay[data-due='true'] { color: var(--staff-warn); }
+
+.last { grid-area: last; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
+.last:empty { display: none; }
+.lastText { color: var(--staff-muted); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); overflow-wrap: anywhere; }
+.lastText[data-warn='true'] { color: var(--staff-danger); font-weight: 600; }
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--size-control-staff);
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--staff-btn);
+  color: var(--color-on-primary);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.action:focus-visible { outline: none; box-shadow: var(--focus); }
+@media (hover: hover) { .action:hover { background: var(--staff-pressed); } }
+
+.empty { margin: 0; padding: var(--space-5) var(--space-4); color: var(--staff-muted); }
+
+@container (min-width: 900px) {
+  .head, .row {
+    /* The next step never clips: its button keeps its width, the other columns give way. */
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.7fr) minmax(min-content, 1.2fr);
+    grid-template-areas: none;
+    align-items: center;
+    column-gap: var(--space-3);
+  }
+  .head[data-selectable='true'], .row[data-selectable='true'] {
+    grid-template-columns: var(--size-control-staff) minmax(0, 1.8fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.7fr) minmax(min-content, 1.2fr);
+    grid-template-areas: none;
+  }
+  .head {
+    display: grid;
+    min-height: var(--size-control-staff);
+    padding: var(--space-2) var(--space-4);
+    color: var(--staff-muted);
+    font-size: var(--type-staff-meta-size);
+    font-weight: 600;
+  }
+  .row { padding: var(--space-2) var(--space-4); }
+  .check, .customer, .status, .date, .arrives, .pay, .last { grid-area: auto; }
+  .check { align-items: center; }
+  .arrives { text-align: start; }
+  .pay { text-align: start; white-space: normal; }
+  .last { flex-direction: column; align-items: flex-start; }
+  .cellLabel { display: none; }
+}
+
+
+/* ---------- To ship: one line per parcel ---------- */
+
+.shipHead { display: none; }
+
+/* Phone and iPad portrait: the photo (and the checkbox column, kept on every row of a selectable view so the photos
+   line up) beside one block that wraps in lines of its own: name and money; the state and "code · pets"; the step.
+   Each line is a flex line, so a long state never steals width from the money above it. */
+.shipRow {
+  display: grid;
+  grid-template-columns: var(--size-staff-parcel-photo) minmax(0, 1fr);
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-top: var(--border-thin) solid var(--staff-line);
+  font-size: var(--type-staff-body-size);
+  min-width: 0;
+}
+.rows > .shipRow:first-child { border-top: 0; }
+.groupTitle + .rows > .shipRow:first-child { border-top: var(--border-thin) solid var(--staff-line); }
+.shipRow[data-selectable='true'] {
+  grid-template-columns: var(--size-control-staff) var(--size-staff-parcel-photo) minmax(0, 1fr);
+  gap: 0 var(--space-2);
+  padding-inline-start: var(--space-2);
+}
+.shipRow[data-selected='true'] { background: var(--color-selected-surface); }
+/* A green tag would vanish on the green of a selected row. */
+.shipRow[data-selected='true'] .tag[data-tone='green'] { background: var(--staff-surface); }
+/* The table's named areas are not this grid's: every cell takes the next column. */
+.shipRow .check, .shipRow .pay { grid-area: auto; }
+.shipRow .check { align-items: center; }
+
+.shipMain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+/* Line breaks: after the money, and before the step. */
+.shipMain::before, .shipMain::after { content: ''; flex-basis: 100%; height: 0; }
+.shipMain::before { order: 3; }
+.shipMain::after { order: 6; }
+
+.line { display: contents; }
+/* The name link keeps a 44 px target without making the line taller. */
+.line .name {
+  order: 1;
+  display: block;
+  /* Never pushes the money to a line of its own: a long name ends in "…". */
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding-block: calc((var(--size-control-staff) - var(--type-staff-body-line-box)) / 2);
+  margin-block: calc((var(--type-staff-body-line-box) - var(--size-control-staff)) / 2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shipRow .pay { order: 2; flex: none; margin-inline-start: auto; }
+.shipStatus { order: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); max-width: 100%; min-width: 0; }
+/* "code · pets" takes what the state leaves; with less than a few words of room it moves to a line of its own. */
+.lineSub {
+  order: 5;
+  flex: 1 1 0;
+  min-width: calc(var(--size-staff-parcel-day) - var(--space-4));
+  overflow: hidden;
+  color: var(--staff-muted);
+  font-size: var(--type-staff-meta-size);
+  line-height: var(--type-staff-meta-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.city { display: none; }
+.lateInline { color: var(--staff-danger); font-size: var(--type-staff-meta-size); font-weight: 600; white-space: nowrap; }
+.shipDate { display: none; white-space: nowrap; }
+.shipDate[data-late='true'] { color: var(--staff-danger); font-weight: 600; }
+.shipAction { order: 7; display: flex; min-width: 0; }
+.shipAction:empty { display: none; }
+
+/* From a large phone up the step joins the end of the state's line when there is room (else it wraps below). */
+@container (min-width: 480px) {
+  .shipAction { order: 5; margin-inline-start: auto; }
+}
+
+/* One line per parcel. The state, the Post day and the money keep a floor wide enough for their longest words
+   ("Waiting for back name", "Tue 22 Dec", "Due €137.00"); every row is its own grid, so the floors are fixed, never
+   the row's content. Below 900 px (iPad portrait) the lines above read better than squeezed columns. */
+@container (min-width: 900px) {
+  .shipHead, .shipRow {
+    display: grid;
+    grid-template-columns: var(--size-staff-parcel-photo) minmax(0, 2.6fr) minmax(var(--size-staff-parcel-state), 1.8fr) minmax(var(--size-staff-parcel-day), 1fr) minmax(var(--size-staff-parcel-pay), 0.9fr);
+    align-items: center;
+    gap: 0 var(--space-3);
+  }
+  .shipHead[data-selectable='true'], .shipRow[data-selectable='true'] {
+    grid-template-columns: var(--size-control-staff) var(--size-staff-parcel-photo) minmax(0, 2.6fr) minmax(var(--size-staff-parcel-state), 1.8fr) minmax(var(--size-staff-parcel-day), 1fr) minmax(var(--size-staff-parcel-pay), 0.9fr);
+  }
+  /* Every row is its own grid: the step column has one fixed width, so a row with a button lines up with the rest. */
+  .shipHead[data-action='true'], .shipRow[data-action='true'] {
+    grid-template-columns: var(--size-staff-parcel-photo) minmax(0, 2.6fr) minmax(var(--size-staff-parcel-state), 1.8fr) minmax(var(--size-staff-parcel-day), 1fr) minmax(var(--size-staff-parcel-pay), 0.9fr) var(--size-staff-parcel-step);
+  }
+  .shipHead[data-selectable='true'][data-action='true'], .shipRow[data-selectable='true'][data-action='true'] {
+    grid-template-columns: var(--size-control-staff) var(--size-staff-parcel-photo) minmax(0, 2.6fr) minmax(var(--size-staff-parcel-state), 1.8fr) minmax(var(--size-staff-parcel-day), 1fr) minmax(var(--size-staff-parcel-pay), 0.9fr) var(--size-staff-parcel-step);
+  }
+  .shipHead {
+    min-height: var(--size-control-staff);
+    padding: 0 var(--space-4);
+    border-bottom: var(--border-thin) solid var(--staff-line);
+    color: var(--staff-muted);
+    font-size: var(--type-staff-meta-size);
+    font-weight: 600;
+  }
+  .shipHead[data-selectable='true'] { padding-inline-start: var(--space-2); }
+  .shipHeadWho { grid-column: span 2; }
+  .shipRow { min-height: calc(var(--size-control-staff) + 2 * var(--space-1)); padding-block: var(--space-1); }
+  .shipMain { display: contents; }
+  .shipMain::before, .shipMain::after { content: none; }
+  /* Columns in source order: the phone's line order would move the cells of the grid too. */
+  .line .name, .lineSub, .shipStatus, .shipRow .pay, .shipAction { order: 0; }
+  .line { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+  .line .name { flex: 0 1 auto; }
+  .lineSub { min-width: 0; }
+  .shipStatus { flex-wrap: nowrap; }
+  .city { display: block; flex: 0 1 auto; color: var(--staff-muted); font-size: var(--type-staff-meta-size); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .shipRow .pay { margin-inline-start: 0; text-align: start; }
+  .lateInline { display: none; }
+  .shipDate { display: block; }
+  .shipAction { margin-inline-start: 0; }
+  .shipAction:empty { display: block; }
+  .group:first-of-type .groupTitle { border-top: 0; }
+}
+
+/* ---------- Status tag ---------- */
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(var(--space-6) - var(--space-1));
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: var(--type-staff-meta-size);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tag[data-tone='red'] { background: var(--color-error-surface); color: var(--color-error); }
+.tag[data-tone='yellow'] { background: var(--color-warning-surface); color: var(--color-warning); }
+.tag[data-tone='green'] { background: var(--color-selected-surface); color: var(--color-selected); }
+.tag[data-tone='grey'] { background: var(--staff-slot-done); color: var(--staff-slot-done-ink); }
+
+/* ---------- Photo ---------- */
+
+.photo {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--size-staff-parcel-photo);
+  height: var(--size-staff-parcel-photo);
+  border-radius: var(--radius-control);
+  background: var(--staff-slot-done);
+  color: var(--staff-slot-done-ink);
+  font-weight: 700;
+}
+.photo img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.photo[data-large='true'] { width: var(--size-staff-parcel-photo-large); height: var(--size-staff-parcel-photo-large); border-radius: var(--space-4); font-size: var(--type-staff-figure-size); }
+.more {
+  position: absolute;
+  right: calc(-1 * var(--space-2));
+  bottom: calc(-1 * var(--space-2));
+  display: grid;
+  place-items: center;
+  min-width: var(--size-staff-parcel-badge);
+  height: var(--size-staff-parcel-badge);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--staff-ink);
+  color: var(--color-on-primary);
+  font-size: var(--type-staff-mark-size);
+  font-weight: 700;
+}
+
+/* ---------- At the Post: one row per parcel ---------- */
+
+.post {
+  container-type: inline-size;
+  display: grid;
+  min-width: 0;
+  background: var(--staff-surface);
+  border: var(--border-thin) solid var(--staff-line);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+.postHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-thin) solid var(--staff-line);
+}
+.postHead h2 { margin: 0; }
+.postRows { list-style: none; margin: 0; padding: 0; }
+.postRow {
+  display: grid;
+  /* Phone: who with "Not today" beside it, then the number and, when money is due, how it was paid. */
+  grid-template-columns: var(--size-staff-parcel-photo-large) minmax(0, 1fr) auto;
+  grid-template-areas:
+    'photo who remove'
+    'number number number';
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--border-thin) solid var(--staff-line);
+  min-width: 0;
+}
+.postRows > .postRow:first-child { border-top: 0; }
+.postRow[data-error='true'] { background: var(--color-error-surface); }
+.postRow > .photo { grid-area: photo; }
+.postWho { grid-area: who; display: flex; flex-direction: column; min-width: 0; }
+.postWho strong, .postWho > span { overflow-wrap: anywhere; }
+.postRow[data-due='true'] {
+  grid-template-areas:
+    'photo who remove'
+    'number number number'
+    'paid paid paid';
+}
+.postNumber { grid-area: number; min-width: 0; }
+.postNumber > * { margin: 0; }
+.postNumber input { font-family: var(--font-staff-mono); letter-spacing: 0; }
+.postPaid { grid-area: paid; display: grid; gap: var(--space-1); min-width: 0; }
+.postPaid:empty { display: none; }
+.postPaid > * { margin: 0; }
+.remove {
+  grid-area: remove;
+  align-self: start;
+  justify-self: end;
+  min-height: var(--size-control-staff);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--staff-danger);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.remove:focus-visible { outline: none; box-shadow: var(--focus); }
+.cardError { margin: 0; color: var(--staff-danger); font-weight: 600; }
+.postFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--border-thin) solid var(--staff-line);
+  background: var(--staff-bg);
+}
+.postFoot > span { color: var(--staff-muted); font-size: var(--type-staff-meta-size); }
+
+@container (min-width: 760px) {
+  /* One fixed width per column, so the number fields line up. Up to 920px "paid by" sits under the number. */
+  .postRow, .postRow[data-due='true'] {
+    grid-template-columns: var(--size-staff-parcel-photo-large) minmax(0, 1fr) var(--size-staff-parcel-number) auto;
+    grid-template-areas: 'photo who number remove';
+  }
+  .postRow[data-due='true'] {
+    grid-template-areas:
+      'photo who number remove'
+      '. . paid .';
+  }
+  .postWho strong, .postWho > span { overflow: hidden; overflow-wrap: normal; text-overflow: ellipsis; white-space: nowrap; }
+  .remove { align-self: center; }
+}
+
+@container (min-width: 920px) {
+  /* Wide enough for a "paid by" column beside the number, only when a parcel owes money. */
+  .post[data-paid='true'] .postRow, .post[data-paid='true'] .postRow[data-due='true'] {
+    grid-template-columns: var(--size-staff-parcel-photo-large) minmax(0, 1fr) var(--size-staff-parcel-number) var(--size-staff-parcel-paid) auto;
+    grid-template-areas: 'photo who number paid remove';
+  }
+}
+
+/* "I delivered them": one block per parcel in the dialog. */
+.cards { display: grid; gap: var(--space-4); list-style: none; margin: 0; padding: 0; }
+.cardText { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- Selection bar ---------- */
+
+.bar {
+  position: sticky;
+  bottom: var(--space-4);
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--space-4);
+  background: var(--staff-selected);
+  color: var(--color-on-primary);
+}
+.barCount { flex: 1 1 auto; font-weight: 700; }
+.barButton {
+  min-height: var(--size-control-staff);
+  padding: 0 var(--space-4);
+  border: var(--border-thin) solid currentColor;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.barButton[data-main='true'] { border-color: transparent; background: var(--color-on-primary); color: var(--staff-selected); font-weight: 700; }
+.barButton:focus-visible { outline: none; box-shadow: var(--focus); }
+
+/* ---------- Order page cell ---------- */
+
+.cell { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.cellLine { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; overflow-wrap: anywhere; }
+.cellMeta { color: var(--staff-muted); font-size: var(--type-staff-meta-size); line-height: var(--type-staff-meta-line); overflow-wrap: anywhere; }
+/* `.cell` raises these above the order page's `.overview a` / `.overview span`, which would turn Call dark on green. */
+.cell .cellMeta a { color: var(--staff-btn); font-weight: 600; white-space: nowrap; }
+.cellActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); }
+.cell a.trackLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control-staff);
+  color: var(--staff-btn);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cell a.trackLink:focus-visible { outline: none; border-radius: var(--radius-small); box-shadow: var(--focus); }
+.cell .note { color: var(--staff-ink); font-weight: 600; }
+.cell a.action { color: var(--color-on-primary); font-weight: 600; text-decoration: none; }
+.cellAction { align-self: flex-start; }
+.quiet {
+  align-self: flex-start;
+  min-height: var(--size-control-staff);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--staff-btn);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.quiet:focus-visible { outline: none; border-radius: var(--radius-small); box-shadow: var(--focus); }

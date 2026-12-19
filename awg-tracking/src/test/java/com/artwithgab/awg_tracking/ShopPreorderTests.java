@@ -382,7 +382,7 @@ class ShopPreorderTests extends ApiTestSupport {
         orders.flush();
 
         MvcResult handed = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/orders/" + order.getId() + "/handed-over")
-                .header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true)))).andReturn();
+                .header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(json(Map.of("handedOver", true, "trackingNumber", "AT12345678")))).andReturn();
         assertThat(handed.getResponse().getStatus()).as(handed.getResponse().getContentAsString()).isEqualTo(204);
 
         OrderItem item = orders.findById(order.getId()).orElseThrow().getOrderItems().getFirst();
@@ -434,7 +434,7 @@ class ShopPreorderTests extends ApiTestSupport {
         // Only the first leaves today: Track still names the month of what is to come.
         MvcResult handed = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/orders/" + order.getId() + "/handed-over")
                 .header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON)
-                .content(json(Map.of("handedOver", true, "itemIds", List.of(first.getId().toString()))))).andReturn();
+                .content(json(Map.of("handedOver", true, "itemIds", List.of(first.getId().toString()), "trackingNumber", "AT12345678")))).andReturn();
         assertThat(handed.getResponse().getStatus()).as(handed.getResponse().getContentAsString()).isEqualTo(204);
         MvcResult track = mvc.perform(withIp(get("/api/track/" + order.getCode()))).andReturn();
         assertThat(this.<Boolean>read(track, "$.when.preorder")).isTrue();
