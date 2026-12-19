@@ -219,6 +219,7 @@ export const httpApi: Api = {
     check: () => request('/api/shipments/check', { method: 'POST' }, { ...staff, notify: false }),
     setNote: (orderId, note) => request(`/api/shipments/${enc(orderId)}/note`, jsonInit('PUT', { note }), staff),
     setTrackingNumber: (orderId, trackingNumber) => request(`/api/shipments/${enc(orderId)}/tracking-number`, jsonInit('PUT', { trackingNumber }), staff),
+    setByHand: (orderId) => request(`/api/shipments/${enc(orderId)}/by-hand`, { method: 'POST' }, staff),
   },
   agenda: {
     listDays: async () => (await request<AgendaDay[]>('/api/agenda/days', {}, staff)).map(fixDay),
@@ -279,10 +280,10 @@ export const httpApi: Api = {
         staff,
       ),
     setSaleMarket: (orderId, marketDayId) => request(`/api/orders/${enc(orderId)}/market`, jsonInit('PATCH', { marketDayId }), staff),
-    setHandedOver: (orderId, handedOver, itemIds, trackingNumber, collectMethod) =>
+    setHandedOver: (orderId, handedOver, itemIds, trackingNumber, collectMethod, byHand) =>
       request(
         `/api/orders/${enc(orderId)}/handed-over`,
-        jsonInit('PATCH', { handedOver, itemIds, ...(trackingNumber !== undefined ? { trackingNumber } : {}), ...(collectMethod ? { collectMethod } : {}) }),
+        jsonInit('PATCH', { handedOver, itemIds, ...(trackingNumber !== undefined ? { trackingNumber } : {}), ...(collectMethod ? { collectMethod } : {}), ...(byHand ? { byHand: true } : {}) }),
         staff,
       ),
   },

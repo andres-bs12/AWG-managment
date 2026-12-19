@@ -7,7 +7,7 @@ import { viennaDate } from '../../lib/sales'
 import { paymentSummary } from '../../lib/paymentSummary'
 import { addUtcDays } from '../../lib/time'
 import { pickupTimes } from '../../lib/pickupTimes'
-import { collectAtHandover, listShipments, setShipmentNote, setShipmentNumber,
+import { collectAtHandover, listShipments, setShipmentByHand, setShipmentNote, setShipmentNumber,
   searchOrders, attentionOrders, markOrderReviewed, listSales, statsSource,
   createMockCheckout, abandonMockCheckout, getShippingQuote, getShippingWindow, listCollectionDays, setCollectionDay, makeRoom, makeRoomForBlock,
   currentPrices, updatePrices, setPreorder, activePreorder, preorderForced, listInventory, updateInventory, paintingDay, updatePaintingDay, joinWaitlist, confirmWaitlist, unsubscribeWaitlist,
@@ -120,6 +120,7 @@ export const mockApi: Api = {
     check: () => later(() => listShipments(), 300),
     setNote: (orderId, note) => later(() => setShipmentNote(orderId, note)),
     setTrackingNumber: (orderId, trackingNumber) => later(() => setShipmentNumber(orderId, trackingNumber)),
+    setByHand: (orderId) => later(() => setShipmentByHand(orderId)),
   },
   auth: {
     login: (email, password) => later(() => mockLogin(email, password), 280),
@@ -180,7 +181,7 @@ export const mockApi: Api = {
     changeItemHandoff: (orderId, itemId, input) => later(() => { changeItemHandoff(orderId, itemId, input) }),
     setItemStaffNote: (orderId, itemId, note) => later(() => { setItemStaffNote(orderId, itemId, note) }),
     saveCustomerDetails: (orderId, payload) => later(() => saveCustomerDetails(orderId, payload), 300),
-    setHandedOver: (orderId, handedOver, itemIds, trackingNumber, collectMethod) =>
+    setHandedOver: (orderId, handedOver, itemIds, trackingNumber, collectMethod, byHand) =>
       later(() => {
         // Send link: without collecting it now, handover waits for the online payment (mirrors OrderService).
         const current = getOrder(orderId)
@@ -193,7 +194,7 @@ export const mockApi: Api = {
         }
         // Hand-over validates first, so a refused hand-over leaves the payment untouched. Collecting here ends an open
         // Send link request (it does not go through the payment panel, which refuses money while a link is open).
-        setHandedOver(orderId, handedOver, itemIds, trackingNumber, Boolean(handedOver && collectMethod))
+        setHandedOver(orderId, handedOver, itemIds, trackingNumber, Boolean(handedOver && collectMethod), Boolean(byHand))
         if (handedOver && collectMethod) collectAtHandover(orderId, collectMethod)
       }),
   },

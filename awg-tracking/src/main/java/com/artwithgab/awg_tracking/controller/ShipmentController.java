@@ -41,6 +41,13 @@ public class ShipmentController {
         orders.setTrackingNumber(orderId, body == null ? null : body.trackingNumber());
     }
 
+    /** A parcel that left without a number was brought by the owner: Delivered, and the customer's thank-you e-mail. */
+    @PostMapping("/{orderId}/by-hand")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void byHand(@PathVariable java.util.UUID orderId) {
+        orders.setDeliveredByHand(orderId);
+    }
+
     public record NoteRequest(String note) {}
 
     /** Staff note on the parcel; an empty note removes it. */

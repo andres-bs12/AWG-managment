@@ -80,6 +80,8 @@ class MailPreviewTests {
         out.put("14-post-delivered-letterbox", CustomerMailTemplates.delivered(parcel, Enum.valueOf(how, "MAILBOX"), 1));
         out.put("15-post-delivered-collected-at-post", CustomerMailTemplates.delivered(parcel, Enum.valueOf(how, "POST_OFFICE"), 1));
         out.put("16-post-delivered-two-ornaments", CustomerMailTemplates.delivered(parcelOfTwo, Enum.valueOf(how, "OTHER"), 2));
+        out.put("17-by-hand", CustomerMailTemplates.delivered(parcel, Enum.valueOf(how, "BY_HAND"), 1));
+        out.put("18-by-hand-two-ornaments", CustomerMailTemplates.delivered(parcelOfTwo, Enum.valueOf(how, "BY_HAND"), 2));
         out.put("9-waitlist", CustomerMailTemplates.waitlist(en, site + "/waitlist/confirm#t", site + "/waitlist/leave#t", mail, site));
         return out;
     }

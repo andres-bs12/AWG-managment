@@ -101,8 +101,9 @@ test('Sent shows who needs staff with one next step each, and Delivered says how
   await pick('No number')
   await expect(page.getByRole('listitem')).toHaveCount(1)
 
-  // The missing number is added right here; the screen claims no e-mail.
-  await page.getByRole('button', { name: 'Add number, Elena Gruber' }).click()
+  // No number means by hand (owner, 2026-12-19); a parcel that did go by Post gets its number from the same dialog.
+  await page.getByRole('button', { name: 'Delivered by hand, Elena Gruber' }).click()
+  await page.getByRole('dialog', { name: 'By hand · Elena Gruber' }).getByRole('button', { name: 'It went by Post: add number' }).click()
   const number = page.getByRole('dialog', { name: 'Add number · Elena Gruber' })
   await number.getByLabel('Tracking number').fill('12&3')
   await expect(number.getByText('Enter 8–40 letters or digits.')).toBeVisible()
@@ -162,6 +163,33 @@ test('Sent shows who needs staff with one next step each, and Delivered says how
   await expect(page).toHaveURL(/kind=post/)
   await expect(page).not.toHaveURL(/day=|ship=/)
   await expect(page.getByRole('radio', { name: /^To ship/ })).toBeChecked()
+})
+
+test('a parcel without a number is marked delivered by hand and moves to Delivered', async ({ page }) => {
+  await httpFixture(page)
+  let byHand = false
+  const body = () => ({
+    today, lateToShip: 0, checkedAt: null, postDown: false,
+    sent: byHand ? [] : [row({ orderId: 'o-2', code: 'AWGNONUM', customerName: 'Elena Gruber', trackingNumber: null, trackingUrl: null, attention: true, reason: 'noNumber' })],
+    delivered: byHand ? [row({ orderId: 'o-2', code: 'AWGNONUM', customerName: 'Elena Gruber', trackingNumber: null, trackingUrl: null,
+      statusKey: 'byHand', status: 'By hand', deliveredAt: `${today}T10:00:00Z`, delivery: 'by_hand', mail: 'delivery', mailAt: `${today}T10:00:00Z` })] : [],
+  })
+  await page.route('**/api/shipments', route => route.fulfill({ json: body() }))
+  await page.route('**/api/shipments/*/by-hand', route => {
+    expect(route.request().method()).toBe('POST')
+    expect(new URL(route.request().url()).pathname).toBe('/api/shipments/o-2/by-hand')
+    byHand = true
+    return route.fulfill({ status: 204 })
+  })
+  await signedIn(page, '/staff/deliveries?kind=post&ship=sent')
+  await page.getByRole('button', { name: 'Delivered by hand, Elena Gruber' }).click()
+  const dialog = page.getByRole('dialog', { name: 'By hand · Elena Gruber' })
+  await dialog.getByRole('button', { name: 'Delivered by hand' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('Delivered by hand.', { exact: true })).toBeVisible()
+  expect(byHand).toBe(true)
+  await page.getByRole('radio', { name: /^Delivered/ }).locator('..').click()
+  await expect(card(page, 'Elena Gruber')).toContainText('By hand')
 })
 
 test('a note the server refuses stays in the dialog with the reason', async ({ page }) => {

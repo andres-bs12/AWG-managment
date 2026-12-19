@@ -47,7 +47,9 @@ public record OrderNotification(Kind kind, String code, String customerName, Str
         /** The number the customer was told was wrong: this is the right one. Customer only. */
         POST_TRACKING_CORRECTED("", "", ""),
         /** post.at: the parcel was delivered; the one e-mail after delivery. Customer only. */
-        POST_DELIVERED("", "", "");
+        POST_DELIVERED("", "", ""),
+        /** The owner brought the Post parcel himself (no tracking number): the thank-you e-mail. Customer only. */
+        POST_BY_HAND("", "", "");
         final String owner, german, english;
         Kind(String owner, String german, String english) { this.owner = owner; this.german = german; this.english = english; }
     }

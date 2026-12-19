@@ -215,7 +215,7 @@ export function DeliveriesPage() {
     void handover.request(row.orderId, target, row.count ? undefined : row.itemId, row.count ? matchingIds : undefined)
   }
 
-  async function handToPost(row: DatedDelivery, trackingNumber: string) {
+  async function handToPost(row: DatedDelivery, trackingNumber: string, byHand = false) {
     setHandoverStatus('')
     setHandoffError('')
     const postItems = (row.members ?? [row]).filter(item => item.deliveryKind === 'post')
@@ -223,15 +223,15 @@ export function DeliveriesPage() {
     const postIds = postItems.filter(item => !item.handedOver).map(item => item.itemId)
     if (!allPostFinished || !postIds.length) return
     if ((row.remaining ?? 0) > 0) {
-      void handover.request(row.orderId, true, undefined, postIds, trackingNumber)
+      void handover.request(row.orderId, true, undefined, postIds, byHand ? undefined : trackingNumber, byHand)
       return
     }
     if (shipLock.current) return
     shipLock.current = true
     setShipBusy(true)
     try {
-      await api.orders.setHandedOver(row.orderId, true, postIds, trackingNumber || undefined)
-      setHandoverStatus(`${row.orderCode} · handed to Post.`)
+      await api.orders.setHandedOver(row.orderId, true, postIds, byHand ? undefined : trackingNumber || undefined, undefined, byHand || undefined)
+      setHandoverStatus(`${row.orderCode} · ${byHand ? 'delivered by hand' : 'handed to Post'}.`)
       setReload(n => n + 1)
     } catch (err) {
       setHandoffError(err instanceof Error ? err.message : 'Could not mark parcel as handed to Post.')
@@ -401,14 +401,14 @@ export function DeliveriesPage() {
                   <StaffText>{`${date < todayDate && groupOrders.some(parcelAtHome) ? 'Late · ' : ''}Post · ${formatStaffShortDate(date)}`}</StaffText>
                 </h2>
                 {groupOrders.map(row => (
-                  <DeliveryOrderCard key={row.orderId} row={row} from={`/staff/deliveries?${params}`} routeMode={false} busy={handover.busy || shipBusy} activeIds={activeIds} hideDueDate onToggle={toggle} onHandToPost={(r, t) => void handToPost(r, t)} />
+                  <DeliveryOrderCard key={row.orderId} row={row} from={`/staff/deliveries?${params}`} routeMode={false} busy={handover.busy || shipBusy} activeIds={activeIds} hideDueDate onToggle={toggle} onHandToPost={(r, t, hand) => void handToPost(r, t, hand)} />
                 ))}
               </section>
             ))}
           </div>
         ) : (
           <div className={styles.group}>
-            {orders.map(row => <DeliveryOrderCard key={row.orderId} row={row} from={`/staff/deliveries?${params}`} routeMode={routeMode} busy={handover.busy || shipBusy} activeIds={activeIds} onToggle={toggle} onHandToPost={(r, t) => void handToPost(r, t)} />)}
+            {orders.map(row => <DeliveryOrderCard key={row.orderId} row={row} from={`/staff/deliveries?${params}`} routeMode={routeMode} busy={handover.busy || shipBusy} activeIds={activeIds} onToggle={toggle} onHandToPost={(r, t, hand) => void handToPost(r, t, hand)} />)}
           </div>
         )}
       </div>

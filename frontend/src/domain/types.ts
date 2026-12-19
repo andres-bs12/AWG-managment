@@ -390,7 +390,8 @@ export interface ShipmentRow {
   checkedAt: string | null
   deliveredAt: string | null
   /** How a delivered parcel reached the customer. */
-  delivery: 'hand' | 'mailbox' | 'parcel_box' | 'post_office' | 'other' | null
+  /** by_hand: the owner brought it himself (no tracking number, 2026-12-19). */
+  delivery: 'hand' | 'mailbox' | 'parcel_box' | 'post_office' | 'other' | 'by_hand' | null
   attention: boolean
   reason: ShipmentReason | null
   /** The parcel e-mail the customer got last for this number, and when. */
@@ -479,7 +480,7 @@ export type TrackView = {
   /** Where the Post parcel is, from post.at; absent before the first scan or without a number. */
   parcelState?: 'onTheWay' | 'outForDelivery' | 'pickup' | 'delivered' | null
   /** How a delivered parcel arrived. */
-  parcelDelivery?: 'hand' | 'mailbox' | 'parcel_box' | 'post_office' | 'other' | null
+  parcelDelivery?: 'hand' | 'mailbox' | 'parcel_box' | 'post_office' | 'other' | 'by_hand' | null
 }
 
 export type CustomerFormView = {

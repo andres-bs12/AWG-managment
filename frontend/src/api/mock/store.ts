@@ -2126,7 +2126,7 @@ function restorePreorderPlan(order: Order, items: OrderItem[], undone: OrderItem
   for (const item of back) item.delivery = { ...item.delivery, deliveryDate: plan.collectionDate, arrivalFrom: plan.arrivalFrom ?? undefined, arrivalTo: plan.arrivalTo ?? undefined }
 }
 
-export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: string[], trackingNumber?: string | null, collecting = false) {
+export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: string[], trackingNumber?: string | null, collecting = false, byHand = false) {
   const order = requireOrder(orderId)
   if (order.status === 'CANCELLED') throw new Error('This order is cancelled.')
   const items = state.items.filter((i) => i.orderId === orderId)
@@ -2135,7 +2135,8 @@ export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: st
   if (handedOver && selected.some(i => i.productionStatus !== 'finished')) throw new Error('Finish all ornaments before marking handed over')
   // Mirrors OrderService.setHandedOver: a parcel never leaves without an address or with the rest unpaid.
   const shipsNow = handedOver && selected.some(i => i.delivery.kind === 'post' && !i.handedOver)
-  if (shipsNow && !hasPostAddress(items)) throw sendLinkError('Add the Post address in Customer details before handing the parcel to Post.', 409, 'POST_ADDRESS_MISSING')
+  if (byHand && (!shipsNow || (trackingNumber ?? '').trim())) throw Object.assign(new Error('Select the Post parcel to deliver by hand.'), { status: 400, code: 'VALIDATION' })
+  if (shipsNow && !byHand && !hasPostAddress(items)) throw sendLinkError('Add the Post address in Customer details before handing the parcel to Post.', 409, 'POST_ADDRESS_MISSING')
   if (shipsNow && !collecting && paymentSummary(order).remaining > 0) throw sendLinkError('Collect the remaining balance before handing the parcel to Post.', 409, 'POST_BALANCE_DUE')
   if (trackingNumber !== undefined) {
     const clean = (trackingNumber ?? '').trim() || null
@@ -2158,6 +2159,29 @@ export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: st
   const complete = items.length > 0 && items.every(i => i.handedOver)
   if (complete !== order.handedOver) order.handedOverAt = complete ? new Date().toISOString() : undefined
   order.handedOver = complete
+  // Mirrors Order.markDeliveredByHand / updateHandover: by hand it is delivered at once; taken back, it is not.
+  const post = items.filter(i => i.delivery.kind === 'post')
+  if (byHand && shipsNow) { markByHand(order) } else if (post.some(i => !i.handedOver)) (order as WithByHand).postByHandAt = null
+  emit()
+}
+
+/** Mock only: when the owner brought the parcel himself (post_status_key = byHand in the backend). */
+type WithByHand = Order & { postByHandAt?: string | null }
+const byHandAt = (order: Order) => (order as WithByHand).postByHandAt ?? null
+function markByHand(order: Order) {
+  order.trackingNumber = null
+  order.trackingUrl = null
+  ;(order as WithByHand).postByHandAt = new Date().toISOString()
+}
+
+/** Mirrors OrderService.setDeliveredByHand: a parcel that left without a number was brought by the owner. */
+export function setShipmentByHand(orderId: string) {
+  const order = requireOrder(orderId)
+  const post = state.items.filter(i => i.orderId === orderId && i.delivery.kind === 'post')
+  if (!post.length || !post.every(i => i.handedOver ?? order.handedOver)) throw Object.assign(new Error('The parcel has not left yet.'), { status: 409 })
+  if (byHandAt(order)) return
+  if (order.trackingNumber) throw Object.assign(new Error('This parcel has a Post tracking number: Austrian Post delivers it.'), { status: 409, code: 'POST_HAS_NUMBER' })
+  markByHand(order)
   emit()
 }
 
@@ -2212,23 +2236,24 @@ export function listShipments(): Shipments {
       sentOn: order.handedOverAt ? viennaDate(order.handedOverAt) : post.map(i => i.delivery.deliveryDate ?? '').sort().at(-1) ?? null,
       trackingNumber: order.trackingNumber ?? null,
       trackingUrl: postTrackingUrl(order.trackingNumber),
-      statusKey: null,
-      status: null,
+      statusKey: byHandAt(order) ? 'byHand' : null,
+      status: byHandAt(order) ? 'By hand' : null,
       statusDetail: null,
       statusPlace: null,
-      statusAt: null,
-      checkedAt: null,
-      deliveredAt: null,
-      delivery: null,
-      attention: !order.trackingNumber,
-      reason: order.trackingNumber ? null : 'noNumber',
-      mail: null,
-      mailAt: null,
+      statusAt: byHandAt(order),
+      checkedAt: byHandAt(order),
+      deliveredAt: byHandAt(order),
+      delivery: byHandAt(order) ? 'by_hand' : null,
+      attention: !byHandAt(order) && !order.trackingNumber,
+      reason: byHandAt(order) || order.trackingNumber ? null : 'noNumber',
+      mail: byHandAt(order) && customer?.email ? 'delivery' : null,
+      mailAt: byHandAt(order) && customer?.email ? byHandAt(order) : null,
       note: parcelNote(order),
     })
   }
   rows.sort((a, b) => Number(b.attention) - Number(a.attention) || (a.sentOn ?? '').localeCompare(b.sentOn ?? ''))
-  return { today, lateToShip, checkedAt: null, postDown: false, sent: rows, delivered: [] }
+  return { today, lateToShip, checkedAt: null, postDown: false, sent: rows.filter(r => !r.deliveredAt),
+    delivered: rows.filter(r => r.deliveredAt).sort((a, b) => (b.deliveredAt ?? '').localeCompare(a.deliveredAt ?? '')) }
 }
 
 function hasPostAddress(items: OrderItem[]): boolean {

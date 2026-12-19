@@ -29,6 +29,8 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
   const [selected, setSelected] = useState<string[]>([])
   const [method, setMethod] = useState<PaymentMethod | null>(null)
   const [tracking, setTracking] = useState('')
+  // Owner, 2026-12-19: he brings some parcels himself. No number, no Post e-mail: only the thank-you.
+  const [byHand, setByHand] = useState(false)
   const [error, setError] = useState('')
   const [addressMissing, setAddressMissing] = useState(false)
   const trigger = useRef<HTMLElement | null>(null)
@@ -43,7 +45,8 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
   const unhandedPostIds = postItems.filter(item => !(item.handedOver ?? pending?.bundle.order.handedOver)).map(item => item.id)
   const hasSelectedPost = Boolean(pending?.target && postItems.some(item => selected.includes(item.id)))
   const cleanTracking = tracking.trim()
-  const trackingInvalid = Boolean(hasSelectedPost && cleanTracking && !TRACKING_NUMBER_REGEX.test(cleanTracking))
+  const handDelivery = hasSelectedPost && byHand
+  const trackingInvalid = Boolean(hasSelectedPost && !byHand && cleanTracking && !TRACKING_NUMBER_REGEX.test(cleanTracking))
 
   async function perform(ids: string[], collect = false) {
     if (lock.current || !pending || !ids.length) return
@@ -63,9 +66,9 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
     }
     lock.current = true; setBusy(true); setError(''); setAddressMissing(false)
     try {
-      const sendTracking = hasSelectedPost && cleanTracking ? cleanTracking : undefined
+      const sendTracking = hasSelectedPost && !handDelivery && cleanTracking ? cleanTracking : undefined
       // One call: payment and handover land together, so the customer gets a single e-mail.
-      await api.orders.setHandedOver(pending.bundle.order.id, pending.target, ids, sendTracking, collect && method ? method : undefined)
+      await api.orders.setHandedOver(pending.bundle.order.id, pending.target, ids, sendTracking, collect && method ? method : undefined, handDelivery || undefined)
       setPending(null)
       await onChanged({ orderId: pending.bundle.order.id, code: pending.bundle.order.code, target: pending.target, itemIds: ids })
     } catch (err) {
@@ -91,7 +94,7 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
     }
     finally { lock.current = false; setBusy(false) }
   }
-  async function request(id: string, target: boolean, itemId?: string, initialIds?: string[], initialTracking?: string) {
+  async function request(id: string, target: boolean, itemId?: string, initialIds?: string[], initialTracking?: string, initialByHand = false) {
     if (lock.current) return
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     lock.current = true; setBusy(true); onError('')
@@ -125,6 +128,7 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       setPending({ bundle, target, itemId })
       setMethod(bundle.order.paymentMethod ?? null)
       setTracking(initialTracking ?? bundle.order.trackingNumber ?? '')
+      setByHand(initialByHand)
       setError('')
       setAddressMissing(false)
     } catch (err) { onError(err instanceof Error ? err.message : 'Could not check order.') }
@@ -161,10 +165,11 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
     setSelected(current => checked ? [...current, item.id] : current.filter(id => id !== item.id))
   }
   // One clear question, a checklist only when the order has several ornaments, and at most two actions.
-  const dialog = pending ? <StaffDialog title={pending.target ? (hasSelectedPost ? 'Handed to Post' : 'Hand over') : 'Undo handover'} busy={busy} onClose={dismiss}>
+  const postTitle = handDelivery ? 'Delivered by hand' : 'Handed to Post'
+  const dialog = pending ? <StaffDialog title={pending.target ? (hasSelectedPost ? postTitle : 'Hand over') : 'Undo handover'} busy={busy} onClose={dismiss}>
     <p className={styles.lead}><StaffText>{`${pending.bundle.order.code} · ${customerLabel(pending.bundle.customer?.name)}`}</StaffText></p>
     {items.length > 1 && isAllPostParcel ? (
-      <p>{`Mark all ${items.length} ornaments (${items.map(label).join(', ')}) as handed to Austrian Post?`}</p>
+      <p>{`Mark all ${items.length} ornaments (${items.map(label).join(', ')}) as ${handDelivery ? 'delivered by hand' : 'handed to Austrian Post'}?`}</p>
     ) : items.length > 1 ? <fieldset className={styles.pick}><legend>{pending.target ? (hasSelectedPost ? 'Which ornaments are in this parcel?' : 'Which ornaments does the customer take now?') : 'Which handovers should be undone?'}</legend>
       {items.map(item => {
         const available = eligible.some(row => row.id === item.id)
@@ -173,15 +178,18 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
           <span><strong>{label(item)}</strong>{!available && why(item) ? <>{' '}<small>{why(item)}</small></> : null}</span>
         </label>
       })}
-    </fieldset> : <p>{pending.target ? (hasSelectedPost ? `Mark ${label(items[0] ?? eligible[0])} as handed to Austrian Post?` : `Hand ${label(items[0] ?? eligible[0])} to the customer?`) : `Mark ${label(items[0] ?? eligible[0])} as not handed over?`}</p>}
-    {hasSelectedPost && (
+    </fieldset> : <p>{pending.target ? (hasSelectedPost ? `Mark ${label(items[0] ?? eligible[0])} as ${handDelivery ? 'delivered by hand' : 'handed to Austrian Post'}?` : `Hand ${label(items[0] ?? eligible[0])} to the customer?`) : `Mark ${label(items[0] ?? eligible[0])} as not handed over?`}</p>}
+    {hasSelectedPost && <SegmentedControl legend="How" name="handover-way" value={byHand ? 'hand' : 'post'}
+      onChange={value => { setByHand(value === 'hand'); setError('') }}
+      options={[{ value: 'post', label: 'Austrian Post' }, { value: 'hand', label: 'By hand' }]} />}
+    {hasSelectedPost && !byHand && (
       <Field label="Post tracking number (optional)" htmlFor="handover-tracking" error={trackingInvalid ? 'Enter 8–40 letters or digits.' : undefined}>
         <input id="handover-tracking" value={tracking} autoComplete="off" disabled={busy} onChange={event => { setTracking(event.target.value); setError('') }} />
       </Field>
     )}
     {balance > 0 && <div className={styles.due}>
       <p><strong>{`Still to pay: ${formatEur(balance, 'en')}`}</strong></p>
-      {hasSelectedPost && <p>Collect the remaining balance before handing the parcel to Post.</p>}
+      {hasSelectedPost && <p>{handDelivery ? 'Collect the remaining balance.' : 'Collect the remaining balance before handing the parcel to Post.'}</p>}
       <SegmentedControl legend="Paid with" name="handover-method" value={method} onChange={setMethod} options={[{ value: 'cash', label: 'Cash' }, { value: 'card', label: 'Card' }]} />
     </div>}
     {error && <p role="alert">{error}</p>}
@@ -198,8 +206,8 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       ) : null}
       {balance > 0 && !hasSelectedPost && !onlineOpen && <Button tone="staff" variant="secondary" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>Hand over, collect later</Button>}
       {balance > 0
-        ? <Button tone="staff" disabled={busy || !method || !count || trackingInvalid} onClick={() => void perform(selected, true)}>{`Collect ${formatEur(balance, 'en')} & ${hasSelectedPost ? 'hand to Post' : 'hand over'}`}</Button>
-        : <Button tone="staff" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>{pending.target ? (hasSelectedPost ? 'Handed to Post' : (items.length > 1 ? `Hand over ${noun}` : 'Hand over')) : (items.length > 1 ? `Undo ${noun}` : 'Undo handover')}</Button>}
+        ? <Button tone="staff" disabled={busy || !method || !count || trackingInvalid} onClick={() => void perform(selected, true)}>{`Collect ${formatEur(balance, 'en')} & ${hasSelectedPost ? (handDelivery ? 'deliver by hand' : 'hand to Post') : 'hand over'}`}</Button>
+        : <Button tone="staff" disabled={busy || !count || trackingInvalid} onClick={() => void perform(selected)}>{pending.target ? (hasSelectedPost ? postTitle : (items.length > 1 ? `Hand over ${noun}` : 'Hand over')) : (items.length > 1 ? `Undo ${noun}` : 'Undo handover')}</Button>}
     </div>
   </StaffDialog> : null
   return { request, busy, dialog }

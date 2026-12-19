@@ -43,6 +43,8 @@ test('a delivered parcel says how it arrived: in hand, in the letterbox or at th
   assert.equal(shipmentTag(row({ deliveredAt: at, delivery: 'parcel_box' })), 'In parcel box')
   assert.equal(shipmentTag(row({ deliveredAt: at, delivery: 'post_office' })), 'Collected at Post')
   assert.equal(shipmentTag(row({ deliveredAt: at, delivery: 'other' })), 'Delivered')
+  assert.equal(shipmentTag(row({ deliveredAt: at, delivery: 'by_hand' })), 'By hand')
+  assert.equal(shipmentTone(row({ deliveredAt: at, delivery: 'by_hand' })), 'delivered')
   assert.equal(shipmentTone(row({ deliveredAt: at, delivery: 'mailbox' })), 'delivered')
 })
 
@@ -58,7 +60,8 @@ test('red is a reason to act, and each reason has one next step', () => {
   assert.equal(shipmentAction(row({ reason: 'returned' })), 'call')
   assert.equal(shipmentAction(row({ reason: 'stalled' })), 'postAt')
   assert.equal(shipmentAction(row({ reason: 'unknown' })), 'postAt')
-  assert.equal(shipmentAction(row({ reason: 'noNumber' })), 'addNumber')
+  // Owner, 2026-12-19: no number means he brings it himself.
+  assert.equal(shipmentAction(row({ reason: 'noNumber' })), 'byHand')
   assert.equal(shipmentAction(row({ statusKey: 'inDistribution' })), null)
   assert.equal(actionCount({ sent: [row({ reason: 'stalled' }), row(), row({ reason: 'noNumber' })] }), 2)
   assert.equal(actionCount(null), 0)

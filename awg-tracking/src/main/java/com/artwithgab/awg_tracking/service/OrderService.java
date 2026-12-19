@@ -516,6 +516,21 @@ public class OrderService {
      */
     @Transactional
     public void setHandedOver(UUID orderId, boolean handedOver, List<UUID> itemIds, String trackingNumber, PaymentMethod collectMethod) {
+        setHandedOver(orderId, handedOver, itemIds, trackingNumber, collectMethod, false);
+    }
+
+    /**
+     * {@code byHand}: the owner brings the Post parcel to the customer himself (owner, 2026-12-19). No "on its way
+     * with Austrian Post" e-mail and no tracking number: the parcel is delivered at once and the customer gets only the
+     * thank-you e-mail, once.
+     */
+    @Transactional
+    public void setHandedOver(UUID orderId, boolean handedOver, List<UUID> itemIds, String trackingNumber, PaymentMethod collectMethod,
+                              boolean byHand) {
+        if (byHand && !handedOver) throw new BadRequestException("Only a handover can be by hand.").code("VALIDATION");
+        if (byHand && trackingNumber != null && !trackingNumber.isBlank()) {
+            throw new BadRequestException("A parcel delivered by hand has no tracking number.").code("VALIDATION").field("trackingNumber");
+        }
         calendarService.lockSchedule();
         Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         requireActive(order);
@@ -530,7 +545,9 @@ public class OrderService {
         // Since 2026-12-10 a Post sale may start without an address (Customer details or the QR form add it later):
         // a parcel never leaves without one.
         boolean shipsNow = handedOver && selected.stream().anyMatch(i -> i.getDeliveryKind() == DeliveryKind.POST && !i.isHandedOver());
-        if (shipsNow && !hasShippingAddress(order)) {
+        if (byHand && !shipsNow) throw new BadRequestException("Select the Post parcel to deliver by hand.").code("VALIDATION");
+        // By hand the owner knows where to go: the address may still be missing.
+        if (shipsNow && !byHand && !hasShippingAddress(order)) {
             throw new ConflictException("Add the Post address in Customer details before handing the parcel to Post.").code("POST_ADDRESS_MISSING");
         }
         if (trackingNumber != null) {
@@ -588,7 +605,9 @@ public class OrderService {
         if (paid && !shipped && !completed) {
             events.publishEvent(OrderNotification.from(order, confirmationOwed ? OrderNotification.Kind.ORDER_CONFIRMED : OrderNotification.Kind.PAYMENT_CHANGED));
         }
-        if (shipped) {
+        if (shipped && byHand) {
+            deliveredByHand(order);
+        } else if (shipped) {
             // "On its way" carries the number saved now: the customer has been told it, if there is one and they have
             // an e-mail address. Otherwise what they were told before stands (a re-sent parcel is not announced twice).
             String mail = order.getCustomer() == null ? null : order.getCustomer().getEmail();
@@ -613,6 +632,35 @@ public class OrderService {
         Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         if (!order.isPostShipped()) throw new ConflictException("The parcel has not left yet.");
         setHandedOver(orderId, true, order.postItems().stream().map(OrderItem::getId).toList(), trackingNumber.strip());
+    }
+
+    /**
+     * A parcel that left without a tracking number (Deliveries, Sent: "Delivered by hand"): the owner brought it
+     * himself, so it moves to Delivered and the customer gets the thank-you e-mail. Repeating it changes nothing.
+     */
+    @Transactional
+    public void setDeliveredByHand(UUID orderId) {
+        calendarService.lockSchedule();
+        Order order = orderRepository.findForHandover(orderId).orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        requireActive(order);
+        if (order.getAnonymizedAt() != null) throw new ConflictException("The shipment details have expired.");
+        if (order.postItems().isEmpty()) throw new BadRequestException("This order has no Post parcel.").code("VALIDATION");
+        if (!order.isPostShipped()) throw new ConflictException("The parcel has not left yet.");
+        if (order.isDeliveredByHand()) return;
+        if (order.getTrackingNumber() != null) {
+            throw new ConflictException("This parcel has a Post tracking number: Austrian Post delivers it.").code("POST_HAS_NUMBER");
+        }
+        deliveredByHand(order);
+    }
+
+    /** Delivered now by the owner; the thank-you e-mail goes once per parcel, even after an undo and a redo. */
+    private void deliveredByHand(Order order) {
+        boolean mailed = order.getPostDeliveryMailedAt() != null;
+        order.markDeliveredByHand(clock.instant());
+        String mail = order.getCustomer() == null ? null : order.getCustomer().getEmail();
+        if (mailed || mail == null || mail.isBlank()) return;
+        order.setPostDeliveryMailedAt(clock.instant());
+        events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.POST_BY_HAND));
     }
 
     private boolean updateHandover(Order order) {

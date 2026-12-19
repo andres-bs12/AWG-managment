@@ -267,7 +267,7 @@ export function TrackPage() {
   const trackingUrl = view?.trackingUrl?.startsWith(TRACKING_BASE_URL) ? view.trackingUrl : null
   // Where the parcel is, as post.at last told the server; the link below shows the live state.
   const parcelText = view?.parcelState === 'delivered'
-    ? ({ hand: 'parcelDeliveredHand', mailbox: 'parcelDeliveredMailbox', parcel_box: 'parcelDeliveredBox', post_office: 'parcelCollected', other: 'parcelDelivered' } as const)[view.parcelDelivery ?? 'other']
+    ? ({ hand: 'parcelDeliveredHand', mailbox: 'parcelDeliveredMailbox', parcel_box: 'parcelDeliveredBox', post_office: 'parcelCollected', other: 'parcelDelivered', by_hand: 'parcelDeliveredHand' } as const)[view.parcelDelivery ?? 'other']
     : view?.parcelState ? ({ onTheWay: 'parcelOnTheWay', outForDelivery: 'parcelOutForDelivery', pickup: 'parcelPickup' } as const)[view.parcelState] : null
   if (view) {
     const when = view.when
