@@ -180,7 +180,7 @@ export function useHandover(onChanged: (change: { orderId: string; code: string;
       })}
     </fieldset> : <p>{pending.target ? (hasSelectedPost ? `Mark ${label(items[0] ?? eligible[0])} as ${handDelivery ? 'delivered by hand' : 'handed to Austrian Post'}?` : `Hand ${label(items[0] ?? eligible[0])} to the customer?`) : `Mark ${label(items[0] ?? eligible[0])} as not handed over?`}</p>}
     {hasSelectedPost && <SegmentedControl legend="How" name="handover-way" value={byHand ? 'hand' : 'post'}
-      onChange={value => { setByHand(value === 'hand'); setError('') }}
+      onChange={value => { setByHand(value === 'hand'); setError(''); setAddressMissing(false) }}
       options={[{ value: 'post', label: 'Austrian Post' }, { value: 'hand', label: 'By hand' }]} />}
     {hasSelectedPost && !byHand && (
       <Field label="Post tracking number (optional)" htmlFor="handover-tracking" error={trackingInvalid ? 'Enter 8–40 letters or digits.' : undefined}>

@@ -39,6 +39,9 @@ class CustomerMailRulesTests {
     @Test void confirmationGoesOutOnceWhenTheOrderIsComplete() {
         Order order = order(PaymentState.UNPAID, DeliveryKind.MARKET);
         assertEquals(CONFIRMED, CustomerMailComposer.choose(Kind.WEB_PAID, order));
+        // By hand: the thank-you once; a redo after an undo sends nothing.
+        assertEquals(CustomerMailComposer.Template.DELIVERED, CustomerMailComposer.choose(Kind.POST_BY_HAND, order));
+        assertEquals(null, CustomerMailComposer.choose(Kind.POST_BY_HAND_AGAIN, order));
         assertEquals(CONFIRMED, CustomerMailComposer.choose(Kind.SALE_CREATED, order));
         assertEquals(CONFIRMED, CustomerMailComposer.choose(Kind.FORM_COMPLETED, order));
         // Later form edits and Stripe reviews never write to the customer.

@@ -37,7 +37,8 @@ public class InvoiceService {
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void onOrderNotification(OrderNotification event) {
-        boolean shipped = event.kind() == OrderNotification.Kind.POST_SHIPPED || event.kind() == OrderNotification.Kind.POST_BY_HAND;
+        boolean shipped = event.kind() == OrderNotification.Kind.POST_SHIPPED || event.kind() == OrderNotification.Kind.POST_BY_HAND
+                || event.kind() == OrderNotification.Kind.POST_BY_HAND_AGAIN;
         boolean handover = shipped || event.kind() == OrderNotification.Kind.HANDED_OVER;
         if (!handover && event.kind() != OrderNotification.Kind.WEB_PAID && event.kind() != OrderNotification.Kind.SALE_CREATED
                 && event.kind() != OrderNotification.Kind.PAYMENT_CHANGED && event.kind() != OrderNotification.Kind.FORM_SUBMITTED

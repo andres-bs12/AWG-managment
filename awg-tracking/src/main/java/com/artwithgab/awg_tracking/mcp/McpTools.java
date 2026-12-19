@@ -445,11 +445,10 @@ public class McpTools {
         if (order.paymentReview() || order.onlinePaymentReview() || order.checkoutStatus() != null && !"confirmed".equalsIgnoreCase(order.checkoutStatus())) {
             throw new ToolInputException("Order " + order.code() + " has a payment still to check in Stripe. Check it in the staff app first.");
         }
-        // The whole parcel leaves together: once one Post ornament is handed over, the parcel left.
-        boolean left = post.stream().anyMatch(i -> i.handedOver());
-        List<UUID> postIds = post.stream().map(i -> UUID.fromString(i.id())).toList();
-        Runnable act = left ? () -> orderService.setDeliveredByHand(orderId)
-                : () -> orderService.setHandedOver(orderId, true, postIds, null, null, true);
+        // What is still at home goes by hand now; a parcel that left whole (without a number) is marked by hand.
+        List<UUID> waiting = post.stream().filter(i -> !i.handedOver()).map(i -> UUID.fromString(i.id())).toList();
+        Runnable act = waiting.isEmpty() ? () -> orderService.setDeliveredByHand(orderId)
+                : () -> orderService.setHandedOver(orderId, true, waiting, null, null, true);
         String email = bundle.customer() == null ? null : bundle.customer().email();
         String mail = email == null || email.isBlank() ? "The customer has no e-mail on file: no e-mail is sent."
                 : "The customer gets the thank-you e-mail now, unless it was already sent for this parcel.";

@@ -2102,6 +2102,8 @@ export function setItemStatus(orderId: string, itemId: string, status: Productio
     item.handedOver = false
     order.handedOver = false
     order.handedOverAt = undefined
+    // Mirrors the backend: a parcel taken back is no longer delivered by hand.
+    if (item.delivery.kind === 'post') (order as WithByHand).postByHandAt = null
   }
   emit()
 }
@@ -2136,6 +2138,12 @@ export function setHandedOver(orderId: string, handedOver: boolean, itemIds?: st
   // Mirrors OrderService.setHandedOver: a parcel never leaves without an address or with the rest unpaid.
   const shipsNow = handedOver && selected.some(i => i.delivery.kind === 'post' && !i.handedOver)
   if (byHand && (!shipsNow || (trackingNumber ?? '').trim())) throw Object.assign(new Error('Select the Post parcel to deliver by hand.'), { status: 400, code: 'VALIDATION' })
+  // Mirrors OrderService: the whole parcel goes by hand at once, and a stored number is never wiped.
+  if (byHand && items.some(i => i.delivery.kind === 'post' && !i.handedOver && !selected.includes(i))) {
+    throw Object.assign(new Error('The whole Post parcel is delivered by hand at once.'), { status: 400, code: 'VALIDATION' })
+  }
+  if (byHand && order.trackingNumber) throw sendLinkError('This parcel has a Post tracking number: Austrian Post delivers it.', 409, 'POST_HAS_NUMBER')
+  if (!byHand && (trackingNumber ?? '').trim() && byHandAt(order)) throw sendLinkError('This parcel was delivered by hand: it takes no tracking number.', 409, 'POST_BY_HAND')
   if (shipsNow && !byHand && !hasPostAddress(items)) throw sendLinkError('Add the Post address in Customer details before handing the parcel to Post.', 409, 'POST_ADDRESS_MISSING')
   if (shipsNow && !collecting && paymentSummary(order).remaining > 0) throw sendLinkError('Collect the remaining balance before handing the parcel to Post.', 409, 'POST_BALANCE_DUE')
   if (trackingNumber !== undefined) {
@@ -2177,8 +2185,10 @@ function markByHand(order: Order) {
 /** Mirrors OrderService.setDeliveredByHand: a parcel that left without a number was brought by the owner. */
 export function setShipmentByHand(orderId: string) {
   const order = requireOrder(orderId)
+  if (order.status === 'CANCELLED') throw Object.assign(new Error('This order is cancelled.'), { status: 409 })
   const post = state.items.filter(i => i.orderId === orderId && i.delivery.kind === 'post')
-  if (!post.length || !post.every(i => i.handedOver ?? order.handedOver)) throw Object.assign(new Error('The parcel has not left yet.'), { status: 409 })
+  if (!post.length) throw Object.assign(new Error('This order has no Post parcel.'), { status: 400 })
+  if (!post.every(i => i.handedOver ?? order.handedOver)) throw Object.assign(new Error('The parcel has not left yet.'), { status: 409 })
   if (byHandAt(order)) return
   if (order.trackingNumber) throw Object.assign(new Error('This parcel has a Post tracking number: Austrian Post delivers it.'), { status: 409, code: 'POST_HAS_NUMBER' })
   markByHand(order)

@@ -49,7 +49,12 @@ public record OrderNotification(Kind kind, String code, String customerName, Str
         /** post.at: the parcel was delivered; the one e-mail after delivery. Customer only. */
         POST_DELIVERED("", "", ""),
         /** The owner brought the Post parcel himself (no tracking number): the thank-you e-mail. Customer only. */
-        POST_BY_HAND("", "", "");
+        POST_BY_HAND("", "", ""),
+        /**
+         * Delivered by hand again after an undo (the thank-you already went out): no customer e-mail, but the invoice
+         * follows the handover as for {@link #POST_BY_HAND}.
+         */
+        POST_BY_HAND_AGAIN("", "", "");
         final String owner, german, english;
         Kind(String owner, String german, String english) { this.owner = owner; this.german = german; this.english = english; }
     }

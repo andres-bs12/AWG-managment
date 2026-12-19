@@ -742,6 +742,7 @@ class ShipmentApiTests extends ApiTestSupport {
         // Never "on its way with Austrian Post": only the thank-you.
         assertThat(published(id, SHIPPED)).isZero();
         assertThat(published(id, BY_HAND)).isEqualTo(1);
+        assertThat(orders.findById(UUID.fromString(id)).orElseThrow().getPostDeliveryMailedAt()).isNotNull();
         mvc.perform(get("/api/shipments").header("Authorization", bearer(token)))
                 .andExpect(jsonPath("$.sent.length()").value(0))
                 .andExpect(jsonPath("$.delivered[0].code").value(code))
@@ -772,7 +773,44 @@ class ShipmentApiTests extends ApiTestSupport {
                 .andExpect(jsonPath("$.delivered.length()").value(0));
         handOver(token, id, Map.of("handedOver", true, "byHand", true)).andExpect(status().isNoContent());
         assertThat(published(id, BY_HAND)).isEqualTo(1);
+        // The redo still reaches the invoice, without a second e-mail.
+        assertThat(published(id, com.artwithgab.awg_tracking.service.OrderNotification.Kind.POST_BY_HAND_AGAIN)).isEqualTo(1);
         assertThat(published(id, SHIPPED)).isZero();
+    }
+
+    @Test
+    void aRedoThatCollectsMoneyConfirmsThePaymentInsteadOfThankingAgain() throws Exception {
+        String token = login();
+        String id = postOrder(token);
+        handOver(token, id, Map.of("handedOver", true, "byHand", true)).andExpect(status().isNoContent());
+        handOver(token, id, Map.of("handedOver", false)).andExpect(status().isNoContent());
+        var order = orders.findById(UUID.fromString(id)).orElseThrow();
+        order.setPaymentState(PaymentState.DEPOSIT);
+        order.setAmountPaid(order.getTotal().subtract(java.math.BigDecimal.TEN));
+        orders.save(order);
+        handOver(token, id, Map.of("handedOver", true, "byHand", true, "collectMethod", "cash")).andExpect(status().isNoContent());
+        assertThat(published(id, BY_HAND)).isEqualTo(1);
+        assertThat(published(id, com.artwithgab.awg_tracking.service.OrderNotification.Kind.PAYMENT_CHANGED)).isEqualTo(1);
+    }
+
+    @Test
+    void aStoredNumberIsNeverWipedByHandAndAByHandParcelTakesNoNumber() throws Exception {
+        String token = login();
+        String posted = postOrder(token);
+        ship(token, posted, "1801213003485420122010");
+        handOver(token, posted, Map.of("handedOver", false)).andExpect(status().isNoContent());
+        handOver(token, posted, Map.of("handedOver", true, "byHand", true)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("POST_HAS_NUMBER"));
+        assertThat(orders.findById(UUID.fromString(posted)).orElseThrow().getTrackingNumber()).isEqualTo("1801213003485420122010");
+
+        String id = postOrder(token, WED, 11.0);
+        handOver(token, id, Map.of("handedOver", true, "byHand", true)).andExpect(status().isNoContent());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/shipments/" + id + "/tracking-number")
+                        .header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("trackingNumber", "1801213003485430121034"))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POST_BY_HAND"));
+        handOver(token, id, Map.of("handedOver", true, "trackingNumber", "1801213003485430121034")).andExpect(status().isConflict());
+        assertThat(orders.findById(UUID.fromString(id)).orElseThrow().isDeliveredByHand()).isTrue();
     }
 
     @Test
@@ -846,7 +884,9 @@ class ShipmentApiTests extends ApiTestSupport {
         String id = postOrder(token);
         orders.findById(UUID.fromString(id)).orElseThrow().getCustomer().setEmail("");
         handOver(token, id, Map.of("handedOver", true, "byHand", true)).andExpect(status().isNoContent());
-        assertThat(published(id, BY_HAND)).isZero();
+        // The event still goes (invoice); no e-mail can, so none is recorded as sent.
+        assertThat(published(id, BY_HAND)).isEqualTo(1);
+        assertThat(orders.findById(UUID.fromString(id)).orElseThrow().getPostDeliveryMailedAt()).isNull();
         mvc.perform(get("/api/shipments").header("Authorization", bearer(token)))
                 .andExpect(jsonPath("$.delivered[0].delivery").value("by_hand"))
                 .andExpect(jsonPath("$.delivered[0].mail").doesNotExist());

@@ -185,7 +185,6 @@ public class Order {
         postStatusKey = BY_HAND;
         postStatusLabel = "By hand";
         postStatusAt = now;
-        postCheckedAt = now;
         postDeliveredAt = now;
     }
 

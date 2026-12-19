@@ -81,7 +81,10 @@ public class CustomerMailComposer {
         var rendered = switch (template) {
             case TRACKING -> CustomerMailTemplates.tracking(view, event.kind() == OrderNotification.Kind.POST_TRACKING_CORRECTED);
             // The parcel's ornaments, not the order's: the rest of a mixed order may still wait at the stall.
-            case DELIVERED -> CustomerMailTemplates.delivered(view, com.artwithgab.awg_tracking.service.PostTrackingService.delivery(order),
+            // By hand is told by the event: another device may have undone it before this ran.
+            case DELIVERED -> CustomerMailTemplates.delivered(view, event.kind() == OrderNotification.Kind.POST_BY_HAND
+                            ? com.artwithgab.awg_tracking.service.PostTrackingService.Delivery.BY_HAND
+                            : com.artwithgab.awg_tracking.service.PostTrackingService.delivery(order),
                     order.postItems().size());
             default -> render(template, view);
         };
@@ -113,6 +116,7 @@ public class CustomerMailComposer {
             case POST_PICKUP -> Template.PICKUP;
             case POST_TRACKING, POST_TRACKING_CORRECTED -> Template.TRACKING;
             case POST_DELIVERED, POST_BY_HAND -> Template.DELIVERED;
+            case POST_BY_HAND_AGAIN -> null;
             // Before the confirmation (held by Send link) an address e-mail would be the customer's first mail.
             case ADDRESS_CHANGED -> order.getDeliveryAddress() == null || (onlineHeld && !confirmedBefore) ? null : Template.ADDRESS;
             case FORM_SUBMITTED, PAYMENT_REVIEW, ONLINE_PAYMENT_REVIEW -> null;

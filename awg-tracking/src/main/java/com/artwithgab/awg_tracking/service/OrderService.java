@@ -546,6 +546,12 @@ public class OrderService {
         // a parcel never leaves without one.
         boolean shipsNow = handedOver && selected.stream().anyMatch(i -> i.getDeliveryKind() == DeliveryKind.POST && !i.isHandedOver());
         if (byHand && !shipsNow) throw new BadRequestException("Select the Post parcel to deliver by hand.").code("VALIDATION");
+        if (byHand && order.postItems().stream().anyMatch(i -> !i.isHandedOver() && !selected.contains(i))) {
+            throw new BadRequestException("The whole Post parcel is delivered by hand at once.").code("VALIDATION");
+        }
+        if (byHand && order.getTrackingNumber() != null) {
+            throw new ConflictException("This parcel has a Post tracking number: Austrian Post delivers it.").code("POST_HAS_NUMBER");
+        }
         // By hand the owner knows where to go: the address may still be missing.
         if (shipsNow && !byHand && !hasShippingAddress(order)) {
             throw new ConflictException("Add the Post address in Customer details before handing the parcel to Post.").code("POST_ADDRESS_MISSING");
@@ -558,6 +564,9 @@ public class OrderService {
                 throw new ConflictException("The shipment details have expired.").field("trackingNumber");
             }
             String number = AustrianPost.trackingNumber(trackingNumber);
+            if (number != null && order.isDeliveredByHand()) {
+                throw new ConflictException("This parcel was delivered by hand: it has no tracking number.").code("POST_BY_HAND").field("trackingNumber");
+            }
             // Post numbers are case-insensitive: only a different number is a different parcel.
             boolean same = number == null ? order.getTrackingNumber() == null : number.equalsIgnoreCase(order.getTrackingNumber());
             // What the customer was told stays with the old number (Order.postMailNumber): PostTrackingService sends
@@ -606,7 +615,7 @@ public class OrderService {
             events.publishEvent(OrderNotification.from(order, confirmationOwed ? OrderNotification.Kind.ORDER_CONFIRMED : OrderNotification.Kind.PAYMENT_CHANGED));
         }
         if (shipped && byHand) {
-            deliveredByHand(order);
+            deliveredByHand(order, paid, confirmationOwed);
         } else if (shipped) {
             // "On its way" carries the number saved now: the customer has been told it, if there is one and they have
             // an e-mail address. Otherwise what they were told before stands (a re-sent parcel is not announced twice).
@@ -650,17 +659,26 @@ public class OrderService {
         if (order.getTrackingNumber() != null) {
             throw new ConflictException("This parcel has a Post tracking number: Austrian Post delivers it.").code("POST_HAS_NUMBER");
         }
-        deliveredByHand(order);
+        deliveredByHand(order, false, false);
     }
 
-    /** Delivered now by the owner; the thank-you e-mail goes once per parcel, even after an undo and a redo. */
-    private void deliveredByHand(Order order) {
-        boolean mailed = order.getPostDeliveryMailedAt() != null;
+    /**
+     * Delivered now by the owner. The thank-you e-mail goes once per parcel, even after an undo and a redo; the event
+     * always goes, so the invoice follows the handover. A redo that collected money confirms the payment instead.
+     */
+    private void deliveredByHand(Order order, boolean paid, boolean confirmationOwed) {
+        boolean thanked = order.getPostDeliveryMailedAt() != null;
         order.markDeliveredByHand(clock.instant());
         String mail = order.getCustomer() == null ? null : order.getCustomer().getEmail();
-        if (mailed || mail == null || mail.isBlank()) return;
-        order.setPostDeliveryMailedAt(clock.instant());
-        events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.POST_BY_HAND));
+        boolean canMail = mail != null && !mail.isBlank();
+        if (!thanked) {
+            if (canMail) order.setPostDeliveryMailedAt(clock.instant());
+            events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.POST_BY_HAND));
+        } else if (paid) {
+            events.publishEvent(OrderNotification.from(order, confirmationOwed ? OrderNotification.Kind.ORDER_CONFIRMED : OrderNotification.Kind.PAYMENT_CHANGED));
+        } else {
+            events.publishEvent(OrderNotification.from(order, OrderNotification.Kind.POST_BY_HAND_AGAIN));
+        }
     }
 
     private boolean updateHandover(Order order) {
