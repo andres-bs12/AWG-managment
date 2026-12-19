@@ -34,11 +34,24 @@ public class ShipmentController {
 
     public record NumberRequest(String trackingNumber) {}
 
-    /** The tracking number of a parcel that left without one; the customer gets it at the next check of post.at. */
+    /**
+     * Corrects the tracking number of a parcel that left (it always leaves with one since 2026-12-19); the customer
+     * gets the corrected number at the next check of post.at.
+     */
     @PutMapping("/{orderId}/tracking-number")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void trackingNumber(@PathVariable java.util.UUID orderId, @RequestBody NumberRequest body) {
         orders.setTrackingNumber(orderId, body == null ? null : body.trackingNumber());
+    }
+
+    /**
+     * Older endpoint: a parcel that left without a number was brought by the owner. Since 2026-12-19 none can be in
+     * that state (POST_HAS_NUMBER, POST_DELIVERED); a parcel at home goes by hand through PATCH handed-over byHand.
+     */
+    @PostMapping("/{orderId}/by-hand")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void byHand(@PathVariable java.util.UUID orderId) {
+        orders.setDeliveredByHand(orderId);
     }
 
     public record NoteRequest(String note) {}

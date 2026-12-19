@@ -87,7 +87,8 @@ test('a pickup ornament goes by Post instead, on any working day, and moving its
   await postDay.selectOption({ index: 2 })
   await post.getByRole('button', { name: 'Save Post day', exact: true }).click()
   await expect(post).toHaveCount(0)
-  await expect(page.getByText(/Post · Wed,? 2 Dec/).first()).toBeVisible()
+  // The order page's Parcel cell names the new Post day.
+  await expect(page.getByText(/^Post day Wed,? 2 Dec$/)).toBeVisible()
 
   // The old pickup day no longer lists it.
   await page.goto('/staff/agenda?date=2026-11-28')

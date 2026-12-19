@@ -274,6 +274,9 @@ test('Customer type 4: WhatsApp partial → Post deposit, Order detail rules, Ag
   await page.getByRole('button', { name: /^Mark paid · / }).click()
   await expect(page.getByText('Marked as paid.')).toBeVisible()
   await page.getByRole('button', { name: 'Handed to Post' }).click()
+  // A parcel goes to Post only with its number (owner, 2026-12-19); the missing address is still what stops it.
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Handed to Post' })).toBeDisabled()
+  await page.getByRole('dialog').getByLabel('Post tracking number', { exact: true }).fill('AT1234567890')
   await page.getByRole('dialog').getByRole('button', { name: 'Handed to Post' }).click()
   await expect(page.getByRole('dialog').getByRole('link', { name: 'Add address' })).toBeVisible()
 })

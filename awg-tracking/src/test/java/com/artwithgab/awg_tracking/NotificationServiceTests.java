@@ -138,8 +138,8 @@ class NotificationServiceTests {
             }
         } catch (Exception e) { throw new AssertionError(e); }
     }
+    // Since 2026-12-19 a parcel never leaves without its number (POST_NUMBER_REQUIRED): only the case with one is left.
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.NullSource
     @org.junit.jupiter.params.provider.ValueSource(strings = "AT12345678")
     void customerGetsOneShippedMailAfterEveryPostItemIsHandedOver(String trackingNumber) {
         var address = new com.artwithgab.awg_tracking.dto.common.AddressDto("Hauptplatz 1", null, "Linz", "4020");

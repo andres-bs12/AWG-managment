@@ -49,6 +49,9 @@ class PostgresSchemaTests extends ApiTestSupport {
     @Autowired
     JdbcTemplate jdbc;
 
+    @jakarta.persistence.PersistenceContext
+    jakarta.persistence.EntityManager entityManager;
+
     @Test
     void everyMigrationAppliesAndHibernateValidatesTheSchema() {
         // Reaching this line means Flyway ran and Hibernate validate accepted every entity.
@@ -79,6 +82,46 @@ class PostgresSchemaTests extends ApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.backNameMax").value(7))
                 .andExpect(jsonPath("$.customMediumPrice").value(45.0));
+    }
+
+    /**
+     * V30 on PostgreSQL against a real row: a parcel handed to Post without a number before 2026-12-19, sold at the
+     * stall with no e-mail and no hand-over time. It closes as delivered at noon of its Post day, once.
+     */
+    @Test
+    void v30ClosesALegacyParcelWithoutHandOverTimeOnPostgres() throws Exception {
+        String token = login();
+        var item = customItem(false, WED, 10.0, 11.0, "post", null, null);
+        item.put("address", Map.of("line1", "Hauptplatz 1", "postalCode", "4020", "city", "Linz"));
+        String id = saleOk(token, item);
+        java.util.UUID orderId = java.util.UUID.fromString(id);
+        // The test transaction holds the sale in Hibernate: write it out before plain SQL reads it.
+        entityManager.flush();
+        jdbc.update("update order_item set handed_over = true, production_status = 'FINISHED' where order_id = ?", orderId);
+        jdbc.update("update orders set handed_over = true, handed_over_at = null, tracking_number = null where id = ?", orderId);
+        jdbc.update("update customer set email = '' where id = (select customer_id from orders where id = ?)", orderId);
+
+        String sql = new String(getClass().getResourceAsStream("/db/migration/V30__close_post_parcels_without_number.sql").readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+        jdbc.execute(sql);
+        Map<String, Object> row = jdbc.queryForMap("""
+                select o.post_status_key, o.post_delivery_mailed_at,
+                       cast(o.post_delivered_at at time zone current_setting('TimeZone') as timestamp) as delivered,
+                       (select max(i.handoff_date) from order_item i where i.order_id = o.id) as post_day
+                from orders o where o.id = ?""", orderId);
+        assertEquals("closed", row.get("post_status_key"));
+        assertTrue(row.get("post_delivery_mailed_at") != null);
+        java.time.LocalDate postDay = ((java.sql.Date) row.get("post_day")).toLocalDate();
+        assertEquals(postDay.atTime(12, 0), ((java.sql.Timestamp) row.get("delivered")).toLocalDateTime());
+
+        Object mailed = row.get("post_delivery_mailed_at");
+        jdbc.execute(sql);
+        assertEquals(mailed, jdbc.queryForObject("select post_delivery_mailed_at from orders where id = ?", Object.class, orderId));
+        // Delivered, silently: no "No e-mail" on a parcel nobody writes about.
+        entityManager.clear();
+        mvc.perform(get("/api/shipments").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.delivered[?(@.orderId == '" + id + "')].status").value("Delivered"))
+                .andExpect(jsonPath("$.delivered[?(@.orderId == '" + id + "')].noMailReason").value(org.hamcrest.Matchers.contains((Object) null)));
     }
 
     @Test

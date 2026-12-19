@@ -14,7 +14,7 @@ export default defineConfig({
   timeout: 30_000,
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.02, animations: 'disabled' } },
   use: { baseURL: `http://127.0.0.1:${port}`, screenshot: 'only-on-failure', trace: 'retain-on-failure' },
-  webServer: { command: `VITE_DATA_SOURCE=mock npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`, url: `http://127.0.0.1:${port}`, reuseExistingServer: false, timeout: 120_000 },
+  webServer: { command: `VITE_DATA_SOURCE=mock VITE_MOCK_PARCELS=off npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`, url: `http://127.0.0.1:${port}`, reuseExistingServer: false, timeout: 120_000 },
   projects: [
     ...[[320, 480], [360, 640], [375, 553], [390, 664], [393, 659], [412, 780], [430, 739], [440, 741], [375, 667], [393, 852], [440, 956]].map(([width, height]) => ({
       name: `phone-${width}x${height}`,

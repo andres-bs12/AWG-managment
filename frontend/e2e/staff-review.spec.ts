@@ -562,9 +562,9 @@ test('item handover and undo allow selecting other ornaments', async ({ page }) 
   await expect.poll(() => fixture.original.handedOver).toBe(false)
 })
 
-test('delivery rows show the amount to collect before handover', async ({ page }) => {
+test('market pickup rows show the amount to collect before handover', async ({ page }) => {
   await httpFixture(page, { finished: true })
-  await signedIn(page, `/staff/deliveries?day=${today}`)
+  await signedIn(page, `/staff/pickups?day=${today}`)
   const cart = page.getByRole('article', { name: 'Order AWGREVIEW', exact: true })
   await expect(cart.getByText(/^Collect €37[.,]00 · deposit paid$/)).toBeVisible()
   const action = cart.getByRole('button', { name: 'Hand over Luna', exact: true })
@@ -721,6 +721,7 @@ const staffPages = [
   { path: '/staff/login', heading: 'Staff sign in', anonymous: true },
   { path: '/staff/agenda', heading: 'Agenda' },
   { path: '/staff/deliveries', heading: 'Deliveries' },
+  { path: '/staff/pickups', heading: 'Market pickups' },
   { path: '/staff/sales/new', heading: 'New sale' },
   { path: '/staff/orders/order-review', heading: 'AWGREVIEW' },
   { path: '/staff/orders/order-review/paint/item-order-review', heading: 'Luna' },
@@ -771,6 +772,9 @@ test('staff navigation prioritises New sale and keeps Deliveries selected in Mor
   const menu = page.getByRole('navigation', { name: 'More staff tools', exact: true })
   await expect(menu.getByRole('link', { name: 'Painting days', exact: true })).toBeVisible()
   await expect(menu.locator(':scope > *').first()).toHaveText('Needs attention (0)')
+  // Market pickups sit right after Deliveries.
+  const links = await menu.getByRole('link').allTextContents()
+  expect(links.indexOf('Market pickups')).toBe(links.indexOf('Deliveries') + 1)
   const deliveries = menu.getByRole('link', { name: 'Deliveries', exact: true })
   await deliveries.click()
   await expect(page.getByRole('heading', { name: 'Deliveries', exact: true })).toBeVisible()
@@ -1189,7 +1193,7 @@ async function mockSignIn(page: Page, to: string) {
 }
 
 test('mock: a multi-ornament order is grouped before production filters and rows keep their place', async ({ page }) => {
-  await mockSignIn(page, '/staff/deliveries')
+  await mockSignIn(page, '/staff/pickups')
   const group = page.getByRole('article', { name: 'Order AWG0107', exact: true })
   await expect(group).toBeVisible()
   await expect(group.locator('li')).toHaveCount(2)

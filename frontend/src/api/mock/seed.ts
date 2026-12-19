@@ -10,10 +10,11 @@ import type {
 import { homePaintHours, stallHours } from '../../lib/calendar'
 import { itemCost } from '../../lib/money'
 import { mockPricing } from './pricing'
+import { demoParcels } from './seedParcels'
 
 export const DEMO_NOW_HOUR = 15 + 10 / 60
 /** Bump when demo orders change. load() reseeds if revision mismatches. */
-export const SEED_REVISION = 13
+export const SEED_REVISION = 15
 export const STORAGE_KEY = `awg-mock-store-v${SEED_REVISION}`
 
 export const STAFF_ACCOUNTS: Array<StaffUser & { password: string }> = [
@@ -467,5 +468,20 @@ export function createSeed(): MockState {
   const soldOnMarketDays = Object.fromEntries(orders.map(order => [order.id, 'md-28']))
   const paintingDays = { '2026-11-28': { open: true, openHour: 12, closeHour: 18 } }
 
+  // Demo Post parcels for Deliveries; left out of E2E (VITE_MOCK_PARCELS=off) so the other specs keep their counts.
+  if (import.meta.env?.VITE_MOCK_PARCELS !== 'off') {
+    const parcels = demoParcels(demoToday())
+    customers.push(...parcels.customers)
+    orders.push(...parcels.orders)
+    items.push(...parcels.items)
+  }
+
   return { seedRevision: SEED_REVISION, staff, customers, markets, marketDays, orders, items, blocks, paintingDays, soldOnMarketDays }
+}
+
+/** The mock's today (the device date within the 2026 season, else the demo market day), as the store reads it. */
+function demoToday(): string {
+  const now = new Date()
+  const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  return iso >= '2026-01-01' && iso <= '2026-12-31' ? iso : '2026-11-28'
 }

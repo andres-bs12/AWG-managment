@@ -207,6 +207,8 @@
   /* Back-of-ornament lettering, like Gaby's hand-painted script. */
   --font-script: 'Dancing Script Variable', 'Dancing Script', 'Brush Script MT', cursive;
   --font-staff: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  /* Codes copied from a receipt (Post tracking numbers): every character the same width. */
+  --font-staff-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   --fs-body: 1rem;
   --fs-small: 0.875rem;
@@ -321,8 +323,21 @@
   --size-staff-handoff: 132px;
   --size-staff-qr: 220px;
   /* Post parcel cards on tablet: the fixed side column, with the tag only and with the one action button. */
-  --size-staff-parcel-side: 160px;
-  --size-staff-parcel-action: 256px;
+  /* Deliveries: parcel photo in a row and in an At the Post row, the "+N" ornaments badge on it, and the tracking
+     number field (an Austrian Post number is 22 characters). */
+  --size-staff-parcel-photo: 36px;
+  --size-staff-parcel-photo-large: 56px;
+  --size-staff-parcel-badge: 20px;
+  --size-staff-parcel-number: 272px;
+  /* At the Post: the "€x due · paid by" Cash / Card column. */
+  --size-staff-parcel-paid: 208px;
+  /* The one step button of a To ship row ("Add address", "Form link"). */
+  --size-staff-parcel-step: 144px;
+  /* To ship on one line: the floors of the state ("Waiting for back name"), Post day ("Tue 22 Dec") and money
+     ("Due €137.00") columns. */
+  --size-staff-parcel-state: 176px;
+  --size-staff-parcel-day: 88px;
+  --size-staff-parcel-pay: 104px;
   --size-staff-qr-render: 720px;
   --size-staff-qr-large: 560px;
   --size-staff-quantity: 80px;

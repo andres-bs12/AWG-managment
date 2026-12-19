@@ -65,7 +65,8 @@ async function clearAction(action: Locator) {
 
 const pages = [
   { path: `/staff/agenda?date=${today}&view=list`, heading: 'Agenda' },
-  { path: `/staff/deliveries?day=${today}`, heading: 'Deliveries' },
+  { path: '/staff/deliveries', heading: 'Deliveries' },
+  { path: `/staff/pickups?day=${today}`, heading: 'Market pickups' },
   { path: '/staff/sales/new?fresh=1', heading: 'New sale' },
   { path: '/staff/orders/order-review', heading: 'AWGREVIEW' },
   { path: '/staff/search?q=Alex', heading: 'Search orders' },
@@ -140,10 +141,10 @@ test('the phone search icon reveals, dismisses and submits the header search fie
   await expect(header.getByRole('searchbox')).toHaveCount(0)
 })
 
-test('phone deliveries show the first cart at 360×640 and disclose counted filters', async ({ page }) => {
+test('phone market pickups show the first cart at 360×640 and disclose counted filters', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 })
   await httpFixture(page, { finished: true })
-  await signedIn(page, '/staff/deliveries')
+  await signedIn(page, '/staff/pickups')
   const cart = page.getByRole('article', { name: 'Order AWGREVIEW', exact: true })
   await firstCardAboveFold(page, cart)
   const filters = page.getByRole('button', { name: 'Filters (0)', exact: true })
@@ -153,7 +154,7 @@ test('phone deliveries show the first cart at 360×640 and disclose counted filt
   await page.getByRole('radio', { name: 'Finished', exact: true }).locator('..').click()
   await expect(page.getByRole('button', { name: 'Filters (1)', exact: true })).toHaveAttribute('aria-expanded', 'true')
   await page.getByRole('button', { name: 'Filters (1)', exact: true }).click()
-  await page.getByLabel('Delivery day', { exact: true }).selectOption(today)
+  await page.getByLabel('Pickup day', { exact: true }).selectOption(today)
   await expect(page).toHaveURL(new RegExp(`day=${today}`))
   await expect(page.getByRole('button', { name: 'Filters (2)', exact: true })).toBeVisible()
   await noOrphanSeparators(page)
@@ -331,7 +332,7 @@ test('a delivery cart owns per-item handover and stays together after a partial 
   const fixture = await httpFixture(page, { multi: true, finished: true })
   fixture.records.get(fixture.original.id)!.paymentState = 'paid'
   fixture.records.get(fixture.original.id)!.amountPaid = fixture.original.total
-  await signedIn(page, `/staff/deliveries?day=${today}`)
+  await signedIn(page, `/staff/pickups?day=${today}`)
   const cart = page.getByRole('article', { name: 'Order AWGREVIEW', exact: true })
   await expect(cart).toHaveCount(1)
   await expect(cart).toContainText(/Market pickup · Fri,? 6 Nov · 17:00/)
@@ -375,7 +376,7 @@ test('mixed handoff dates and destinations keep one complete order card through 
   const fixture = await httpFixture(page, { mixedHandoff: true, finished: true })
   fixture.records.get(fixture.original.id)!.paymentState = 'paid'
   fixture.records.get(fixture.original.id)!.amountPaid = fixture.original.total
-  await signedIn(page, '/staff/deliveries')
+  await signedIn(page, '/staff/pickups')
   const cart = page.getByRole('article', { name: 'Order AWGREVIEW', exact: true })
   await expect(cart).toHaveCount(1)
   await expect(cart.locator('li')).toHaveCount(2)
@@ -423,7 +424,7 @@ test('a filtered batch handover preselects matching items and reports only those
   const fixture = await httpFixture(page, { mixedHandoff: true, finished: true })
   fixture.records.get(fixture.original.id)!.paymentState = 'paid'
   fixture.records.get(fixture.original.id)!.amountPaid = fixture.original.total
-  await signedIn(page, '/staff/deliveries')
+  await signedIn(page, '/staff/pickups')
   await openFilters(page)
   await page.getByRole('radio', { name: 'Market', exact: true }).locator('..').click()
   const cart = page.getByRole('article', { name: 'Order AWGREVIEW', exact: true })
@@ -452,7 +453,7 @@ test('a filtered batch handover preselects matching items and reports only those
 
 test('production filters keep the whole cart and scope handover to matching items', async ({ page }) => {
   await httpFixture(page, { multi: true }) // Luna not started; Milo finished.
-  await signedIn(page, `/staff/deliveries?day=${today}`)
+  await signedIn(page, `/staff/pickups?day=${today}`)
   await openFilters(page)
   await page.getByRole('radio', { name: 'Finished', exact: true }).locator('..').click()
   const cart = page.getByRole('article', { name: 'Order AWGREVIEW', exact: true })

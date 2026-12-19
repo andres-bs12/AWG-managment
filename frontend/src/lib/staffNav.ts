@@ -2,6 +2,7 @@ const HUB_KEY = 'awg-staff-hub'
 const HUBS: Record<string, string> = {
   '/staff/agenda': 'Agenda',
   '/staff/deliveries': 'Deliveries',
+  '/staff/pickups': 'Market pickups',
   '/staff/markets': 'Markets',
   '/staff/search': 'Search orders',
   '/staff/attention': 'Needs attention',

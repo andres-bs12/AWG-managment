@@ -51,8 +51,8 @@ test('staff remembers a stall, changes it from More and sees its own pickups', a
 
   const more = page.getByRole('button', { name: /^More/ })
   await more.click()
-  await page.getByRole('link', { name: 'Deliveries', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Deliveries', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Market pickups', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Market pickups', exact: true })).toBeVisible()
   const card = page.getByRole('article', { name: `Order ${code}`, exact: true })
   await expect(card).toHaveCount(0)
   const filter = page.getByLabel('Pickup market')

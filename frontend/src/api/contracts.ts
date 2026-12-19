@@ -98,6 +98,8 @@ export type OrderService = {
     customer: import('../domain/types').Customer
     items: import('../domain/types').OrderItem[]
     blocks: import('../domain/types').TimeBlock[]
+    /** The Post parcel for staff; null (or absent with older servers) without a Post ornament. */
+    parcel?: import('../domain/types').OrderParcel | null
   }>
   createSale: (input: CreateSaleInput, idempotencyKey: string) => Promise<Order>
   cancelOrder: (orderId: string, reason?: string) => Promise<void>
@@ -109,7 +111,8 @@ export type OrderService = {
   /** Mark (or undo) market pickup / Post shipping / Vienna handoff — Track becomes `delivered`. */
   /** `trackingNumber`: Post parcel number stored on the order when present (blank clears it). */
   /** `collectMethod`: record the rest as paid in the same step, so the customer gets one e-mail. */
-  setHandedOver: (orderId: string, handedOver: boolean, itemIds?: string[], trackingNumber?: string | null, collectMethod?: PaymentMethod) => Promise<void>
+  /** `byHand`: the owner brings the Post parcel himself: no tracking number, only the customer's thank-you e-mail. */
+  setHandedOver: (orderId: string, handedOver: boolean, itemIds?: string[], trackingNumber?: string | null, collectMethod?: PaymentMethod, byHand?: boolean) => Promise<void>
   /**
    * Change one ornament's handoff. A market pickup takes `marketDayId` and `pickupHour`; a Post ornament takes
    * `postDate`, which moves the order's whole parcel. The paint session stays where it is.
@@ -198,7 +201,7 @@ export type Api = {
   paintingDays: { list: (from: string, to: string) => Promise<PaintingDay[]>; update: (date: string, open: boolean | undefined, settings?: { openHour?: number; closeHour?: number; paintingMarketId?: string | null }) => Promise<PaintingDay> }
   shipping: ShippingService
   /** Parcels sent by Post with their post.at state; `check` asks post.at now (the server limits how often). */
-  shipments: { list: () => Promise<import('../domain/types').Shipments>; check: () => Promise<import('../domain/types').Shipments>; setNote: (orderId: string, note: string) => Promise<void>; setTrackingNumber: (orderId: string, trackingNumber: string) => Promise<void> }
+  shipments: { list: () => Promise<import('../domain/types').Shipments>; check: () => Promise<import('../domain/types').Shipments>; setNote: (orderId: string, note: string) => Promise<void>; setTrackingNumber: (orderId: string, trackingNumber: string) => Promise<void>; setByHand: (orderId: string) => Promise<void> }
   auth: AuthService
   markets: MarketService
   agenda: AgendaService
